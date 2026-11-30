@@ -52,7 +52,7 @@ export class QuestionController {
 
   // POST /questions — Submit a new question
   @Post()
-  @UseGuards(AnveshanSubmissionsOpenGuard)
+  @UseGuards(AnveshanSubmissionsOpenGuard, RolesGuard)
   @HttpCode(HttpStatus.CREATED)
   @Roles(UserRole.USER)
   @CacheInvalidate('questions:u*', 'anveshan_milestone*')
@@ -65,7 +65,7 @@ export class QuestionController {
 
   // POST /questions/preview — Validate and enrich fields; no DB write
   @Post('preview')
-  @UseGuards(JwtAuthGuard)
+  @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles(UserRole.USER)
   @HttpCode(HttpStatus.OK)
   async preview(
@@ -93,7 +93,7 @@ export class QuestionController {
 
   // GET /questions/:id — Get single question
   @Get(':id')
-  @UseGuards(JwtAuthGuard)
+  @UseGuards(JwtAuthGuard, RolesGuard)
   @Cacheable('question', 300)
   @Roles(UserRole.USER)
   async getOne(
@@ -105,7 +105,7 @@ export class QuestionController {
 
   // PATCH /questions/:id — Update question (edit window only)
   @Patch(':id')
-  @UseGuards(JwtAuthGuard)
+  @UseGuards(JwtAuthGuard,RolesGuard)
   @Roles(UserRole.USER)
   @CacheInvalidate('hot:today:*', 'hot:total_approved')
   async update(
@@ -130,6 +130,7 @@ export class QuestionController {
 
   // GET /questions/stats/me — Daily submission count for current user
 @Get('stats/me')
+@UseGuards(RolesGuard)
  @Roles(UserRole.USER)
 @Cacheable('question_stats', 60)
 async getMyStats(@Req() req: AuthenticatedRequest) {
@@ -266,7 +267,7 @@ private async safeAudit(payload: AuditLogDto) {
   // GET /questions/anveshan-milestone/me — the caller's submission and answer progress.
   @Get('anveshan-milestone/me')
   @Roles(UserRole.USER)
-  @UseGuards(JwtAuthGuard)
+  @UseGuards(JwtAuthGuard, RolesGuard)
   @Cacheable('anveshan_milestone', 60)
   async getMyAnveshanMilestone(@Req() req: AuthenticatedRequest) {
     return this.anveshanMilestoneService.getMilestone(req.user.id);
@@ -275,7 +276,7 @@ private async safeAudit(payload: AuditLogDto) {
     // GET /questions/anveshan-answers/:questionId/score — the caller's system score for an answer; poll while status is processing.
   @Get('anveshan-answers/:questionId/score')
   @Roles(UserRole.USER)
-  @UseGuards(JwtAuthGuard)
+  @UseGuards(JwtAuthGuard, RolesGuard)
   async getAnveshanAnswerScore(@Param('questionId') questionId: string, @Req() req: AuthenticatedRequest) {
     return this.anveshanMilestoneService.getAnswerScore(req.user.id, questionId);
   } 
@@ -283,7 +284,7 @@ private async safeAudit(payload: AuditLogDto) {
   // GET /questions/anveshan-answers/me — the caller's own questions they can answer, with answer status.
   @Get('anveshan-answers/me')
   @Roles(UserRole.USER)
-  @UseGuards(JwtAuthGuard)
+  @UseGuards(JwtAuthGuard, RolesGuard)
   async listMyAnveshanAnswerQuestions(@Req() req: AuthenticatedRequest) {
     return this.anveshanMilestoneService.listAnswerableQuestions(req.user.id);
   }
@@ -298,7 +299,7 @@ private async safeAudit(payload: AuditLogDto) {
 
   // POST /questions/anveshan-answers/:questionId — answer one of the caller's own questions with sources.
   @Post('anveshan-answers/:questionId')
-  @UseGuards(AnveshanSubmissionsOpenGuard)
+  @UseGuards(AnveshanSubmissionsOpenGuard, RolesGuard)
   @HttpCode(HttpStatus.CREATED)
   @CacheInvalidate('anveshan_milestone*', 'questions:*')
   async submitAnveshanAnswer(

@@ -29,7 +29,7 @@ export class AgriEntitiesController {
   // GET /agri-entities/counts/me — the caller's submission count per type.
   @Get('counts/me')
   @Roles(UserRole.USER)
-  @UseGuards(JwtAuthGuard)
+  @UseGuards(JwtAuthGuard, RolesGuard)
   async countsMine(@Req() req: AuthenticatedRequest) {
     return this.agriEntitiesService.getSubmittedCountsByType(req.user.id);
   }
@@ -63,7 +63,7 @@ export class AgriEntitiesController {
 
   // POST /agri-entities — submit a crop, weed, pest or disease record.
   @Post()
-  @UseGuards(AnveshanSubmissionsOpenGuard)
+  @UseGuards(AnveshanSubmissionsOpenGuard, RolesGuard)
   @HttpCode(HttpStatus.CREATED)
   @CacheInvalidate('anveshan_milestone*')
   async submit(
