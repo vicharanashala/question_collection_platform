@@ -35,14 +35,23 @@ const mockUser: Partial<User> = {
   name: 'Ramesh Kumar',
   role: UserRole.USER,
   category: UserCategory.FARMER,
-  state: 'Maharashtra',
-  district: 'Pune',
-  block: 'Haveli',
+  location: {
+    state: 'Maharashtra',
+    district: 'Pune',
+    block: 'Haveli',
+    village: null,
+    kvk: null,
+  },
   languagePreference: 'hi',
-  verificationStatus: VerificationStatus.VERIFIED,
-  consentGiven: true,
+  moderation: {
+    verificationStatus: VerificationStatus.VERIFIED,
+    suspension: { at: null, until: null, reason: null },
+    ban: { at: null, reason: null },
+    rejection: { at: null, reason: null },
+  },
+  consent: { given: true, acceptedAt: null },
+  farming: { farmSize: null, season: null, cropType: null, crops: [] as string[] },
   createdAt: new Date(),
-  crops: [] as string[],
 };
 
 describe('UserService', () => {
@@ -98,7 +107,7 @@ describe('UserService', () => {
     });
 
     it('should update user fields and return saved user', async () => {
-      const mutableUser = { ...mockUser };
+      const mutableUser = structuredClone(mockUser);
       userRepo.findOne.mockResolvedValue(mutableUser);
       userRepo.save.mockImplementation((u) => u);
 
@@ -108,25 +117,25 @@ describe('UserService', () => {
       });
 
       expect(result).toHaveProperty('name', 'Suresh Kumar');
-      expect(result).toHaveProperty('state', 'Karnataka');
+      expect(result.location?.state).toBe('Karnataka');
     });
 
     it('should store crops directly on the user record', async () => {
-      const mutableUser = { ...mockUser, crops: [] as string[] };
+      const mutableUser = structuredClone(mockUser);
       userRepo.findOne.mockResolvedValue(mutableUser);
       userRepo.save.mockImplementation((u) => u);
 
-      const result = await service.updateProfile(userId, {
+      await service.updateProfile(userId, {
         crops: ['Wheat', 'Rice'],
       });
 
       expect(userRepo.save).toHaveBeenCalled();
-      const saved = userRepo.save.mock.calls[0][0] as Record<string, unknown>;
-      expect(saved['crops']).toEqual(['Wheat', 'Rice']);
+      const saved = userRepo.save.mock.calls[0][0] as User;
+      expect(saved.farming.crops).toEqual(['Wheat', 'Rice']);
     });
 
     it('should call save even when no fields are provided', async () => {
-      const mutableUser = { ...mockUser };
+      const mutableUser = structuredClone(mockUser);
       userRepo.findOne.mockResolvedValue(mutableUser);
       userRepo.save.mockResolvedValue(mutableUser);
 
@@ -136,7 +145,7 @@ describe('UserService', () => {
     });
 
     it('should update only provided fields without modifying others', async () => {
-      const mutableUser = { ...mockUser };
+      const mutableUser = structuredClone(mockUser);
       userRepo.findOne.mockResolvedValue(mutableUser);
       userRepo.save.mockImplementation((u) => u);
 
@@ -144,9 +153,9 @@ describe('UserService', () => {
         state: 'Gujarat',
       });
 
-      const saved = userRepo.save.mock.calls[0][0] as Record<string, unknown>;
-      expect(saved).toHaveProperty('state', 'Gujarat');
-      expect(saved).toHaveProperty('name', 'Ramesh Kumar');
+      const saved = userRepo.save.mock.calls[0][0] as User;
+      expect(saved.location.state).toBe('Gujarat');
+      expect(saved.name).toBe('Ramesh Kumar');
     });
   });
 
@@ -162,7 +171,7 @@ describe('UserService', () => {
     });
 
     it('should set crops on user record and save', async () => {
-      const mutableUser = { ...mockUser, crops: [] as string[] };
+      const mutableUser = structuredClone(mockUser);
       userRepo.findOne.mockResolvedValue(mutableUser);
       userRepo.save.mockImplementation((u) => u);
 
@@ -170,13 +179,13 @@ describe('UserService', () => {
         crops: ['Soybean', 'Cotton'],
       });
 
-      const saved = userRepo.save.mock.calls[0][0] as Record<string, unknown>;
-      expect(saved['crops']).toEqual(['Soybean', 'Cotton']);
+      const saved = userRepo.save.mock.calls[0][0] as User;
+      expect(saved.farming.crops).toEqual(['Soybean', 'Cotton']);
       expect(result).toEqual(['Soybean', 'Cotton']);
     });
 
     it('should return empty array when crops is empty', async () => {
-      const mutableUser = { ...mockUser, crops: [] as string[] };
+      const mutableUser = structuredClone(mockUser);
       userRepo.findOne.mockResolvedValue(mutableUser);
       userRepo.save.mockImplementation((u) => u);
 

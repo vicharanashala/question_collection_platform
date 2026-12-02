@@ -77,23 +77,24 @@ async validate(payload: JwtPayload) {
  await this.sessionService.validateAccess(payload.sid, payload.sub);
 
     // Verify tokenVersion matches — invalidates tokens issued before the last login/logout
-    if (user.tokenVersion !== payload.tokenVersion) {
+    if ((user.auth?.tokenVersion ?? 0) !== payload.tokenVersion) {
       throw new UnauthorizedException("Session expired. Please login again.");
     }
 
     // Auto-reinstate: suspension period has expired
+    const suspension = user.moderation?.suspension;
     if (
-      user.verificationStatus === VerificationStatus.SUSPENDED &&
-      user.suspendedUntil &&
-      new Date() > new Date(user.suspendedUntil)
+      user.moderation?.verificationStatus === VerificationStatus.SUSPENDED &&
+      suspension?.until &&
+      new Date() > new Date(suspension.until)
     ) {
       await this.userRepo.update(user._id.toString(), {
-        verificationStatus: VerificationStatus.VERIFIED,
-        suspendedAt: null,
-        suspendedUntil: null,
-        suspendedReason: null,
-      });
-      user.verificationStatus = VerificationStatus.VERIFIED;
+        "moderation.verificationStatus": VerificationStatus.VERIFIED,
+        "moderation.suspension.at": null,
+        "moderation.suspension.until": null,
+        "moderation.suspension.reason": null,
+      } as Partial<User>);
+      user.moderation.verificationStatus = VerificationStatus.VERIFIED;
     }
 
     // Return user object including verificationStatus. Do NOT throw lock exceptions
@@ -104,12 +105,12 @@ async validate(payload: JwtPayload) {
       sid: payload.sid,
       mobileNumber: payload.mobileNumber,
       role: payload.role,
-      verificationStatus: user.verificationStatus,
-      suspendedReason: user.suspendedReason,
-      suspendedAt: user.suspendedAt,
-      suspendedUntil: user.suspendedUntil,
-      bannedReason: user.bannedReason,
-      bannedAt: user.bannedAt,
+      verificationStatus: user.moderation?.verificationStatus ?? VerificationStatus.PENDING,
+      suspendedReason: user.moderation?.suspension?.reason ?? null,
+      suspendedAt: user.moderation?.suspension?.at ?? null,
+      suspendedUntil: user.moderation?.suspension?.until ?? null,
+      bannedReason: user.moderation?.ban?.reason ?? null,
+      bannedAt: user.moderation?.ban?.at ?? null,
       name: user.name,
       isAnveshanUser: user.isAnveshanUser,
     };

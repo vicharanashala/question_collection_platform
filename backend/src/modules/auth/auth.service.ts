@@ -49,6 +49,11 @@ import { SessionMeta, SessionService } from "../session/session.service";
 import { RequestMeta } from "@/shared/middleware/decorators/request-meta.decorator";
 import { EmailService } from "./email.service";
 import { buildOtpEmail } from "./templates/otp-email.template";
+import {
+  setUserField,
+  toFlatPublicUser,
+  toUserDotUpdate,
+} from "../../shared/utils/user-fields.util";
 export interface AuthTokens {
   accessToken: string;
   refreshToken: string;
@@ -132,13 +137,21 @@ export interface PublicUser {
 const REQUIRED_ANVESHAN_PHASE = "module";
 
 /** Clears a pending email OTP once it is accepted or its attempts run out. */
-const CLEARED_EMAIL_OTP = {
+const CLEARED_EMAIL_OTP_FIELDS = {
+  hash: null,
+  expiresAt: null,
+  target: null,
+  purpose: null,
+  attempts: 0,
+};
+
+const CLEARED_EMAIL_OTP_UPDATE: Partial<User> = toUserDotUpdate({
   emailOtpHash: null,
   emailOtpExpiresAt: null,
   emailOtpTarget: null,
   emailOtpPurpose: null,
   emailOtpAttempts: 0,
-} satisfies Partial<User>;
+}) as Partial<User>;
 
 const EMAIL_TAKEN_MESSAGE =
   "This email is already associated with another account";
@@ -244,7 +257,7 @@ export class AuthService {
       //   );
       // }
 
-      if (user.verificationStatus !== VerificationStatus.VERIFIED) {
+      if (user.moderation?.verificationStatus !== VerificationStatus.VERIFIED) {
         throw new ForbiddenException(
           "Your account is not yet verified. Please complete mobile app verification first.",
         );
@@ -291,55 +304,60 @@ export class AuthService {
         name: "",
         role: UserRole.USER,
         category: UserCategory.FARMER,
-        state: "",
-        district: "",
         languagePreference: "en",
-        verificationStatus: VerificationStatus.PENDING,
-        consentGiven: false,
-        otpHash,
-        otpExpiresAt: expiresAt,
+        location: { state: "", district: "" } as User["location"],
+        moderation: { verificationStatus: VerificationStatus.PENDING } as User["moderation"],
+        consent: { given: false } as User["consent"],
+        auth: { smsOtp: { hash: otpHash, expiresAt } } as User["auth"],
       });
     } else {
       // Auto-reinstate: suspension period has expired
+      const suspension = user.moderation?.suspension;
       if (
-        user.verificationStatus === VerificationStatus.SUSPENDED &&
-        user.suspendedUntil &&
-        new Date() > new Date(user.suspendedUntil)
+        user.moderation?.verificationStatus === VerificationStatus.SUSPENDED &&
+        suspension?.until &&
+        new Date() > new Date(suspension.until)
       ) {
-        await this.userRepo.update(user._id, {
-          verificationStatus: VerificationStatus.VERIFIED,
-          suspendedAt: null,
-          suspendedUntil: null,
-          suspendedReason: null,
-        });
-        user.verificationStatus = VerificationStatus.VERIFIED;
+        await this.userRepo.update(
+          user._id,
+          toUserDotUpdate({
+            verificationStatus: VerificationStatus.VERIFIED,
+            suspendedAt: null,
+            suspendedUntil: null,
+            suspendedReason: null,
+          }) as Partial<User>,
+        );
+        setUserField(user, "verificationStatus", VerificationStatus.VERIFIED);
       }
 
       // Reject suspended/banned users before incrementing rate-limit counter
-      if (user.verificationStatus === VerificationStatus.SUSPENDED) {
+      if (user.moderation?.verificationStatus === VerificationStatus.SUSPENDED) {
         throw new UserAccountLockedException({
           status: VerificationStatus.SUSPENDED,
-          reason: user.suspendedReason,
-          suspendedAt: user.suspendedAt,
-          suspendedUntil: user.suspendedUntil,
+          reason: user.moderation.suspension?.reason ?? null,
+          suspendedAt: user.moderation.suspension?.at ?? null,
+          suspendedUntil: user.moderation.suspension?.until ?? null,
           bannedAt: null,
         });
       }
-      if (user.verificationStatus === VerificationStatus.BANNED) {
+      if (user.moderation?.verificationStatus === VerificationStatus.BANNED) {
         throw new UserAccountLockedException({
           status: VerificationStatus.BANNED,
-          reason: user.bannedReason,
+          reason: user.moderation.ban?.reason ?? null,
           suspendedAt: null,
           suspendedUntil: null,
-          bannedAt: user.bannedAt,
+          bannedAt: user.moderation.ban?.at ?? null,
         });
       }
 
-      user.otpHash = otpHash;
-      user.otpExpiresAt = expiresAt;
+      setUserField(user, "otpHash", otpHash);
+      setUserField(user, "otpExpiresAt", expiresAt);
     }
 
-    await this.userRepo.update(user._id, { otpHash, otpExpiresAt: expiresAt });
+    await this.userRepo.update(
+      user._id,
+      toUserDotUpdate({ otpHash, otpExpiresAt: expiresAt }) as Partial<User>,
+    );
 
     // Increment rate-limit counter
     if (otpRateLimitEnabled) {
@@ -415,27 +433,28 @@ export class AuthService {
     }
     await this.assertUserCanLogin(user);
 
-    if (!bypassOtpChecks && (!user.otpHash || !user.otpExpiresAt)) {
+    const smsOtp = user.auth?.smsOtp;
+    if (!bypassOtpChecks && (!smsOtp?.hash || !smsOtp?.expiresAt)) {
       throw new UnauthorizedException("No OTP was requested for this number");
     }
 
     if (!bypassOtpChecks) {
-      if (user.otpExpiresAt && new Date() > user.otpExpiresAt) {
+      if (smsOtp?.expiresAt && new Date() > smsOtp.expiresAt) {
         throw new UnauthorizedException(
           "OTP has expired. Please request a new one.",
         );
       }
 
-      const isValidOtp = user.otpHash
-        ? await bcrypt.compare(dto.otp, user.otpHash)
+      const isValidOtp = smsOtp?.hash
+        ? await bcrypt.compare(dto.otp, smsOtp.hash)
         : false;
       if (!isValidOtp) {
         throw new UnauthorizedException("Invalid OTP");
       }
 
       // Clear OTP after successful verification
-      user.otpHash = null;
-      user.otpExpiresAt = null;
+      setUserField(user, "otpHash", null);
+      setUserField(user, "otpExpiresAt", null);
       await this.userRepo.save(user);
     }
 
@@ -462,37 +481,41 @@ export class AuthService {
     }
 
     // Auto-reinstate: suspension period has expired
+    const suspension = user.moderation?.suspension;
     if (
-      user.verificationStatus === VerificationStatus.SUSPENDED &&
-      user.suspendedUntil &&
-      new Date() > new Date(user.suspendedUntil)
+      user.moderation?.verificationStatus === VerificationStatus.SUSPENDED &&
+      suspension?.until &&
+      new Date() > new Date(suspension.until)
     ) {
-      await this.userRepo.update(user._id, {
-        verificationStatus: VerificationStatus.VERIFIED,
-        suspendedAt: null,
-        suspendedUntil: null,
-        suspendedReason: null,
-      });
-      user.verificationStatus = VerificationStatus.VERIFIED;
+      await this.userRepo.update(
+        user._id,
+        toUserDotUpdate({
+          verificationStatus: VerificationStatus.VERIFIED,
+          suspendedAt: null,
+          suspendedUntil: null,
+          suspendedReason: null,
+        }) as Partial<User>,
+      );
+      setUserField(user, "verificationStatus", VerificationStatus.VERIFIED);
     }
 
     // Block suspended or banned users from logging in
-    if (user.verificationStatus === VerificationStatus.SUSPENDED) {
+    if (user.moderation?.verificationStatus === VerificationStatus.SUSPENDED) {
       throw new UserAccountLockedException({
         status: VerificationStatus.SUSPENDED,
-        reason: user.suspendedReason,
-        suspendedAt: user.suspendedAt,
-        suspendedUntil: user.suspendedUntil,
+        reason: user.moderation.suspension?.reason ?? null,
+        suspendedAt: user.moderation.suspension?.at ?? null,
+        suspendedUntil: user.moderation.suspension?.until ?? null,
         bannedAt: null,
       });
     }
-    if (user.verificationStatus === VerificationStatus.BANNED) {
+    if (user.moderation?.verificationStatus === VerificationStatus.BANNED) {
       throw new UserAccountLockedException({
         status: VerificationStatus.BANNED,
-        reason: user.bannedReason,
+        reason: user.moderation.ban?.reason ?? null,
         suspendedAt: null,
         suspendedUntil: null,
-        bannedAt: user.bannedAt,
+        bannedAt: user.moderation.ban?.at ?? null,
       });
     }
   }
@@ -528,32 +551,37 @@ export class AuthService {
       if (eligible) {
         this.logger.debug(`User ${mobileNumber} belongs to Anveshan platform`);
 
-        const updates: Partial<User> = {
+        const flatUpdates: Record<string, unknown> = {
           isAnveshanUser: true,
           category: UserCategory.ANVESHAN_USER,
           verificationStatus: VerificationStatus.VERIFIED,
         };
 
         if (!user.name?.trim() && anveshanCandidate.full_name) {
-          updates.name = anveshanCandidate.full_name;
+          flatUpdates.name = anveshanCandidate.full_name;
         }
-        if (!user.state?.trim() && anveshanCandidate.state) {
-          updates.state = anveshanCandidate.state;
+        if (!user.location?.state?.trim() && anveshanCandidate.state) {
+          flatUpdates.state = anveshanCandidate.state;
         }
-        if (!user.district?.trim() && anveshanCandidate.district) {
-          updates.district = anveshanCandidate.district;
+        if (!user.location?.district?.trim() && anveshanCandidate.district) {
+          flatUpdates.district = anveshanCandidate.district;
         }
         const anveshanEmail = await this.findAnveshanEmailToLink(
           user,
           anveshanCandidate,
         );
         if (anveshanEmail) {
-          updates.email = anveshanEmail;
-          updates.emailVerifiedAt = new Date();
+          flatUpdates.email = anveshanEmail;
+          flatUpdates.emailVerifiedAt = new Date();
         }
 
-        await this.userRepo.update(user._id, updates);
-        user = { ...user, ...updates } as User;
+        await this.userRepo.update(
+          user._id,
+          toUserDotUpdate(flatUpdates) as Partial<User>,
+        );
+        for (const [key, value] of Object.entries(flatUpdates)) {
+          setUserField(user, key, value);
+        }
       } else {
         // Flag them as an Anveshan user for tracking, but withhold verification
         // and profile backfill until they reach the required phase.
@@ -562,7 +590,7 @@ export class AuthService {
           category: UserCategory.ANVESHAN_USER,
         };
         await this.userRepo.update(user._id, updates);
-        user = { ...user, ...updates } as User;
+        Object.assign(user, updates);
       }
     }
 
@@ -583,7 +611,7 @@ export class AuthService {
     }
 
     // Returning user — issue full auth tokens
-    user.lastLoginAt = new Date();
+    setUserField(user, "lastLoginAt", new Date());
     await this.userRepo.save(user);
 
     const walletExists = await this.walletRepo.count({
@@ -631,9 +659,9 @@ export class AuthService {
     );
     const stateCount = await this.userRepo.count({
       where: {
-        state: dto.state,
-        verificationStatus: MoreThanOrEqual(VerificationStatus.PENDING),
-      },
+        "location.state": dto.state,
+        "moderation.verificationStatus": MoreThanOrEqual(VerificationStatus.PENDING),
+      } as never,
     });
     if (stateCount >= maxPerState) {
       throw new BadRequestException(
@@ -686,7 +714,7 @@ export class AuthService {
         : dto.cropType;
 
     // Build updated user record
-    const updated: Partial<User> = {
+    const updated = toUserDotUpdate({
       name: dto.name.trim(),
       username: normalizedUsername,
       category: dto.category,
@@ -720,7 +748,7 @@ export class AuthService {
       crops,
       lastLoginAt: new Date(),
       isUserCreatedBySuperAdmin: dto.isUserCreatedBySuperAdmin,
-    };
+    }) as Partial<User>;
 
     await this.userRepo.update(userId, updated);
 
@@ -764,7 +792,7 @@ export class AuthService {
     // NOTE: tokenVersion is NOT incremented here. Each login creates a new session
     // that replaces the user's previous one, so only one device stays logged in.
     const sid = randomUUID()
-    const tokenVersion = user.tokenVersion;
+    const tokenVersion = user.auth?.tokenVersion ?? 0;
     const base = {
       sub: user._id.toString(),
       mobileNumber: user.mobileNumber,
@@ -828,42 +856,46 @@ export class AuthService {
       });
     }
 
-    if (user.tokenVersion !== payload.tokenVersion) {
+    if ((user.auth?.tokenVersion ?? 0) !== payload.tokenVersion) {
       throw new UnauthorizedException("Session expired. Please login again.");
     }
 
     // Auto-reinstate: suspension period has expired
+    const suspension = user.moderation?.suspension;
     if (
-      user.verificationStatus === VerificationStatus.SUSPENDED &&
-      user.suspendedUntil &&
-      new Date() > new Date(user.suspendedUntil)
+      user.moderation?.verificationStatus === VerificationStatus.SUSPENDED &&
+      suspension?.until &&
+      new Date() > new Date(suspension.until)
     ) {
-      await this.userRepo.update(user._id, {
-        verificationStatus: VerificationStatus.VERIFIED,
-        suspendedAt: null,
-        suspendedUntil: null,
-        suspendedReason: null,
-      });
-      user.verificationStatus = VerificationStatus.VERIFIED;
+      await this.userRepo.update(
+        user._id,
+        toUserDotUpdate({
+          verificationStatus: VerificationStatus.VERIFIED,
+          suspendedAt: null,
+          suspendedUntil: null,
+          suspendedReason: null,
+        }) as Partial<User>,
+      );
+      setUserField(user, "verificationStatus", VerificationStatus.VERIFIED);
     }
 
     // Block suspended or banned users from refreshing a session
-    if (user.verificationStatus === VerificationStatus.SUSPENDED) {
+    if (user.moderation?.verificationStatus === VerificationStatus.SUSPENDED) {
       throw new UserAccountLockedException({
         status: VerificationStatus.SUSPENDED,
-        reason: user.suspendedReason,
-        suspendedAt: user.suspendedAt,
-        suspendedUntil: user.suspendedUntil,
+        reason: user.moderation.suspension?.reason ?? null,
+        suspendedAt: user.moderation.suspension?.at ?? null,
+        suspendedUntil: user.moderation.suspension?.until ?? null,
         bannedAt: null,
       });
     }
-    if (user.verificationStatus === VerificationStatus.BANNED) {
+    if (user.moderation?.verificationStatus === VerificationStatus.BANNED) {
       throw new UserAccountLockedException({
         status: VerificationStatus.BANNED,
-        reason: user.bannedReason,
+        reason: user.moderation.ban?.reason ?? null,
         suspendedAt: null,
         suspendedUntil: null,
-        bannedAt: user.bannedAt,
+        bannedAt: user.moderation.ban?.at ?? null,
       });
     }
 
@@ -873,14 +905,14 @@ export class AuthService {
         sub: user._id.toString(),
         mobileNumber: user.mobileNumber,
         role: user.role,
-        tokenVersion: user.tokenVersion,
+        tokenVersion: user.auth?.tokenVersion ?? 0,
         sid: payload.sid,
         type: "access",
       },
       { expiresIn: "15m" },
     );
 
-    user.lastLoginAt = new Date();
+    setUserField(user, "lastLoginAt", new Date());
     await this.userRepo.save(user);
 
     return { accessToken, refreshToken, expiresIn: 15 * 60 };
@@ -922,7 +954,7 @@ async logout(userId: string, sid: string): Promise<void> {
    * Called on logout.
    */
   async incrementTokenVersion(userId: string): Promise<void> {
-    await this.userRepo.increment({ id: userId }, "tokenVersion", 1);
+    await this.userRepo.increment({ id: userId }, "auth.tokenVersion", 1);
   }
 
   // ─── Profile ─────────────────────────────────────────────────────────────────
@@ -1016,30 +1048,31 @@ async logout(userId: string, sid: string): Promise<void> {
       "profileCreatedByAdminCompleted",
     ];
     for (const f of fields) {
-      if (dto[f] !== undefined) (user as any)[f] = dto[f];
+      if (dto[f] !== undefined) setUserField(user, f, dto[f]);
     }
 
     if (dto.crops !== undefined) {
-      user.crops = dto.crops ?? [];
+      setUserField(user, "crops", dto.crops ?? []);
     } else if (dto.cropType !== undefined) {
       // Keep the searchable crop array aligned when the profile editor changes
       // the display string (the registration flow initializes both fields).
-      user.crops = dto.cropType
+      const nextCrops = dto.cropType
         ? dto.cropType
             .split(",")
             .map((crop) => crop.trim())
             .filter(Boolean)
         : [];
+      setUserField(user, "crops", nextCrops);
     }
 
     // When a rejected user updates their profile (and doesn't opt out), resubmit for admin review.
     if (
-      user.verificationStatus === VerificationStatus.REJECTED &&
+      user.moderation?.verificationStatus === VerificationStatus.REJECTED &&
       dto.resubmitForApproval !== false
     ) {
-      user.verificationStatus = VerificationStatus.PENDING;
-      user.rejectionReason = null;
-      user.rejectedAt = null;
+      setUserField(user, "verificationStatus", VerificationStatus.PENDING);
+      setUserField(user, "rejectionReason", null);
+      setUserField(user, "rejectedAt", null);
     }
 
     await this.userRepo.save(user);
@@ -1181,10 +1214,13 @@ async logout(userId: string, sid: string): Promise<void> {
       throw new BadRequestException(EMAIL_TAKEN_MESSAGE);
     }
 
-    await this.userRepo.update(user._id, {
-      email,
-      emailVerifiedAt: new Date(),
-    });
+    await this.userRepo.update(
+      user._id,
+      toUserDotUpdate({
+        email,
+        emailVerifiedAt: new Date(),
+      }) as Partial<User>,
+    );
     return { message: "Email verified and synced successfully" };
   }
 
@@ -1211,8 +1247,12 @@ async logout(userId: string, sid: string): Promise<void> {
     // yet, because that normally happens at login. Copy it now so the code can be sent.
     if (fromAnveshan) {
       const linked = { email, emailVerifiedAt: new Date() };
-      await this.userRepo.update(user._id, linked);
-      Object.assign(user, linked);
+      await this.userRepo.update(
+        user._id,
+        toUserDotUpdate(linked) as Partial<User>,
+      );
+      setUserField(user, "email", email);
+      setUserField(user, "emailVerifiedAt", linked.emailVerifiedAt);
     }
 
     await this.sendEmailOtp(user, email, EmailOtpPurpose.EMAIL_LOGIN);
@@ -1232,7 +1272,7 @@ async logout(userId: string, sid: string): Promise<void> {
     await this.assertUserCanLogin(user);
 
     if (user.email) {
-      if (!user.emailVerifiedAt) {
+      if (!user.auth?.emailVerifiedAt) {
         throw this.emailNotLinked();
       }
       return { user, email: user.email, fromAnveshan: false };
@@ -1375,15 +1415,18 @@ async logout(userId: string, sid: string): Promise<void> {
     if (isDevelopment()) {
       this.logger.debug(`[OTP] ${otp} for email=${email}`);
     }
-    await this.userRepo.update(user._id, {
-      emailOtpHash: await bcrypt.hash(otp, 12),
-      emailOtpExpiresAt: new Date(
-        Date.now() + this.otpExpiryMinutes * 60 * 1000,
-      ),
-      emailOtpTarget: email,
-      emailOtpPurpose: purpose,
-      emailOtpAttempts: 0,
-    });
+    await this.userRepo.update(
+      user._id,
+      toUserDotUpdate({
+        emailOtpHash: await bcrypt.hash(otp, 12),
+        emailOtpExpiresAt: new Date(
+          Date.now() + this.otpExpiryMinutes * 60 * 1000,
+        ),
+        emailOtpTarget: email,
+        emailOtpPurpose: purpose,
+        emailOtpAttempts: 0,
+      }) as Partial<User>,
+    );
 
     if (otpRateLimitEnabled) {
       await Promise.all(
@@ -1425,27 +1468,28 @@ async logout(userId: string, sid: string): Promise<void> {
     purpose: EmailOtpPurpose,
     email: string,
   ): Promise<string | null> {
-    const { emailOtpHash, emailOtpExpiresAt } = user;
+    const emailOtp = user.auth?.emailOtp;
     if (
-      !emailOtpHash ||
-      !emailOtpExpiresAt ||
-      user.emailOtpPurpose !== purpose ||
-      user.emailOtpTarget !== email
+      !emailOtp?.hash ||
+      !emailOtp?.expiresAt ||
+      emailOtp.purpose !== purpose ||
+      emailOtp.target !== email
     ) {
       return "Invalid or expired OTP";
     }
-    if (new Date() > new Date(emailOtpExpiresAt)) {
+    if (new Date() > new Date(emailOtp.expiresAt)) {
       return "OTP has expired. Please request a new one.";
     }
 
     const attempt = await this.recordEmailOtpAttempt(user);
     const accepted =
       attempt <= this.emailOtpMaxAttempts &&
-      (await bcrypt.compare(otp, emailOtpHash));
+      (await bcrypt.compare(otp, emailOtp.hash));
     if (accepted || attempt >= this.emailOtpMaxAttempts) {
-      await this.userRepo.update(user._id, CLEARED_EMAIL_OTP);
+      await this.userRepo.update(user._id, CLEARED_EMAIL_OTP_UPDATE);
       // Keep the loaded user in step, so a later save() cannot restore the used OTP.
-      Object.assign(user, CLEARED_EMAIL_OTP);
+      user.auth = user.auth ?? ({} as User["auth"]);
+      user.auth.emailOtp = { ...CLEARED_EMAIL_OTP_FIELDS };
     }
     if (accepted) return null;
     return attempt >= this.emailOtpMaxAttempts
@@ -1460,11 +1504,11 @@ async logout(userId: string, sid: string): Promise<void> {
   private async recordEmailOtpAttempt(user: User): Promise<number> {
     await this.userRepo.increment(
       { id: user._id.toString() },
-      "emailOtpAttempts",
+      "auth.emailOtp.attempts",
       1,
     );
     const counted = await this.userRepo.findOne({ where: { _id: user._id } });
-    return counted?.emailOtpAttempts ?? Number.POSITIVE_INFINITY;
+    return counted?.auth?.emailOtp?.attempts ?? Number.POSITIVE_INFINITY;
   }
 
   /**
@@ -1481,46 +1525,7 @@ async logout(userId: string, sid: string): Promise<void> {
   // ─── Helpers ────────────────────────────────────────────────────────────────
 
   private toPublicUser(user: User): PublicUser {
-    return {
-      id: user._id.toString(),
-      mobileNumber: user.mobileNumber,
-      username: user.username ?? null,
-      name: user.name,
-      email: user.email ?? null,
-      category: user.category,
-      state: user.state,
-      district: user.district,
-      block: user.block,
-      village: user.village,
-      kvk: user.kvk,
-      languagePreference: user.languagePreference,
-      verificationStatus: user.verificationStatus,
-      rejectionReason: user.rejectionReason ?? null,
-      rejectedAt: user.rejectedAt ?? null,
-      role: user.role,
-      createdAt: user.createdAt,
-      age: user.age,
-      gender: user.gender,
-      farmSize: user.farmSize,
-      season: user.season,
-      cropType: user.cropType,
-      courseName: user.courseName,
-      collegeName: user.collegeName,
-      universityName: user.universityName,
-      organisationType: user.organisationType,
-      organizationName: user.organizationName,
-      organizationRole: user.organizationRole,
-      numberOfFarmers: user.numberOfFarmers,
-      organizationState: user.organizationState,
-      organizationDistrict: user.organizationDistrict,
-      organizationBlock: user.organizationBlock,
-      organizationVillage: user.organizationVillage,
-      consentGiven: user.consentGiven,
-      isUserCreatedBySuperAdmin: user.isUserCreatedBySuperAdmin,
-      profileCreatedByAdminCompleted: user.profileCreatedByAdminCompleted,
-      isAnveshanUser: user.isAnveshanUser,
-      isTester: !!user.is_tester,
-    };
+    return toFlatPublicUser(user);
   }
 
   // private async logAudit(

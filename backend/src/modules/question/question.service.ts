@@ -444,12 +444,15 @@ export class QuestionService {
     const objectId = new Types.ObjectId(userId);
     const user = await this.userService.getProfile(objectId);
     if (!user) throw new NotFoundException('User not found');
-    if (!user.state || !user.district) {
+    const userState = user.location?.state ?? '';
+    const userDistrict = user.location?.district ?? '';
+    const userBlock = user.location?.block ?? null;
+    if (!userState || !userDistrict) {
       throw new BadRequestException(
         'Your profile is missing state or district. Please update your profile before submitting a question.',
       );
     }
-    if (user.verificationStatus !== VerificationStatus.VERIFIED) {
+    if (user.moderation?.verificationStatus !== VerificationStatus.VERIFIED) {
       throw new ForbiddenException(
         'Your account has not been verified by an admin yet. You can submit questions only after verification.',
       );
@@ -522,7 +525,7 @@ export class QuestionService {
       // 4b. Fast exact-duplicate gate via Redis
       await this.duplicateDetectionService.checkDuplicate(
         userIdNum,
-        user.state,
+        userState,
         cropType,
         dto.questionText,
       );
@@ -536,11 +539,11 @@ export class QuestionService {
           domains,
           season: dto.season,
           cropType,
-          agroClimaticZone: dto.agroClimaticZone ?? this.deriveAgroClimaticZone(user.state),
+          agroClimaticZone: dto.agroClimaticZone ?? this.deriveAgroClimaticZone(userState),
           questionText: dto.questionText,
-          state: user.state,
-          district: user.district,
-          block: user.block ?? null,
+          state: userState,
+          district: userDistrict,
+          block: userBlock,
           mediaType: (dto.mediaType as MediaType) ?? MediaType.NONE,
           mediaUrls: dto.mediaUrls?.length ? dto.mediaUrls : null,
           audioUrls: dto.audioUrls ?? [],
@@ -584,7 +587,7 @@ export class QuestionService {
       this.assertNotRejected(duplicateResult.rejection);
     }
 
-    const agroClimaticZone = dto.agroClimaticZone ?? this.deriveAgroClimaticZone(user.state);
+    const agroClimaticZone = dto.agroClimaticZone ?? this.deriveAgroClimaticZone(userState);
 
     const [embedding] = await Promise.all([
       this.embedService.embed(dto.questionText),
@@ -599,9 +602,9 @@ export class QuestionService {
         cropType,
         agroClimaticZone,
         questionText: dto.questionText,
-        state: user.state,
-        district: user.district,
-        block: user.block ?? null,
+        state: userState,
+        district: userDistrict,
+        block: userBlock,
         mediaType: (dto.mediaType as MediaType) ?? MediaType.NONE,
         mediaUrls: dto.mediaUrls?.length ? dto.mediaUrls : null,
           audioUrls: dto.audioUrls ?? [],
@@ -641,7 +644,7 @@ export class QuestionService {
     if (!user.isAnveshanUser) {
       await this.duplicateDetectionService.recordQuestion(
         userIdNum,
-        user.state,
+        userState,
         cropType,
         dto.questionText,
       );
@@ -666,9 +669,9 @@ export class QuestionService {
       cropType,
       agroClimaticZone,
       questionText: dto.questionText,
-      state: user.state,
-      district: user.district,
-      block: user.block ?? null,
+      state: userState,
+      district: userDistrict,
+      block: userBlock,
       mediaType: (dto.mediaType as MediaType) ?? MediaType.NONE,
       mediaUrls: dto.mediaUrls?.length ? dto.mediaUrls : null,
           audioUrls: dto.audioUrls ?? [],
@@ -909,7 +912,7 @@ export class QuestionService {
     const user = await this.userService.getProfile(objectId);
     if (!user) throw new NotFoundException('User not found');
 
-    const { state, district, block } = user;
+    const { state = '', district = '', block = null } = user.location ?? {};
 
     // 1b. Translate to English via GDB before any AI processing below — Gemma
     //     inference and the GDB semantic search both expect English text. The

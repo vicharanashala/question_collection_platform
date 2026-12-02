@@ -504,7 +504,7 @@ export class ReportsService {
   ): Promise<void> {
     const user = await this.userRepo.findById(userId);
     if (!user) return;
-    const expoPushToken = (user as unknown as { expoPushToken?: string }).expoPushToken;
+    const expoPushToken = user.integrations?.expoPushToken;
     if (!expoPushToken) return;
 
     try {
