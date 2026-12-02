@@ -1,5 +1,6 @@
 import { useState, useEffect, useMemo } from "react";
 import { TesterTag } from "@/components/TesterTag";
+import { ChangeRoleButton } from "@/components/ChangeRoleButton";
 import { useParams, useNavigate, useSearchParams } from "react-router-dom";
 import { adminApi, getErrorMessage, cache } from "@/api/client";
 import { useAuth } from "@/context/AuthContext";
@@ -859,6 +860,19 @@ export function UserDetailPage() {
                       </Button>
                     )}
 
+                    {!isDeleted && (
+                      <ChangeRoleButton
+                        userId={user.id}
+                        userName={user.name}
+                        currentRole={user.role}
+                        onChanged={async () => {
+                          await refreshUser();
+                          await loadSession();
+                        }}
+                      />
+                    )}
+
+                    {isPending && !isDeleted && (
                     {canReviewProfile && (isPending || user.verificationStatus === "manual_review" || isRejected) && (
                       <Button
                         size="sm"
