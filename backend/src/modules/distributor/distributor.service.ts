@@ -11,11 +11,10 @@ import {
 import axios, { AxiosError } from 'axios';
 import { Types } from 'mongoose';
 
-import { UserRole, QuestionStatus, AuditAction, ActorType } from '../../shared/classes/enums';
+import { UserRole, QuestionStatus } from '../../shared/classes/enums';
 import {
   IFinalQuestionRepository,
   IQuestionRepository,
-  IAuditLogRepository,
   IUserRepository,
 } from '../../shared/database/repositories';
 import { REPOSITORY_TOKENS } from '../../shared/database/repositories';
@@ -115,8 +114,6 @@ export class DistributorService {
     private readonly finalQuestionRepo: IFinalQuestionRepository,
     @Inject(REPOSITORY_TOKENS.Question)
     private readonly questionRepo: IQuestionRepository,
-    @Inject(REPOSITORY_TOKENS.AuditLog)
-    private readonly auditRepo: IAuditLogRepository,
     @Inject(REPOSITORY_TOKENS.User)
     private readonly userRepo: IUserRepository,
     private readonly configService: ConfigService
@@ -240,20 +237,6 @@ export class DistributorService {
           (created as unknown as { id: string }).id,
         );
         referenceDocCreated = true;
-
-        await this.auditRepo.create({
-          actorType: ActorType.DISTRIBUTOR,
-          actorId,
-          action: AuditAction.QUESTION_DISTRIBUTED,
-          entityType: 'final_question',
-          entityId: (created as unknown as { id?: string }).id ?? questionId,
-          metadata: {
-            referenceQuestionId: questionId,
-            isReference: true,
-            distributionState: null,
-            distributorRole: actorRole,
-          },
-        } as never);
       } catch (err) {
         // Race: a concurrent call already created the reference doc. The
         // unique index on (referenceQuestionId, distributionState: null)
@@ -303,37 +286,12 @@ export class DistributorService {
         ...snapshot,
       } as never);
       inserted.push(row);
-
-      await this.auditRepo.create({
-        actorType: ActorType.DISTRIBUTOR,
-        actorId,
-        action: AuditAction.QUESTION_DISTRIBUTED,
-        entityType: 'final_question',
-        entityId: (row as unknown as { id?: string }).id ?? questionId,
-        metadata: {
-          referenceQuestionId: questionId,
-          distributionState,
-          isReference: false,
-          parentReferenceId: referenceDocId.toHexString(),
-          distributorRole: actorRole,
-        },
-      } as never);
     }
 
     // Flip parent question status exactly once (idempotent).
     if (status === QuestionStatus.APPROVED) {
       await this.questionRepo.update(questionId, {
         status: QuestionStatus.MOVED_TO_FINAL,
-      } as never);
-
-      await this.auditRepo.create({
-        actorType: ActorType.DISTRIBUTOR,
-        actorId,
-        action: AuditAction.QUESTION_DISTRIBUTED,
-        entityType: 'question',
-        entityId: questionId,
-        oldValue: { status: QuestionStatus.APPROVED },
-        newValue: { status: QuestionStatus.MOVED_TO_FINAL, assignedStates: dto.states },
       } as never);
     }
 
