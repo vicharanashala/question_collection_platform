@@ -91,6 +91,10 @@ import {
   toFlatPublicUser,
   toUserDotUpdate,
 } from "../../shared/utils/user-fields.util";
+import {
+  toFlatQuestion,
+  toQuestionDotUpdate,
+} from "../../shared/utils/question-fields.util";
 import { Wallet } from "@/shared/database/mongodb/schemas/wallet.schema";
 import {
   NotificationType,
@@ -666,17 +670,20 @@ async getUserStats(dto: ListUserStatsDto) {
     this.paymentDetailRepo.findAll({ userId, ...recordScope }),
   ]);
 
-  const questions = questionRows.map((q) => ({
-    id: String(q._id),
-    questionText: q.questionText,
-    status: q.status,
-    submittedAt: q.submittedAt,
-    reviewedAt: q.reviewedAt,
-    rejectionReason: q.rejectionReason,
-    // the page's search box reads these two; without them q.cropType.toLowerCase() throws
-    cropType: q.cropType ?? "",
-    domains: q.domains ?? [],
-  }));
+  const questions = questionRows.map((q) => {
+    const flatQ = toFlatQuestion(q);
+    return {
+      id: flatQ.id,
+      questionText: flatQ.questionText,
+      status: flatQ.status,
+      submittedAt: flatQ.submittedAt,
+      reviewedAt: flatQ.reviewedAt,
+      rejectionReason: flatQ.rejectionReason,
+      // the page's search box reads these two; without them q.cropType.toLowerCase() throws
+      cropType: flatQ.cropType ?? "",
+      domains: flatQ.domains ?? [],
+    };
+  });
 
   // Never send secrets to the browser (the old code returned whole entities)
   const paymentDetails = paymentRows
@@ -1091,17 +1098,18 @@ async getUserStats(dto: ListUserStatsDto) {
       throw new NotFoundException("Question not found");
     }
 
+    const flatQuestion = toFlatQuestion(question);
     const [user, reviewer] = await Promise.all([
       Types.ObjectId.isValid(String(question.userId))
         ? this.userRepo.findById(String(question.userId))
         : null,
-      question.reviewerId && Types.ObjectId.isValid(String(question.reviewerId))
-        ? this.userRepo.findById(String(question.reviewerId))
+      flatQuestion.reviewerId && Types.ObjectId.isValid(String(flatQuestion.reviewerId))
+        ? this.userRepo.findById(String(flatQuestion.reviewerId))
         : null,
     ]);
 
     return {
-      ...question,
+      ...flatQuestion,
       id: String(question._id),
       user: user
         ? {
@@ -1268,12 +1276,15 @@ async getUserStats(dto: ListUserStatsDto) {
       // Include the one being approved right now in the count for tier calculation
       const rewardTierCount = approvedCount + 1;
 
-      await this.questionRepo.update(questionId, {
-        status: QuestionStatus.APPROVED,
-        reviewerId: reviewerId,
-        reviewedAt: new Date(),
-        approvalReason: dto.reason ?? null,
-      });
+      await this.questionRepo.update(
+        questionId,
+        toQuestionDotUpdate({
+          status: QuestionStatus.APPROVED,
+          reviewerId: reviewerId,
+          reviewedAt: new Date(),
+          approvalReason: dto.reason ?? null,
+        }) as Partial<Question>,
+      );
 
       // Credit reward to user wallet
       const rewardResult = await this.walletsService.creditReward({
@@ -1336,12 +1347,15 @@ async getUserStats(dto: ListUserStatsDto) {
           "Rejection reason is required when rejecting a question",
         );
       }
-      await this.questionRepo.update(questionId, {
-        status: QuestionStatus.REJECTED,
-        reviewerId: reviewerId,
-        reviewedAt: new Date(),
-        rejectionReason: dto.reason ?? null,
-      });
+      await this.questionRepo.update(
+        questionId,
+        toQuestionDotUpdate({
+          status: QuestionStatus.REJECTED,
+          reviewerId: reviewerId,
+          reviewedAt: new Date(),
+          rejectionReason: dto.reason ?? null,
+        }) as Partial<Question>,
+      );
       await this.analyticsCacheService
         .onQuestionRejected()
         .catch((err) =>
@@ -1384,12 +1398,15 @@ async getUserStats(dto: ListUserStatsDto) {
         );
       }
       // Held status: question is put on hold for later re-review
-      await this.questionRepo.update(questionId, {
-        status: QuestionStatus.HELD,
-        reviewerId: reviewerId,
-        reviewedAt: new Date(),
-        heldReason: dto.heldReason ?? null,
-      });
+      await this.questionRepo.update(
+        questionId,
+        toQuestionDotUpdate({
+          status: QuestionStatus.HELD,
+          reviewerId: reviewerId,
+          reviewedAt: new Date(),
+          heldReason: dto.heldReason ?? null,
+        }) as Partial<Question>,
+      );
       // await this.logAudit({
       //   actorType,
       //   actorId: reviewerId,
@@ -1586,8 +1603,8 @@ async getUserStats(dto: ListUserStatsDto) {
     const whereClause: Record<string, unknown> = {
       submittedAt: Between(from, to),
     };
-    if (state) whereClause["state"] = state;
-    if (cropType) whereClause["cropType"] = cropType;
+    if (state) whereClause["location.state"] = state;
+    if (cropType) whereClause["context.cropType"] = cropType;
 
     const [
       totalQuestions,
@@ -1612,7 +1629,7 @@ async getUserStats(dto: ListUserStatsDto) {
       }),
       this.userRepo.count(),
       this.questionRepo.count({
-        where: { ...whereClause, duplicateFlag: true },
+        where: { ...whereClause, "duplicate.isDuplicate": true },
       }),
     ]);
 
@@ -1620,10 +1637,10 @@ async getUserStats(dto: ListUserStatsDto) {
     const stateBreakdownRaw: Array<{ state: string; count: number }> =
       await this.questionRepo
         .createQueryBuilder("q")
-        .select("q.state", "state")
+        .select("q.location.state", "state")
         .addSelect("COUNT(*)", "count")
         .where("q.submittedAt BETWEEN :from AND :to", { from, to })
-        .groupBy("q.state")
+        .groupBy("q.location.state")
         .orderBy("count", "DESC")
         .limit(10)
         .getRawMany();
@@ -3893,11 +3910,11 @@ async getUserStats(dto: ListUserStatsDto) {
     const duplicateQb = this.questionRepo
       .createQueryBuilder("q")
       .innerJoin("q.user", "u")
-      .where("q.duplicateFlag = :flag", { flag: true })
+      .where("q.duplicate.isDuplicate = :flag", { flag: true })
       .select([
         "q.id",
         "q.questionText",
-        "q.state",
+        "q.location.state",
         "q.submittedAt",
         "u.id as userId",
         "u.name as userName",
@@ -3907,7 +3924,7 @@ async getUserStats(dto: ListUserStatsDto) {
       .skip((page - 1) * limit)
       .take(limit);
 
-    if (state) duplicateQb.andWhere("q.state = :state", { state });
+    if (state) duplicateQb.andWhere("q.location.state = :state", { state });
 
     const [items, total] = await duplicateQb.getManyAndCount();
 
@@ -3939,8 +3956,8 @@ async getUserStats(dto: ListUserStatsDto) {
     const baseWhere: Record<string, unknown> = {
       submittedAt: Between(from, to),
     };
-    if (state) baseWhere["state"] = state;
-    if (cropType) baseWhere["cropType"] = cropType;
+    if (state) baseWhere["location.state"] = state;
+    if (cropType) baseWhere["context.cropType"] = cropType;
 
     const [total, approved, rejected, pending, held, duplicates] =
       await Promise.all([
@@ -3958,7 +3975,7 @@ async getUserStats(dto: ListUserStatsDto) {
           where: { ...baseWhere, status: QuestionStatus.HELD },
         }),
         this.questionRepo.count({
-          where: { ...baseWhere, duplicateFlag: true },
+          where: { ...baseWhere, "duplicate.isDuplicate": true },
         }),
       ]);
 
@@ -3989,10 +4006,10 @@ async getUserStats(dto: ListUserStatsDto) {
     const cropBreakdownRaw: Array<{ cropType: string; count: number }> =
       await this.questionRepo
         .createQueryBuilder("q")
-        .select("q.cropType", "cropType")
+        .select("q.context.cropType", "cropType")
         .addSelect("COUNT(*)", "count")
         .where("q.submittedAt BETWEEN :from AND :to", { from, to })
-        .groupBy("q.cropType")
+        .groupBy("q.context.cropType")
         .orderBy("count", "DESC")
         .limit(10)
         .getRawMany();
@@ -4001,10 +4018,10 @@ async getUserStats(dto: ListUserStatsDto) {
     const stateBreakdownRaw: Array<{ state: string; count: number }> =
       await this.questionRepo
         .createQueryBuilder("q")
-        .select("q.state", "state")
+        .select("q.location.state", "state")
         .addSelect("COUNT(*)", "count")
         .where("q.submittedAt BETWEEN :from AND :to", { from, to })
-        .groupBy("q.state")
+        .groupBy("q.location.state")
         .orderBy("count", "DESC")
         .getRawMany();
 
@@ -4012,11 +4029,11 @@ async getUserStats(dto: ListUserStatsDto) {
     const avgTurnaroundRaw = await this.questionRepo
       .createQueryBuilder("q")
       .select(
-        "AVG(EXTRACT(EPOCH FROM (q.reviewedAt - q.submittedAt)))",
+        "AVG(EXTRACT(EPOCH FROM (q.review.reviewedAt - q.submittedAt)))",
         "avg_seconds",
       )
       .where("q.submittedAt BETWEEN :from AND :to", { from, to })
-      .andWhere("q.reviewedAt IS NOT NULL")
+      .andWhere("q.review.reviewedAt IS NOT NULL")
       .andWhere("q.status IN (:...statuses)", {
         statuses: [QuestionStatus.APPROVED, QuestionStatus.REJECTED],
       })

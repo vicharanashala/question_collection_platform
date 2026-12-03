@@ -1,5 +1,6 @@
 import { findTesterUserIds } from '../../shared/utils/tester.util';
 import { resolveUserIdScope } from '../../shared/utils/anveshan-mode.util';
+import { resolveQuestionFieldPath, toFlatQuestion } from '../../shared/utils/question-fields.util';
 import {
   Inject,
   Injectable,
@@ -129,7 +130,11 @@ export class DistributorService {
   async listApprovedQuestions(actorId: string, actorRole: UserRole, dto: ListApprovedQuestionsDto) {
     const page = dto.page ?? 1;
     const limit = dto.limit ?? 20;
-    const sortBy = dto.sortBy ?? 'approvedAt';
+    const rawSortBy = dto.sortBy ?? 'approvedAt';
+    const sortBy =
+      rawSortBy === 'approvedAt'
+        ? 'review.reviewedAt'
+        : resolveQuestionFieldPath(rawSortBy);
     const sortOrder = (dto.sortOrder ?? 'DESC') === 'ASC' ? 1 : -1;
 
     const filter: Record<string, unknown> = { status: QuestionStatus.APPROVED };
@@ -142,7 +147,7 @@ export class DistributorService {
     });
 
     return {
-      items: result.data,
+      items: result.data.map((q) => toFlatQuestion(q)),
       total: result.total,
       page: result.page,
       limit: result.limit,
@@ -163,7 +168,7 @@ export class DistributorService {
       );
     }
 
-    return question;
+    return toFlatQuestion(question);
   }
 
   // ── Distribution operations ──────────────────────────────────────────────
@@ -196,7 +201,8 @@ export class DistributorService {
     // Each row in `final_questions` is self-contained — readers do NOT need
     // to $lookup the source question. See final-question.schema.ts for the
     // full field-naming rules.
-    const snapshot = this.snapshotQuestion(question as unknown as Record<string, unknown>);
+    const flatQuestion = toFlatQuestion(question);
+    const snapshot = this.snapshotQuestion(flatQuestion as unknown as Record<string, unknown>);
 
     // ── Step 1: Find or create the canonical reference doc ──────────────────
     // The reference doc is the "original question" written to final_questions.
