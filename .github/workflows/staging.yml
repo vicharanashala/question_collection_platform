@@ -179,6 +179,8 @@ jobs:
             TS_HOSTNAME=annadatha-cloudrun
             PROXY=${{ secrets.PROXY }}
             WEB_DIST_PATH=/app/web/dist
+            MONGODB_DB_NAME=${{ vars.MONGODB_DB_NAME }}
+            ANVESHAN_DB_NAME=${{ vars.ANVESHAN_DB_NAME }}
           env_vars_update_strategy: merge
           # Values resolved by Cloud Run from Secret Manager at instance start.
           # The runtime service account needs secretAccessor on each secret.

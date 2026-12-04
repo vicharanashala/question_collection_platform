@@ -53,6 +53,7 @@ export const ANVESHAN_CONNECTION = 'anveshan';
         const uri = configService.get<string>('db.mongoUri') ?? 'mongodb://localhost:27017/question_platform';
         const user = configService.get<string>('db.mongoUser');
         const password = configService.get<string>('db.mongoPassword');
+        const dbName = configService.get<string>('db.mongoDbName');
 
         // Atlas SRV connections require TLS; local dev connections may not
         const isAtlas = uri.includes('+srv://');
@@ -62,6 +63,7 @@ export const ANVESHAN_CONNECTION = 'anveshan';
           connectTimeoutMS: 8_000,
           connectionFactory: softDeleteConnectionFactory,
           ...mongoProxyOptionsFor(uri),
+          ...(dbName ? { dbName } : {}),
         };
 
         if (isAtlas) {
@@ -107,6 +109,7 @@ export const ANVESHAN_CONNECTION = 'anveshan';
       inject: [ConfigService],
       useFactory: (configService: ConfigService) => {
         const uri = configService.get<string>('anveshanDb.mongoUri');
+        const dbName = configService.get<string>('anveshanDb.mongoDbName');
         if (!uri) {
           throw new Error('Missing required env var: ANVESHAN_DB_URL');
         }
@@ -116,6 +119,7 @@ export const ANVESHAN_CONNECTION = 'anveshan';
           serverSelectionTimeoutMS: 8_000,
           connectTimeoutMS: 8_000,
           ...mongoProxyOptionsFor(uri),
+          ...(dbName ? { dbName } : {}),
           // +srv URIs already negotiate TLS themselves — no extra options needed
         };
       },
