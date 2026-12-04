@@ -18,6 +18,7 @@ import { Faq, FaqSchema } from './schemas/faq.schema';
 import { Candidate, CandidateSchema } from './schemas/anveshan.schema';
 import { softDeleteConnectionFactory } from './soft-delete.plugin';
 import { Session, SessionSchema } from './schemas/session.schema';
+import { mongoProxyOptionsFor } from '../../../bootstrap/tailnetProxy';
 
 const SCHEMAS = [
   { name: User.name, schema: UserSchema },
@@ -60,6 +61,7 @@ export const ANVESHAN_CONNECTION = 'anveshan';
           serverSelectionTimeoutMS: 8_000,
           connectTimeoutMS: 8_000,
           connectionFactory: softDeleteConnectionFactory,
+          ...mongoProxyOptionsFor(uri),
         };
 
         if (isAtlas) {
@@ -113,6 +115,7 @@ export const ANVESHAN_CONNECTION = 'anveshan';
           uri,
           serverSelectionTimeoutMS: 8_000,
           connectTimeoutMS: 8_000,
+          ...mongoProxyOptionsFor(uri),
           // +srv URIs already negotiate TLS themselves — no extra options needed
         };
       },
