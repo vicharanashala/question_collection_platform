@@ -44,6 +44,10 @@ const ANVESHAN_SCHEMAS = [
 
 export const ANVESHAN_CONNECTION = 'anveshan';
 
+// Drops a database socket that stays silent this long. Without it, a stalled network path
+// (for example over the tailnet) leaves requests waiting until the platform kills them.
+const MONGO_SOCKET_TIMEOUT_MS = 30_000;
+
 @Module({
   imports: [
     MongooseModule.forRootAsync({
@@ -61,6 +65,7 @@ export const ANVESHAN_CONNECTION = 'anveshan';
         const options: Record<string, unknown> = {
           serverSelectionTimeoutMS: 8_000,
           connectTimeoutMS: 8_000,
+          socketTimeoutMS: MONGO_SOCKET_TIMEOUT_MS,
           connectionFactory: softDeleteConnectionFactory,
           ...mongoProxyOptionsFor(uri),
           ...(dbName ? { dbName } : {}),
@@ -118,6 +123,7 @@ export const ANVESHAN_CONNECTION = 'anveshan';
           uri,
           serverSelectionTimeoutMS: 8_000,
           connectTimeoutMS: 8_000,
+          socketTimeoutMS: MONGO_SOCKET_TIMEOUT_MS,
           ...mongoProxyOptionsFor(uri),
           ...(dbName ? { dbName } : {}),
           // +srv URIs already negotiate TLS themselves — no extra options needed
