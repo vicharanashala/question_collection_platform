@@ -19,6 +19,7 @@ export enum VerificationStatus {
   PENDING = "pending",
   MANUAL_REVIEW = "manual_review",
   VERIFIED = "verified",
+  REJECTED = "rejected",
   SUSPENDED = "suspended",
   BANNED = "banned",
 }
@@ -181,6 +182,7 @@ export enum NotificationTriggerType {
 export enum AuditAction {
   // User
   USER_SESSION_REVOKED = "user_session_revoked",
+  USER_ROLE_CHANGED = "user_role_changed",
   USER_DELETED= 'user_deleted',
   USER_RESTORED= 'user_restored',
   USER_SUSPENDED = "user_suspended",
@@ -188,6 +190,7 @@ export enum AuditAction {
   USER_UNSUSPENDED = "user_unsuspended",
   USER_UNBANNED = "user_unbanned",
   USER_VERIFIED = "user_verified",
+  USER_REJECTED = "user_rejected",
   USER_CREATED = "user_created",
   CONFIG_UPDATED = "config_updated",
   QUESTION_APPROVED = "question_approved",
