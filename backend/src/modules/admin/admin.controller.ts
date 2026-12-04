@@ -293,9 +293,10 @@ export class AdminController {
       throw new BadRequestException("Invalid user id");
     }
     const user = await this.userService.getProfile(new Types.ObjectId(id));
+    const status = user.moderation?.verificationStatus;
     const base: AuditLogDto = {
       actionType:
-        user.verificationStatus === "suspended"
+        status === "suspended"
           ? AuditAction.USER_UNSUSPENDED
           : AuditAction.USER_UNBANNED,
       actor: {
@@ -324,12 +325,10 @@ export class AdminController {
         ...base,
         changes: {
           before: {
-            status:
-              user.verificationStatus === "suspended" ? "suspended" : "banned",
+            status: status === "suspended" ? "suspended" : "banned",
           },
           after: {
-            status:
-              user.verificationStatus === "suspended" ? "suspended" : "banned",
+            status: status === "suspended" ? "suspended" : "banned",
           },
         },
         outcome: {
@@ -343,14 +342,10 @@ export class AdminController {
       ...base,
       changes: {
         before: {
-          status:
-            user.verificationStatus === "suspended" ? "suspended" : "banned",
+          status: status === "suspended" ? "suspended" : "banned",
         },
         after: {
-          status:
-            user.verificationStatus === "suspended"
-              ? "unsuspended"
-              : "unbanned",
+          status: status === "suspended" ? "unsuspended" : "unbanned",
         },
       },
       outcome: { status: OutcomeStatus.SUCCESS },

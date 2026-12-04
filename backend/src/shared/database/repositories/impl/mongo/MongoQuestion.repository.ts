@@ -13,6 +13,7 @@ import { mongoLike, escapeRegex, lookupByStringId } from '../../../abstractions/
 import { ListQuestionsDto } from '@/modules/question/dto';
 import { ListReviewQueueDto } from '@/modules/admin/dto/review-question.dto';
 import { userIdTesterCondition, type TesterFilter } from '../../../../utils/tester.util';
+import { resolveQuestionFieldPath, toQuestionDotUpdate } from '../../../../utils/question-fields.util';
 import { Question } from '@/shared/database/mongodb/schemas/question.schema';
 
 /** Distributed questions (moved_to_final) were approved first, so they count as approved. */
@@ -60,8 +61,8 @@ export class MongoQuestionRepository
     return this._model
       .findOne({
         userId,
-        state,
-        district,
+        'location.state': state,
+        'location.district': district,
         // Case-insensitive match on questionText — mirrors Postgres LOWER() behaviour
         questionText: { $regex: `^${escapeRegex(questionText)}$`, $options: 'i' },
       } as Record<string, unknown>)
@@ -169,6 +170,7 @@ export class MongoQuestionRepository
   to: Date,
   filter: Record<string, unknown>,
 ): Promise<DailyVolumeRow[]> {
+  const dotFilter = toQuestionDotUpdate(filter);
   const rows = await this._model
     .aggregate<{
       _id: string;
@@ -179,7 +181,7 @@ export class MongoQuestionRepository
     }>([
       {
         $match: {
-          ...filter, // state / cropType
+          ...dotFilter, // location.state / context.cropType
           submittedAt: { $gte: from, $lte: to },
         },
       },
@@ -223,10 +225,11 @@ export class MongoQuestionRepository
     from: Date,
     limit: number,
   ): Promise<Array<{ key: string; count: number }>> {
+    const path = resolveQuestionFieldPath(field);
     const rows = await this._model
       .aggregate<{ _id: string; count: number }>([
         { $match: { submittedAt: { $gte: from } } },
-        { $group: { _id: `$${field}`, count: { $sum: 1 } } },
+        { $group: { _id: `$${path}`, count: { $sum: 1 } } },
         { $sort: { count: -1 } },
         { $limit: limit },
       ])
@@ -243,17 +246,19 @@ export class MongoQuestionRepository
   filter: Record<string, unknown>,
   limit: number,
 ): Promise<Array<{ key: string; count: number }>> {
+  const path = resolveQuestionFieldPath(field);
+  const dotFilter = toQuestionDotUpdate(filter);
   const rows = await this._model
     .aggregate<{ _id: string; count: number }>([
       {
         $match: {
-          ...filter, // state / cropType
+          ...dotFilter, // location.state / context.cropType
           submittedAt: { $gte: from, $lte: to },
           // Drop empty values in the DB so they don't eat into $limit.
-          [field]: { $nin: [null, ''] },
+          [path]: { $nin: [null, ''] },
         },
       },
-      { $group: { _id: `$${field}`, count: { $sum: 1 } } },
+      { $group: { _id: `$${path}`, count: { $sum: 1 } } },
       { $sort: { count: -1, _id: 1 } },
       { $limit: limit },
     ])
@@ -270,8 +275,8 @@ export class MongoQuestionRepository
     const rows = await this._model
       .aggregate<{ _id: string; count: number }>([
         { $match: { submittedAt: { $gte: from } } },
-        { $unwind: '$domains' },
-        { $group: { _id: '$domains', count: { $sum: 1 } } },
+        { $unwind: '$context.domains' },
+        { $group: { _id: '$context.domains', count: { $sum: 1 } } },
         { $sort: { count: -1 } },
         { $limit: limit },
       ])
@@ -287,17 +292,18 @@ export class MongoQuestionRepository
   filter: Record<string, unknown>,
   limit: number,
 ): Promise<Array<{ domain: string; count: number }>> {
+  const dotFilter = toQuestionDotUpdate(filter);
   const rows = await this._model
     .aggregate<{ _id: string; count: number }>([
       {
         $match: {
-          $and: [filter, { submittedAt: { $gte: from, $lte: to } }],
+          $and: [dotFilter, { submittedAt: { $gte: from, $lte: to } }],
         },
       },
-      { $unwind: '$domains' },
+      { $unwind: '$context.domains' },
       // Drop empty values here so they don't eat into $limit.
-      { $match: { domains: { $nin: [null, ''] } } },
-      { $group: { _id: '$domains', count: { $sum: 1 } } },
+      { $match: { 'context.domains': { $nin: [null, ''] } } },
+      { $group: { _id: '$context.domains', count: { $sum: 1 } } },
       { $sort: { count: -1, _id: 1 } },
       { $limit: limit },
     ])
@@ -922,8 +928,8 @@ async getDailyStatsSince(
         {
           $match: {
             submittedAt: { $gte: from, $lte: to },
-            ...(state ? { state } : {}),
-            ...(cropType ? { cropType } : {}),
+            ...(state ? { 'location.state': state } : {}),
+            ...(cropType ? { 'context.cropType': cropType } : {}),
           },
         },
         { $sort: { submittedAt: -1 } },
@@ -936,18 +942,18 @@ async getDailyStatsSince(
             name: '$u.name',
             questionText: 1,
             language: 1,
-            domains: 1,
-            cropType: 1,
-            season: 1,
-            state: 1,
-            district: 1,
-            mediaType: 1,
+            domains: '$context.domains',
+            cropType: '$context.cropType',
+            season: '$context.season',
+            state: '$location.state',
+            district: '$location.district',
+            mediaType: '$media.type',
             status: 1,
             submittedAt: 1,
-            reviewedAt: 1,
-            rejectionReason: 1,
-            heldReason: 1,
-            approvalReason: 1,
+            reviewedAt: '$review.reviewedAt',
+            rejectionReason: '$review.rejectionReason',
+            heldReason: '$review.heldReason',
+            approvalReason: '$review.approvalReason',
           },
         },
       ])
@@ -982,10 +988,10 @@ async getDailyStatsSince(
     if (!isAdmin) match.userId = userId;
     else await this.applyTesterFilter(match, dto.tester);
     if (status) match.status = status;
-    if (domains) match.domains = domains;
-    if (cropType) match.cropType = { $regex: escapeRegex(cropType), $options: 'i' };
-    if (season) match.season = season;
-    if (state) match.state = state;
+    if (domains) match['context.domains'] = domains;
+    if (cropType) match['context.cropType'] = { $regex: escapeRegex(cropType), $options: 'i' };
+    if (season) match['context.season'] = season;
+    if (state) match['location.state'] = state;
 
     const submittedAt = buildDateRange(fromDate, toDate);
     if (submittedAt) match.submittedAt = submittedAt;
@@ -1019,7 +1025,7 @@ async getDailyStatsSince(
     const match: Record<string, unknown> = {
       status: { $in: status?.length ? status : [QuestionStatus.PENDING, QuestionStatus.HELD] },
     };
-    if (state) match.state = state;
+    if (state) match['location.state'] = state;
     await this.applyTesterFilter(match, dto.tester);
 
     const submittedAt = buildDateRange(fromDate, toDate);
@@ -1067,7 +1073,7 @@ async getDailyStatsSince(
             { $limit: limit },
             lookupUserByStringId('$userId', 'user', userFields),
             { $unwind: { path: '$user', preserveNullAndEmptyArrays: true } },
-            lookupUserByStringId('$reviewerId', 'reviewerUser', { _id: 0, name: 1 }),
+            lookupUserByStringId('$review.reviewerId', 'reviewerUser', { _id: 0, name: 1 }),
             { $unwind: { path: '$reviewerUser', preserveNullAndEmptyArrays: true } },
             {
               $lookup: {
@@ -1088,18 +1094,20 @@ async getDailyStatsSince(
                 question: 1,
                 questionText: 1,
                 status: 1,
-                domains: 1,
-                cropType: 1,
-                season: 1,
-                state: 1,
-                district: 1,
-                block: 1,
+                domains: '$context.domains',
+                cropType: '$context.cropType',
+                season: '$context.season',
+                agroClimaticZone: '$context.agroClimaticZone',
+                state: '$location.state',
+                district: '$location.district',
+                block: '$location.block',
                 language: 1,
-                mediaType: 1,
-                mediaUrls: 1,
-                audioUrls: 1,
-                duplicateFlag: 1,
-                submissionLocation: 1,
+                mediaType: '$media.type',
+                mediaUrls: '$media.urls',
+                audioUrls: '$media.audioUrls',
+                duplicateFlag: '$duplicate.isDuplicate',
+                duplicateOfId: '$duplicate.ofId',
+                submissionLocation: '$location.captured',
                 isAnveshan: 1,
                 // True when an answer record exists in anveshan_answers.
                 isAnswerSubmitted: { $gt: [{ $size: '$answerRecord' }, 0] },
@@ -1110,10 +1118,11 @@ async getDailyStatsSince(
                 reviewedByName: { $ifNull: ['$reviewerUser.name', null] },
                 answer: 1,
                 response: 1,
-                reviewedAt: 1,
-                rejectionReason: 1,
-                approvalReason: 1,
-                heldReason: 1,
+                reviewerId: '$review.reviewerId',
+                reviewedAt: '$review.reviewedAt',
+                rejectionReason: '$review.rejectionReason',
+                approvalReason: '$review.approvalReason',
+                heldReason: '$review.heldReason',
               },
             },
           ],
@@ -1142,8 +1151,8 @@ async getDailyStatsSince(
 /** Review queue sort options mapped to question fields. */
 const QUEUE_SORT_FIELDS: Record<string, string> = {
   submittedAt: 'submittedAt',
-  state: 'state',
-  reviewedAt: 'reviewedAt',
+  state: 'location.state',
+  reviewedAt: 'review.reviewedAt',
   createdAt: 'createdAt',
 };
 
@@ -1161,7 +1170,7 @@ function buildSearchCondition(search?: string): Record<string, unknown>[] | unde
   const term = search?.trim();
   if (!term) return undefined;
   const regex = { $regex: escapeRegex(term), $options: 'i' };
-  return [{ questionText: regex }, { cropType: regex }, { state: regex }, { district: regex }];
+  return [{ questionText: regex }, { 'context.cropType': regex }, { 'location.state': regex }, { 'location.district': regex }];
 }
 
 // Maps the user-type and answer-status filters to question conditions. Anveshan is read from the question flag.

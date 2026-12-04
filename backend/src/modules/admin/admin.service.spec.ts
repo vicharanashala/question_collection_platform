@@ -873,17 +873,22 @@ describe('AdminService approval and rejection', () => {
   const adminActor = {
     id: 'admin-1',
     role: UserRole.ADMIN,
-    verificationStatus: VerificationStatus.VERIFIED,
+    moderation: { verificationStatus: VerificationStatus.VERIFIED },
   };
   const superAdminActor = {
     id: 'super-1',
     role: UserRole.SUPER_ADMIN,
-    verificationStatus: VerificationStatus.VERIFIED,
+    moderation: { verificationStatus: VerificationStatus.VERIFIED },
   };
   const targetUser = {
     id: 'user-1',
     role: UserRole.USER,
-    verificationStatus: VerificationStatus.PENDING,
+    moderation: {
+      verificationStatus: VerificationStatus.PENDING,
+      suspension: { at: null, until: null, reason: null },
+      ban: { at: null, reason: null },
+      rejection: { at: null, reason: null },
+    },
     isDeleted: false,
   };
 
@@ -946,9 +951,9 @@ describe('AdminService approval and rejection', () => {
       rejectionReason: 'Missing village details',
     });
     expect(userRepo.update).toHaveBeenCalledWith('user-1', {
-      verificationStatus: VerificationStatus.REJECTED,
-      rejectionReason: 'Missing village details',
-      rejectedAt: expect.any(Date),
+      'moderation.verificationStatus': VerificationStatus.REJECTED,
+      'moderation.rejection.reason': 'Missing village details',
+      'moderation.rejection.at': expect.any(Date),
     });
   });
 
@@ -980,17 +985,20 @@ describe('AdminService approval and rejection', () => {
       .mockResolvedValueOnce({ ...adminActor })
       .mockResolvedValueOnce({
         ...targetUser,
-        verificationStatus: VerificationStatus.REJECTED,
-        rejectionReason: 'Old reason',
+        moderation: {
+          ...targetUser.moderation,
+          verificationStatus: VerificationStatus.REJECTED,
+          rejection: { at: new Date(), reason: 'Old reason' },
+        },
       });
 
     const result = await service.verifyUser('admin-1', 'user-1');
 
     expect(result.newStatus).toBe(VerificationStatus.VERIFIED);
     expect(userRepo.update).toHaveBeenCalledWith('user-1', {
-      verificationStatus: VerificationStatus.VERIFIED,
-      rejectionReason: null,
-      rejectedAt: null,
+      'moderation.verificationStatus': VerificationStatus.VERIFIED,
+      'moderation.rejection.reason': null,
+      'moderation.rejection.at': null,
     });
   });
 });

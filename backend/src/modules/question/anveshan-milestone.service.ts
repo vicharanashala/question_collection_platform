@@ -268,8 +268,8 @@ export class AnveshanMilestoneService {
         answerId: answer.id,
         question: question.questionText,
         answer: answer.answer,
-        crop: question.cropType,
-        state: question.state,
+        crop: question.context?.cropType ?? '',
+        state: question.location?.state ?? '',
         sources: answer.sources,
       });
       score = emptyScore(jobId, 'processing', requestedAt);
@@ -398,9 +398,9 @@ function toAnswerableQuestion(
   return {
     id: question._id.toString(),
     questionText: question.questionText,
-    cropType: question.cropType,
-    state: question.state,
-    district: question.district,
+    cropType: question.context?.cropType ?? '',
+    state: question.location?.state ?? '',
+    district: question.location?.district ?? '',
     language: question.language,
     status: question.status,
     submittedAt: question.submittedAt,

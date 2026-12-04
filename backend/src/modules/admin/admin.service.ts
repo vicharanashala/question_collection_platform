@@ -86,6 +86,15 @@ import { MongoTransactionService } from "../../shared/database/mongodb/mongo-tra
 import { ClientSession, Types } from "mongoose";
 import { INCLUDE_DELETED } from "../../shared/database/abstractions/mongo-utils";
 import { User } from "@/shared/database/mongodb/schemas/user.schema";
+import {
+  resolveUserFieldPath,
+  toFlatPublicUser,
+  toUserDotUpdate,
+} from "../../shared/utils/user-fields.util";
+import {
+  toFlatQuestion,
+  toQuestionDotUpdate,
+} from "../../shared/utils/question-fields.util";
 import { Wallet } from "@/shared/database/mongodb/schemas/wallet.schema";
 import {
   NotificationType,
@@ -375,12 +384,15 @@ export class AdminService implements OnModuleInit {
       role: dto.role,
       category: isEndUser ? dto.category! : null,
       languagePreference: "en",
-      consentGiven: false,
-      verificationStatus: VerificationStatus.VERIFIED,
-      tokenVersion: 0,
-      lastLoginAt: null,
-      isUserCreatedBySuperAdmin: isCreatedBySuperAdmin,
-      profileCreatedByAdminCompleted: profileCreatedByAdminCompleted,
+      consent: { given: false, acceptedAt: null },
+      moderation: {
+        verificationStatus: VerificationStatus.VERIFIED,
+      } as User["moderation"],
+      auth: { tokenVersion: 0, lastLoginAt: null } as User["auth"],
+      adminProvisioning: {
+        createdBySuperAdmin: isCreatedBySuperAdmin,
+        profileCompleted: profileCreatedByAdminCompleted,
+      },
     });
 
     await this.userRepo.save(user);
@@ -433,9 +445,9 @@ async getUserStats(dto: ListUserStatsDto) {
     } = dto;
     // The admin list shows deleted users too, so they can be restored.
     const filter: Record<string, unknown> = { isDeleted: INCLUDE_DELETED };
-    if (state) filter.state = state;
+    if (state) filter["location.state"] = state;
     if (category) filter.category = category;
-    if (status) filter.verificationStatus = status;
+    if (status) filter["moderation.verificationStatus"] = status;
     if (role) filter.role = role; // ← apply it
     if (search) {
       const regex = { $regex: search, $options: "i" };
@@ -474,6 +486,7 @@ async getUserStats(dto: ListUserStatsDto) {
     }
 
     const direction = sortOrder === "ASC" ? 1 : -1;
+    const mongoSortBy = resolveUserFieldPath(sortBy);
 
     const { data, total } =
       sortBy === "anveshanProgress"
@@ -483,7 +496,7 @@ async getUserStats(dto: ListUserStatsDto) {
               page,
               limit,
               // The id tie breaker keeps page contents stable when many users share a value.
-              sort: { [sortBy]: direction, _id: direction },
+              sort: { [mongoSortBy]: direction, _id: direction },
             },
           });
 
@@ -495,19 +508,19 @@ async getUserStats(dto: ListUserStatsDto) {
       name: u.name,
       username: u.username,
       category: u.category,
-      state: u.state,
-      district: u.district,
-      verificationStatus: u.verificationStatus,
-      rejectionReason: u.rejectionReason ?? null,
-      rejectedAt: u.rejectedAt ?? null,
+      state: u.location?.state ?? "",
+      district: u.location?.district ?? "",
+      verificationStatus: u.moderation?.verificationStatus ?? VerificationStatus.PENDING,
+      rejectionReason: u.moderation?.rejection?.reason ?? null,
+      rejectedAt: u.moderation?.rejection?.at ?? null,
       role: u.role,
       createdAt: u.createdAt,
-      lastLoginAt: u.lastLoginAt,
+      lastLoginAt: u.auth?.lastLoginAt ?? null,
       isAnveshanUser: !!u.isAnveshanUser,
       isTester: !!u.is_tester,
       isDeleted: !!u.isDeleted,  
       // Expose only the linkage state to staff list views, not the email itself.
-      emailLinked: !!u.email && !!u.emailVerifiedAt,
+      emailLinked: !!u.email && !!u.auth?.emailVerifiedAt,
     }));
 
     // Attach milestone progress for the Anveshan users on this page only.
@@ -657,17 +670,20 @@ async getUserStats(dto: ListUserStatsDto) {
     this.paymentDetailRepo.findAll({ userId, ...recordScope }),
   ]);
 
-  const questions = questionRows.map((q) => ({
-    id: String(q._id),
-    questionText: q.questionText,
-    status: q.status,
-    submittedAt: q.submittedAt,
-    reviewedAt: q.reviewedAt,
-    rejectionReason: q.rejectionReason,
-    // the page's search box reads these two; without them q.cropType.toLowerCase() throws
-    cropType: q.cropType ?? "",
-    domains: q.domains ?? [],
-  }));
+  const questions = questionRows.map((q) => {
+    const flatQ = toFlatQuestion(q);
+    return {
+      id: flatQ.id,
+      questionText: flatQ.questionText,
+      status: flatQ.status,
+      submittedAt: flatQ.submittedAt,
+      reviewedAt: flatQ.reviewedAt,
+      rejectionReason: flatQ.rejectionReason,
+      // the page's search box reads these two; without them q.cropType.toLowerCase() throws
+      cropType: flatQ.cropType ?? "",
+      domains: flatQ.domains ?? [],
+    };
+  });
 
   // Never send secrets to the browser (the old code returned whole entities)
   const paymentDetails = paymentRows
@@ -677,56 +693,25 @@ async getUserStats(dto: ListUserStatsDto) {
       id: String(safe._id),
     }));
 
+  const flatUser = toFlatPublicUser(user);
   return {
     user: {
-      id: String(user._id),
-      mobileNumber: user.mobileNumber,
-      name: user.name,
-      username: user.username,
-      role: user.role,
-      verificationStatus: user.verificationStatus,
-      category: user.category,
-      district: user.district,
-      state: user.state,
-      block: user.block,
-      village: user.village,
-      kvk: user.kvk,
-      numberOfFarmers: user.numberOfFarmers,
-      organisationType: user.organisationType,
-      languagePreference: user.languagePreference,
-      age: user.age,
-      gender: user.gender,
-      farmSize: user.farmSize,
-      season: user.season,
-      cropType: user.cropType,
-      courseName: user.courseName,
-      collegeName: user.collegeName,
-      universityName: user.universityName,
-      organizationName: user.organizationName,
-      organizationRole: user.organizationRole,
-      organizationState: user.organizationState,
-      organizationDistrict: user.organizationDistrict,
-      organizationBlock: user.organizationBlock,
-      organizationVillage: user.organizationVillage,
-      crops: user.crops ?? [],
-      createdAt: user.createdAt,
-      lastLoginAt: user.lastLoginAt,
-      suspendedAt: user.suspendedAt,
-      suspendedUntil: user.suspendedUntil,
-      suspendedReason: user.suspendedReason,
-      bannedAt: user.bannedAt,
-      bannedReason: user.bannedReason,
-      rejectionReason: user.rejectionReason ?? null,
-      rejectedAt: user.rejectedAt ?? null,
-      consentGiven: user.consentGiven,
-      consentTimestamp: user.consentTimestamp,
+      ...flatUser,
+      crops: user.farming?.crops ?? [],
+      lastLoginAt: user.auth?.lastLoginAt ?? null,
+      suspendedAt: user.moderation?.suspension?.at ?? null,
+      suspendedUntil: user.moderation?.suspension?.until ?? null,
+      suspendedReason: user.moderation?.suspension?.reason ?? null,
+      bannedAt: user.moderation?.ban?.at ?? null,
+      bannedReason: user.moderation?.ban?.reason ?? null,
+      consentTimestamp: user.consent?.acceptedAt ?? null,
       // needed by the Restore button, the "Deleted account" banner and hiding Verify
       isDeleted: !!user.isDeleted,
       deletedAt: user.deletedAt ?? null,
     },
     questions,
     paymentDetails,
-    crops: user.crops ?? [],
+    crops: user.farming?.crops ?? [],
   };
 }
 
@@ -753,22 +738,23 @@ async getUserStats(dto: ListUserStatsDto) {
     }
 
     // Guard: cannot suspend an already suspended user, or ban an already banned user
+    const currentStatus = user.moderation?.verificationStatus;
     if (
       action === "suspend" &&
-      user.verificationStatus === VerificationStatus.SUSPENDED
+      currentStatus === VerificationStatus.SUSPENDED
     ) {
       throw new BadRequestException("User is already suspended");
     }
     if (
       action === "ban" &&
-      user.verificationStatus === VerificationStatus.BANNED
+      currentStatus === VerificationStatus.BANNED
     ) {
       throw new BadRequestException("User is already banned");
     }
     // Also guard against banning an already-suspended user (must unsuspend first)
     if (
       action === "ban" &&
-      user.verificationStatus === VerificationStatus.SUSPENDED
+      currentStatus === VerificationStatus.SUSPENDED
     ) {
       throw new BadRequestException(
         "User is currently suspended — lift the suspension before banning",
@@ -779,27 +765,30 @@ async getUserStats(dto: ListUserStatsDto) {
       action === "ban"
         ? VerificationStatus.BANNED
         : VerificationStatus.SUSPENDED;
-    const oldStatus = user.verificationStatus;
+    const oldStatus = currentStatus;
     const now = new Date();
 
-    await this.userRepo.update(userId, {
-      verificationStatus: newStatus,
-      ...(action === "ban"
-        ? {
-            bannedAt: now,
-            bannedReason: reason ?? null,
-            suspendedAt: null,
-            suspendedReason: null,
-            suspendedUntil: null,
-          }
-        : {
-            suspendedAt: now,
-            suspendedUntil: suspendedUntil ? new Date(suspendedUntil) : null,
-            suspendedReason: reason ?? null,
-            bannedAt: null,
-            bannedReason: null,
-          }),
-    });
+    await this.userRepo.update(
+      userId,
+      toUserDotUpdate({
+        verificationStatus: newStatus,
+        ...(action === "ban"
+          ? {
+              bannedAt: now,
+              bannedReason: reason ?? null,
+              suspendedAt: null,
+              suspendedReason: null,
+              suspendedUntil: null,
+            }
+          : {
+              suspendedAt: now,
+              suspendedUntil: suspendedUntil ? new Date(suspendedUntil) : null,
+              suspendedReason: reason ?? null,
+              bannedAt: null,
+              bannedReason: null,
+            }),
+      }) as Partial<User>,
+    );
 
     // await this.logAudit({
     //   actorType: ActorType.ADMIN,
@@ -831,22 +820,26 @@ async getUserStats(dto: ListUserStatsDto) {
         "Only super admins can unsuspend or unban users",
       );
 
+    const currentStatus = user.moderation?.verificationStatus;
     if (
-      user.verificationStatus !== VerificationStatus.SUSPENDED &&
-      user.verificationStatus !== VerificationStatus.BANNED
+      currentStatus !== VerificationStatus.SUSPENDED &&
+      currentStatus !== VerificationStatus.BANNED
     ) {
       throw new BadRequestException("User is not suspended or banned");
     }
 
-    const oldStatus = user.verificationStatus;
-    await this.userRepo.update(userId, {
-      verificationStatus: VerificationStatus.VERIFIED,
-      suspendedAt: null,
-      suspendedUntil: null,
-      suspendedReason: null,
-      bannedAt: null,
-      bannedReason: null,
-    });
+    const oldStatus = currentStatus;
+    await this.userRepo.update(
+      userId,
+      toUserDotUpdate({
+        verificationStatus: VerificationStatus.VERIFIED,
+        suspendedAt: null,
+        suspendedUntil: null,
+        suspendedReason: null,
+        bannedAt: null,
+        bannedReason: null,
+      }) as Partial<User>,
+    );
 
     // await this.logAudit({
     //   actorType: ActorType.ADMIN,
@@ -881,7 +874,7 @@ async getUserStats(dto: ListUserStatsDto) {
     const user = await this.userRepo.findOne({ where: { id: userId } });
     if (!user) throw new NotFoundException("User not found");
     if (user.isDeleted) throw new Error("Deleted users cannot be verified.");
-    const oldStatus = user.verificationStatus;
+    const oldStatus = user.moderation?.verificationStatus;
     if (oldStatus === VerificationStatus.VERIFIED) {
       return {
         success: true,
@@ -891,11 +884,14 @@ async getUserStats(dto: ListUserStatsDto) {
       };
     }
 
-    await this.userRepo.update(userId, {
-      verificationStatus: VerificationStatus.VERIFIED,
-      rejectionReason: null,
-      rejectedAt: null,
-    });
+    await this.userRepo.update(
+      userId,
+      toUserDotUpdate({
+        verificationStatus: VerificationStatus.VERIFIED,
+        rejectionReason: null,
+        rejectedAt: null,
+      }) as Partial<User>,
+    );
 
     // await this.logAudit({
     //   actorType:
@@ -930,9 +926,10 @@ async getUserStats(dto: ListUserStatsDto) {
     if (user.role === UserRole.SUPER_ADMIN) {
       throw new ForbiddenException("Cannot reject a super admin");
     }
+    const currentStatus = user.moderation?.verificationStatus;
     if (
-      user.verificationStatus === VerificationStatus.SUSPENDED ||
-      user.verificationStatus === VerificationStatus.BANNED
+      currentStatus === VerificationStatus.SUSPENDED ||
+      currentStatus === VerificationStatus.BANNED
     ) {
       throw new BadRequestException(
         "Cannot reject a suspended or banned user",
@@ -944,11 +941,14 @@ async getUserStats(dto: ListUserStatsDto) {
       throw new BadRequestException("Rejection reason is required");
     }
 
-    await this.userRepo.update(userId, {
-      verificationStatus: VerificationStatus.REJECTED,
-      rejectionReason: trimmedReason,
-      rejectedAt: new Date(),
-    });
+    await this.userRepo.update(
+      userId,
+      toUserDotUpdate({
+        verificationStatus: VerificationStatus.REJECTED,
+        rejectionReason: trimmedReason,
+        rejectedAt: new Date(),
+      }) as Partial<User>,
+    );
 
     return {
       success: true,
@@ -1098,24 +1098,25 @@ async getUserStats(dto: ListUserStatsDto) {
       throw new NotFoundException("Question not found");
     }
 
+    const flatQuestion = toFlatQuestion(question);
     const [user, reviewer] = await Promise.all([
       Types.ObjectId.isValid(String(question.userId))
         ? this.userRepo.findById(String(question.userId))
         : null,
-      question.reviewerId && Types.ObjectId.isValid(String(question.reviewerId))
-        ? this.userRepo.findById(String(question.reviewerId))
+      flatQuestion.reviewerId && Types.ObjectId.isValid(String(flatQuestion.reviewerId))
+        ? this.userRepo.findById(String(flatQuestion.reviewerId))
         : null,
     ]);
 
     return {
-      ...question,
+      ...flatQuestion,
       id: String(question._id),
       user: user
         ? {
             id: String(user._id),
             name: user.name,
             mobileNumber: user.mobileNumber,
-            state: user.state,
+            state: user.location?.state ?? "",
           }
         : null,
       reviewedByName: reviewer?.name ?? null,
@@ -1275,12 +1276,15 @@ async getUserStats(dto: ListUserStatsDto) {
       // Include the one being approved right now in the count for tier calculation
       const rewardTierCount = approvedCount + 1;
 
-      await this.questionRepo.update(questionId, {
-        status: QuestionStatus.APPROVED,
-        reviewerId: reviewerId,
-        reviewedAt: new Date(),
-        approvalReason: dto.reason ?? null,
-      });
+      await this.questionRepo.update(
+        questionId,
+        toQuestionDotUpdate({
+          status: QuestionStatus.APPROVED,
+          reviewerId: reviewerId,
+          reviewedAt: new Date(),
+          approvalReason: dto.reason ?? null,
+        }) as Partial<Question>,
+      );
 
       // Credit reward to user wallet
       const rewardResult = await this.walletsService.creditReward({
@@ -1343,12 +1347,15 @@ async getUserStats(dto: ListUserStatsDto) {
           "Rejection reason is required when rejecting a question",
         );
       }
-      await this.questionRepo.update(questionId, {
-        status: QuestionStatus.REJECTED,
-        reviewerId: reviewerId,
-        reviewedAt: new Date(),
-        rejectionReason: dto.reason ?? null,
-      });
+      await this.questionRepo.update(
+        questionId,
+        toQuestionDotUpdate({
+          status: QuestionStatus.REJECTED,
+          reviewerId: reviewerId,
+          reviewedAt: new Date(),
+          rejectionReason: dto.reason ?? null,
+        }) as Partial<Question>,
+      );
       await this.analyticsCacheService
         .onQuestionRejected()
         .catch((err) =>
@@ -1391,12 +1398,15 @@ async getUserStats(dto: ListUserStatsDto) {
         );
       }
       // Held status: question is put on hold for later re-review
-      await this.questionRepo.update(questionId, {
-        status: QuestionStatus.HELD,
-        reviewerId: reviewerId,
-        reviewedAt: new Date(),
-        heldReason: dto.heldReason ?? null,
-      });
+      await this.questionRepo.update(
+        questionId,
+        toQuestionDotUpdate({
+          status: QuestionStatus.HELD,
+          reviewerId: reviewerId,
+          reviewedAt: new Date(),
+          heldReason: dto.heldReason ?? null,
+        }) as Partial<Question>,
+      );
       // await this.logAudit({
       //   actorType,
       //   actorId: reviewerId,
@@ -1593,8 +1603,8 @@ async getUserStats(dto: ListUserStatsDto) {
     const whereClause: Record<string, unknown> = {
       submittedAt: Between(from, to),
     };
-    if (state) whereClause["state"] = state;
-    if (cropType) whereClause["cropType"] = cropType;
+    if (state) whereClause["location.state"] = state;
+    if (cropType) whereClause["context.cropType"] = cropType;
 
     const [
       totalQuestions,
@@ -1619,7 +1629,7 @@ async getUserStats(dto: ListUserStatsDto) {
       }),
       this.userRepo.count(),
       this.questionRepo.count({
-        where: { ...whereClause, duplicateFlag: true },
+        where: { ...whereClause, "duplicate.isDuplicate": true },
       }),
     ]);
 
@@ -1627,10 +1637,10 @@ async getUserStats(dto: ListUserStatsDto) {
     const stateBreakdownRaw: Array<{ state: string; count: number }> =
       await this.questionRepo
         .createQueryBuilder("q")
-        .select("q.state", "state")
+        .select("q.location.state", "state")
         .addSelect("COUNT(*)", "count")
         .where("q.submittedAt BETWEEN :from AND :to", { from, to })
-        .groupBy("q.state")
+        .groupBy("q.location.state")
         .orderBy("count", "DESC")
         .limit(10)
         .getRawMany();
@@ -2403,7 +2413,7 @@ async getUserStats(dto: ListUserStatsDto) {
               userId: withdrawal.userId,
               phone: user.mobileNumber,
               name: user.name ?? "User",
-              existingContactId: user.razorpayContactId ?? undefined,
+              existingContactId: user.integrations?.razorpayContactId ?? undefined,
               vpa: paymentDetail.upiId ?? undefined,
               bankAccount:
                 paymentDetail.ifsc && paymentDetail.accountNumberEncrypted
@@ -2421,10 +2431,13 @@ async getUserStats(dto: ListUserStatsDto) {
           await this.paymentDetailRepo.update(paymentDetail._id.toString(), {
             razorpayFundAccountId: fundAccountId,
           });
-          if (!user.razorpayContactId) {
-            await this.userRepo.update(withdrawal.userId, {
-              razorpayContactId: fundAccount.contactId,
-            });
+          if (!user.integrations?.razorpayContactId) {
+            await this.userRepo.update(
+              withdrawal.userId,
+              toUserDotUpdate({
+                razorpayContactId: fundAccount.contactId,
+              }) as Partial<User>,
+            );
           }
         }
       } catch (err) {
@@ -2892,7 +2905,7 @@ async getUserStats(dto: ListUserStatsDto) {
         userId: withdrawal.userId,
         phone: user.mobileNumber,
         name: user.name ?? "User",
-        existingContactId: user.razorpayContactId ?? undefined,
+        existingContactId: user.integrations?.razorpayContactId ?? undefined,
         vpa: paymentDetail.upiId ?? undefined,
         bankAccount:
           paymentDetail.ifsc && paymentDetail.accountNumberEncrypted
@@ -2907,10 +2920,13 @@ async getUserStats(dto: ListUserStatsDto) {
       await this.paymentDetailRepo.update(paymentDetail._id.toString(), {
         razorpayFundAccountId: fundAccountId,
       });
-      if (!user.razorpayContactId) {
-        await this.userRepo.update(withdrawal.userId, {
-          razorpayContactId: fundAccount.contactId,
-        });
+      if (!user.integrations?.razorpayContactId) {
+        await this.userRepo.update(
+          withdrawal.userId,
+          toUserDotUpdate({
+            razorpayContactId: fundAccount.contactId,
+          }) as Partial<User>,
+        );
       }
     }
 
@@ -3279,7 +3295,7 @@ async getUserStats(dto: ListUserStatsDto) {
           userId: withdrawal.userId,
           phone: user.mobileNumber,
           name: user.name ?? "User",
-          existingContactId: user.razorpayContactId ?? undefined,
+          existingContactId: user.integrations?.razorpayContactId ?? undefined,
           vpa: paymentDetail.upiId ?? undefined,
           bankAccount:
             paymentDetail.ifsc && paymentDetail.accountNumberEncrypted
@@ -3294,10 +3310,13 @@ async getUserStats(dto: ListUserStatsDto) {
         await this.paymentDetailRepo.update(paymentDetail._id.toString(), {
           razorpayFundAccountId: fundAccountId,
         });
-        if (!user.razorpayContactId) {
-          await this.userRepo.update(withdrawal.userId, {
-            razorpayContactId: fundAccount.contactId,
-          });
+        if (!user.integrations?.razorpayContactId) {
+          await this.userRepo.update(
+            withdrawal.userId,
+            toUserDotUpdate({
+              razorpayContactId: fundAccount.contactId,
+            }) as Partial<User>,
+          );
         }
       }
     } catch (err) {
@@ -3809,7 +3828,7 @@ async getUserStats(dto: ListUserStatsDto) {
     // 1. State filter: users in state -> their wallets
     let walletIdFilter: string[] | undefined;
     if (state) {
-      const stateUsers = await this.userRepo.findAll({ state });
+      const stateUsers = await this.userRepo.findAll({ "location.state": state });
       const stateUserIds = stateUsers.map((u) => u._id.toString());
       const stateWallets = stateUserIds.length
         ? await this.walletRepo.findAll({ userId: { $in: stateUserIds } })
@@ -3871,7 +3890,7 @@ async getUserStats(dto: ListUserStatsDto) {
             id: user._id.toString(),
             name: user.name,
             mobileNumber: user.mobileNumber,
-            state: user.state,
+            state: user.location?.state ?? "",
           },
         },
       ];
@@ -3891,11 +3910,11 @@ async getUserStats(dto: ListUserStatsDto) {
     const duplicateQb = this.questionRepo
       .createQueryBuilder("q")
       .innerJoin("q.user", "u")
-      .where("q.duplicateFlag = :flag", { flag: true })
+      .where("q.duplicate.isDuplicate = :flag", { flag: true })
       .select([
         "q.id",
         "q.questionText",
-        "q.state",
+        "q.location.state",
         "q.submittedAt",
         "u.id as userId",
         "u.name as userName",
@@ -3905,7 +3924,7 @@ async getUserStats(dto: ListUserStatsDto) {
       .skip((page - 1) * limit)
       .take(limit);
 
-    if (state) duplicateQb.andWhere("q.state = :state", { state });
+    if (state) duplicateQb.andWhere("q.location.state = :state", { state });
 
     const [items, total] = await duplicateQb.getManyAndCount();
 
@@ -3937,8 +3956,8 @@ async getUserStats(dto: ListUserStatsDto) {
     const baseWhere: Record<string, unknown> = {
       submittedAt: Between(from, to),
     };
-    if (state) baseWhere["state"] = state;
-    if (cropType) baseWhere["cropType"] = cropType;
+    if (state) baseWhere["location.state"] = state;
+    if (cropType) baseWhere["context.cropType"] = cropType;
 
     const [total, approved, rejected, pending, held, duplicates] =
       await Promise.all([
@@ -3956,7 +3975,7 @@ async getUserStats(dto: ListUserStatsDto) {
           where: { ...baseWhere, status: QuestionStatus.HELD },
         }),
         this.questionRepo.count({
-          where: { ...baseWhere, duplicateFlag: true },
+          where: { ...baseWhere, "duplicate.isDuplicate": true },
         }),
       ]);
 
@@ -3987,10 +4006,10 @@ async getUserStats(dto: ListUserStatsDto) {
     const cropBreakdownRaw: Array<{ cropType: string; count: number }> =
       await this.questionRepo
         .createQueryBuilder("q")
-        .select("q.cropType", "cropType")
+        .select("q.context.cropType", "cropType")
         .addSelect("COUNT(*)", "count")
         .where("q.submittedAt BETWEEN :from AND :to", { from, to })
-        .groupBy("q.cropType")
+        .groupBy("q.context.cropType")
         .orderBy("count", "DESC")
         .limit(10)
         .getRawMany();
@@ -3999,10 +4018,10 @@ async getUserStats(dto: ListUserStatsDto) {
     const stateBreakdownRaw: Array<{ state: string; count: number }> =
       await this.questionRepo
         .createQueryBuilder("q")
-        .select("q.state", "state")
+        .select("q.location.state", "state")
         .addSelect("COUNT(*)", "count")
         .where("q.submittedAt BETWEEN :from AND :to", { from, to })
-        .groupBy("q.state")
+        .groupBy("q.location.state")
         .orderBy("count", "DESC")
         .getRawMany();
 
@@ -4010,11 +4029,11 @@ async getUserStats(dto: ListUserStatsDto) {
     const avgTurnaroundRaw = await this.questionRepo
       .createQueryBuilder("q")
       .select(
-        "AVG(EXTRACT(EPOCH FROM (q.reviewedAt - q.submittedAt)))",
+        "AVG(EXTRACT(EPOCH FROM (q.review.reviewedAt - q.submittedAt)))",
         "avg_seconds",
       )
       .where("q.submittedAt BETWEEN :from AND :to", { from, to })
-      .andWhere("q.reviewedAt IS NOT NULL")
+      .andWhere("q.review.reviewedAt IS NOT NULL")
       .andWhere("q.status IN (:...statuses)", {
         statuses: [QuestionStatus.APPROVED, QuestionStatus.REJECTED],
       })
@@ -4670,11 +4689,12 @@ async getUserStats(dto: ListUserStatsDto) {
             id: user._id.toString(),
             name: user.name,
             mobileNumber: user.mobileNumber,
-            state: user.state,
-            district: user.district,
+            state: user.location?.state ?? "",
+            district: user.location?.district ?? "",
             category: user.category,
             role: user.role,
-            verificationStatus: user.verificationStatus,
+            verificationStatus:
+              user.moderation?.verificationStatus ?? VerificationStatus.PENDING,
           }
         : null,
     };
@@ -4770,8 +4790,8 @@ async getUserStats(dto: ListUserStatsDto) {
             id: user._id.toString(),
             name: user.name,
             mobileNumber: user.mobileNumber,
-            state: user.state,
-            district: user.district,
+            state: user.location?.state ?? "",
+            district: user.location?.district ?? "",
           }
         : null,
       transactions: transactions
@@ -5107,22 +5127,8 @@ async getUserStats(dto: ListUserStatsDto) {
 
   private toPublicUser(user: User): Record<string, unknown> {
     return {
-      id: user._id.toString(),
-      mobileNumber: user.mobileNumber,
-      name: user.name,
-      category: user.category,
-      state: user.state,
-      district: user.district,
-      block: user.block,
-      village: user.village,
-      kvk: user.kvk,
-      languagePreference: user.languagePreference,
-      verificationStatus: user.verificationStatus,
-      role: user.role,
-      createdAt: user.createdAt,
-      lastLoginAt: user.lastLoginAt,
-      isUserCreatedBySuperAdmin: user.isUserCreatedBySuperAdmin,
-      profileCreatedByAdminCompleted: user.profileCreatedByAdminCompleted,
+      ...toFlatPublicUser(user),
+      lastLoginAt: user.auth?.lastLoginAt ?? null,
     };
   }
 
@@ -5254,11 +5260,13 @@ async getUserStats(dto: ListUserStatsDto) {
         userId,
         {
           ...mark,
-          tokenVersion: (user.tokenVersion ?? 0) + 1,
-          otpHash: null,
-          otpExpiresAt: null,
-          expoPushToken: null,
-        },
+          ...toUserDotUpdate({
+            tokenVersion: (user.auth?.tokenVersion ?? 0) + 1,
+            otpHash: null,
+            otpExpiresAt: null,
+            expoPushToken: null,
+          }),
+        } as Partial<User>,
         session,
       );
       return results;
@@ -5405,7 +5413,7 @@ async getUserAuditSnapshot(userId: string) {
     name: u.name,
     mobileNumber: u.mobileNumber,
     role: u.role,
-    verificationStatus: u.verificationStatus,
+    verificationStatus: u.moderation?.verificationStatus ?? VerificationStatus.PENDING,
     isDeleted: !!u.isDeleted,
     deletedAt: u.deletedAt ?? null,
   };

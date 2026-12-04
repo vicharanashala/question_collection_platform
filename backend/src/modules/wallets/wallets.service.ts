@@ -524,8 +524,8 @@ export class WalletsService {
       });
 
       // Persist the contact ID on the user for reuse
-      if (!user?.razorpayContactId) {
-        await this.userRepo.update(userId, { razorpayContactId: contactResult.contactId });
+      if (!user?.integrations?.razorpayContactId) {
+        await this.userRepo.update(userId, { 'integrations.razorpayContactId': contactResult.contactId } as Record<string, unknown>);
       }
 
       // Step 2: Create Fund Account (idempotent per user via X-Goa-Idempotency-Key)
