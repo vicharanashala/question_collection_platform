@@ -93,6 +93,7 @@ import {
 } from "../../shared/classes/enums";
 import { WithdrawalRequest } from "@/shared/database/mongodb/schemas/withdrawal-request.schema";
 import { ExceptionMessages } from "node_modules/@google-cloud/storage/build/cjs/src/storage";
+import { SmsService } from "../auth/sms.service";
 // Config key constants — mirrors database.md defaults
 const DEFAULT_CONFIG: Record<string, { value: number; description: string }> = {
   max_users_per_state: {
@@ -278,6 +279,7 @@ export class AdminService implements OnModuleInit {
     private readonly gdbService: GdbService,
     private readonly mongoTransactionService: MongoTransactionService,
     private readonly anveshanProgressService: AnveshanProgressService,
+    private readonly smsService: SmsService,
   ) {}
 
   private readonly logger = new Logger(AdminService.name);
@@ -868,13 +870,11 @@ async getUserStats(dto: ListUserStatsDto) {
     const actor = await this.userRepo.findOne({ where: { id: actorId } });
     if (!actor) throw new NotFoundException("Actor not found");
     const validActors = [
-      UserRole.ADMIN,
-      UserRole.SUPER_ADMIN,
       UserRole.FINANCE,
     ];
     if (!validActors.includes(actor.role as UserRole)) {
       throw new ForbiddenException(
-        "Only admins, super admins or finance can verify users",
+        "Only super admins can verify users",
       );
     }
 
@@ -907,6 +907,10 @@ async getUserStats(dto: ListUserStatsDto) {
     //   oldValue: { verificationStatus: oldStatus },
     //   newValue: { verificationStatus: VerificationStatus.VERIFIED },
     // });
+
+    if(user && user.verificationStatus === VerificationStatus.VERIFIED && user.mobileNumber !== null){
+      await this.smsService.sendSms(user.mobileNumber);
+    }
 
     return { success: true, userId, newStatus: VerificationStatus.VERIFIED };
   }

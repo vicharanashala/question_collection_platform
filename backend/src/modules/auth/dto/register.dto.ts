@@ -101,7 +101,7 @@ export class RegisterDto {
   /** Age — applicable to all categories. */
   @IsOptional()
   @IsInt()
-  @Min(1)
+  @Min(18)
   age?: number;
 
   /** Gender — applicable to all categories. */

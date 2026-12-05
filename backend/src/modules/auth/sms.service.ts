@@ -54,6 +54,21 @@ export class SmsService {
     }
   }
 
+  async sendSms(mobileNumber: string): Promise<void> {
+    const provider = this.configService.get<string>('sms.provider') ?? 'mock';
+
+    switch (provider) {
+      case 'bsnl':
+        await this.brpsService.sendSms(mobileNumber);
+        break;
+      case 'mock':
+      default:
+        // Development: print OTP to stdout — no external call
+        this.logger.log(`[MOCK SMS] To: ${mobileNumber} | Message: Your account has been verified successfully.`);
+        break;
+    }
+  }
+
   // ─── Fast2SMS ───────────────────────────────────────────────────────────────
 
   private async sendViaFast2Sms(mobileNumber: string, otp: string): Promise<void> {

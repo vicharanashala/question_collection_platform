@@ -35,6 +35,6 @@ import { EmailService } from './email.service';
   ],
   controllers: [AuthController],
   providers: [AuthService, SmsService, SmsBsnlBrpsService, BrpsTokenService, JwtStrategy, RegistrationAuthGuard, EmailService],
-  exports: [AuthService, JwtModule, PassportModule, RegistrationAuthGuard],
+  exports: [AuthService, JwtModule, PassportModule, RegistrationAuthGuard, SmsService, SmsBsnlBrpsService, BrpsTokenService],
 })
 export class AuthModule {}

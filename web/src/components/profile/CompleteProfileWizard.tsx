@@ -1584,9 +1584,9 @@ export function CompleteProfileWizard({
 
       if (
         !form.age ||
-        (form.age && (Number(form.age) < 16 || Number(form.age) > 99))
+        (form.age && (Number(form.age) < 18 || Number(form.age) > 99))
       )
-        e.age = "Age is required and must be between 16 and 99";
+        e.age = "Age is required and must be between 18 and 99";
 
       if (form.category === "farmer") {
         if (!form.farmSize.trim()) e.farmSize = "Farm size is required";
