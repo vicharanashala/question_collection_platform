@@ -582,9 +582,12 @@ export class AuthService {
       };
     }
 
-    // Returning user — issue full auth tokens
+    // Returning user — issue full auth tokens.
+    // Only the login time is written: every other change above is already saved, and
+    // rewriting the whole user document is a large, slow write that can also undo
+    // changes made by parallel requests.
     user.lastLoginAt = new Date();
-    await this.userRepo.save(user);
+    await this.userRepo.update(user._id, { lastLoginAt: user.lastLoginAt });
 
     const walletExists = await this.walletRepo.count({
       where: { userId: user._id.toString() },

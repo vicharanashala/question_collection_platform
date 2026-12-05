@@ -58,7 +58,7 @@ export function DistributionsList({
   setQuestionType,
   search,
   setSearch,
-  testerFilter,
+  testerFilter = "",
   setTesterFilter,
 }: DistributionListProps) {
   const { t } = useTranslation();

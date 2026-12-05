@@ -77,33 +77,34 @@ jobs:
           path: web/dist
           retention-days: 1
 
-  deploy_hosting:
-    name: Deploy Web to Firebase Hosting
-    runs-on: ubuntu-latest
-    needs: build_web
-    environment: production
-    if: ${{ github.event.inputs.action == 'all' || github.event.inputs.action == 'deploy' }}
-    steps:
-      - name: Checkout code
-        uses: actions/checkout@v4
+  # Firebase Hosting deployment is temporarily disabled. The workflow only builds and pushes the image to Docker Hub.
+#   deploy_hosting:
+#     name: Deploy Web to Firebase Hosting
+#     runs-on: ubuntu-latest
+#     needs: build_web
+#     environment: production
+#     if: ${{ github.event.inputs.action == 'all' || github.event.inputs.action == 'deploy' }}
+#     steps:
+#       - name: Checkout code
+#         uses: actions/checkout@v4
 
-      # Reuses the bundle built by build_web so Hosting and Cloud Run always serve the
-      # same frontend build.
-      - name: Download web dist artifact
-        uses: actions/download-artifact@v4
-        with:
-          name: web-dist
-          path: web/dist
+#       # Reuses the bundle built by build_web so Hosting and Cloud Run always serve the
+#       # same frontend build.
+#       - name: Download web dist artifact
+#         uses: actions/download-artifact@v4
+#         with:
+#           name: web-dist
+#           path: web/dist
 
-      - name: Deploy to Firebase Hosting
-        uses: FirebaseExtended/action-hosting-deploy@v0
-        with:
-          repoToken: ${{ secrets.GITHUB_TOKEN }}
-          firebaseServiceAccount: ${{ secrets.GCP_GH_SA_KEY }}
-          projectId: ${{ secrets.GCP_PROJECT_ID }}
-          target: production
-          channelId: live
-          entryPoint: .
+#       - name: Deploy to Firebase Hosting
+#         uses: FirebaseExtended/action-hosting-deploy@v0
+#         with:
+#           repoToken: ${{ secrets.GITHUB_TOKEN }}
+#           firebaseServiceAccount: ${{ secrets.GCP_GH_SA_KEY }}
+#           projectId: ${{ secrets.GCP_PROJECT_ID }}
+#           target: production
+#           channelId: live
+#           entryPoint: .
 
   build:
     name: Build Docker Image
@@ -148,129 +149,132 @@ jobs:
             ${{ secrets.DOCKERHUB_USERNAME }}/${{ env.DOCKER_IMAGE }}:production
             ${{ secrets.DOCKERHUB_USERNAME }}/${{ env.DOCKER_IMAGE }}:production-${{ steps.generate-tags.outputs.short_sha }}
 
-  deploy_production:
-    name: Deploy to Cloud Run (Production)
-    needs: build
-    runs-on: ubuntu-latest
-    # Attach required reviewers / deployment protection rules to this GitHub Environment.
-    environment: production
-    if: ${{ github.event.inputs.action == 'all' || github.event.inputs.action == 'deploy' }}
+  # Cloud Run deployment is temporarily disabled. The workflow only builds and pushes the image to Docker Hub.
+#   deploy_production:
+#     name: Deploy to Cloud Run (Production)
+#     needs: build
+#     runs-on: ubuntu-latest
+#     # Attach required reviewers / deployment protection rules to this GitHub Environment.
+#     environment: production
+#     if: ${{ github.event.inputs.action == 'all' || github.event.inputs.action == 'deploy' }}
 
-    steps:
-      # gcloud reports an empty --service-account as a confusing argument-parsing
-      # error, and a placeholder bucket name only surfaces at runtime. Fail here with
-      # a message that names the setting instead.
-      - name: Validate production configuration
-        env:
-          RUNTIME_SA: ${{ secrets.GCP_RUNTIME_SA_PROD || vars.GCP_RUNTIME_SA_PROD }}
-          MONGODB_URL: ${{ secrets.MONGODB_URL_PROD }}
-          JWT_SECRET: ${{ secrets.JWT_SECRET_PROD }}
-          BUCKET_NAME: ${{ vars.GCP_BUCKET_NAME }}
-        run: |
-          fail=0
-          require() {
-            if [ -z "$2" ]; then
-              echo "::error::$1 is not set"
-              fail=1
-            fi
-          }
-          require "GCP_RUNTIME_SA_PROD (secret or variable)" "$RUNTIME_SA"
-          require "secrets.MONGODB_URL_PROD" "$MONGODB_URL"
-          require "secrets.JWT_SECRET_PROD" "$JWT_SECRET"
-          require "vars.GCP_BUCKET_NAME" "$BUCKET_NAME"
+#     steps:
+#       # gcloud reports an empty --service-account as a confusing argument-parsing
+#       # error, and a placeholder bucket name only surfaces at runtime. Fail here with
+#       # a message that names the setting instead.
+#       - name: Validate production configuration
+#         env:
+#           RUNTIME_SA: ${{ secrets.GCP_RUNTIME_SA_PROD || vars.GCP_RUNTIME_SA_PROD }}
+#           MONGODB_URL: ${{ secrets.MONGODB_URL_PROD }}
+#           JWT_SECRET: ${{ secrets.JWT_SECRET_PROD }}
+#           BUCKET_NAME: ${{ vars.GCP_BUCKET_NAME }}
+#         run: |
+#           fail=0
+#           require() {
+#             if [ -z "$2" ]; then
+#               echo "::error::$1 is not set"
+#               fail=1
+#             fi
+#           }
+#           require "GCP_RUNTIME_SA_PROD (secret or variable)" "$RUNTIME_SA"
+#           require "secrets.MONGODB_URL_PROD" "$MONGODB_URL"
+#           require "secrets.JWT_SECRET_PROD" "$JWT_SECRET"
+#           require "vars.GCP_BUCKET_NAME" "$BUCKET_NAME"
 
-          if [ -n "$BUCKET_NAME" ] && [ "$BUCKET_NAME" = "GCP_BUCKET_NAME" ]; then
-            echo "::error::vars.GCP_BUCKET_NAME holds the literal string 'GCP_BUCKET_NAME' — set it to the bucket name, e.g. annam-annadatha"
-            fail=1
-          fi
-          if [ -n "$JWT_SECRET" ] && [ ${#JWT_SECRET} -lt 32 ]; then
-            echo "::error::secrets.JWT_SECRET_PROD must be at least 32 characters — the app refuses to boot otherwise"
-            fail=1
-          fi
-          exit $fail
+#           if [ -n "$BUCKET_NAME" ] && [ "$BUCKET_NAME" = "GCP_BUCKET_NAME" ]; then
+#             echo "::error::vars.GCP_BUCKET_NAME holds the literal string 'GCP_BUCKET_NAME' — set it to the bucket name, e.g. annam-annadatha"
+#             fail=1
+#           fi
+#           if [ -n "$JWT_SECRET" ] && [ ${#JWT_SECRET} -lt 32 ]; then
+#             echo "::error::secrets.JWT_SECRET_PROD must be at least 32 characters — the app refuses to boot otherwise"
+#             fail=1
+#           fi
+#           exit $fail
 
-      - name: Authenticate to Google Cloud
-        uses: google-github-actions/auth@v2
-        with:
-          credentials_json: ${{ secrets.GCP_GH_SA_KEY }}
+#       - name: Authenticate to Google Cloud
+#         uses: google-github-actions/auth@v2
+#         with:
+#           credentials_json: ${{ secrets.GCP_GH_SA_KEY }}
 
-      - name: Set up Cloud SDK
-        uses: google-github-actions/setup-gcloud@v2
+#       - name: Set up Cloud SDK
+#         uses: google-github-actions/setup-gcloud@v2
 
-      - name: Deploy to Cloud Run (Production)
-        uses: google-github-actions/deploy-cloudrun@v2
-        with:
-          service: ${{ env.SERVICE_NAME }}
-          region: ${{ env.REGION }}
-          image: ${{ secrets.DOCKERHUB_USERNAME }}/${{ env.DOCKER_IMAGE }}:production-${{ needs.build.outputs.sha }}
-          project_id: ${{ env.PROJECT_ID }}
-          # Dedicated runtime identity. It needs storage.objectAdmin on the media bucket.
-          # Media links are signed by the app itself, so no Token Creator role is needed.
-          flags: --allow-unauthenticated --service-account=${{ secrets.GCP_RUNTIME_SA_PROD || vars.GCP_RUNTIME_SA_PROD }}
-          env_vars: |
-            NODE_ENV=production
-            ANSWER_SCORING_ENABLED=${{ vars.ANSWER_SCORING_ENABLED || 'false' }}
-            GDB_DUPLICATE_CHECK_ENABLED=${{ vars.GDB_DUPLICATE_CHECK_ENABLED || 'true' }}
-            ANVESHAN_ANNADATHA_AUTH_KEY=${{ secrets.ANVESHAN_ANNADATHA_AUTH_KEY }}
-            CORS_ORIGINS=${{ vars.CORS_ORIGINS_PROD }}
-            JWT_SECRET=${{ secrets.JWT_SECRET_PROD }}
-            JWT_EXPIRES_IN=${{ vars.JWT_EXPIRES_IN }}
-            OTP_DEV_BYPASS=false
-            REDIS_ENABLED=false
-            THROTTLE_ENABLED=true
-            OTP_RATE_LIMIT=true
-            REDIS_HOST=${{ secrets.REDIS_HOST }}
-            REDIS_PORT=${{ vars.REDIS_PORT }}
-            REDIS_PASSWORD=${{ secrets.REDIS_PASSWORD }}
-            REDIS_DB=${{ vars.REDIS_DB }}
-            REDIS_TLS=${{ vars.REDIS_TLS }}
-            SMS_PROVIDER=bsnl
-            BRPS_BASE_URL=${{ vars.BRPS_BASE_URL }}
-            BRPS_SERVICE_ID=${{ secrets.BRPS_SERVICE_ID }}
-            BRPS_USERNAME=${{ secrets.BRPS_USERNAME }}
-            BRPS_ENTITY_ID=${{ secrets.BRPS_ENTITY_ID }}
-            BRPS_HEADER=${{ vars.BRPS_HEADER }}
-            BRPS_TEMPLATE_ID=${{ secrets.BRPS_TEMPLATE_ID }}
-            BRPS_TOKEN_ID=${{ vars.BRPS_TOKEN_ID }}
-            GCP_PROJECT_ID=${{ secrets.GCP_PROJECT_ID }}
-            GCP_BUCKET_NAME=${{ vars.GCP_BUCKET_NAME }}
-            GCP_STORAGE_PREFIX=production
-            GCP_STORAGE_CLASS=NEARLINE
-            PINELABS_ENV=production
-            PINELABS_MERCHANT_ID=${{ secrets.PINELABS_MERCHANT_ID }}
-            PINELABS_CLIENT_ID=${{ secrets.PINELABS_CLIENT_ID }}
-            PINELABS_CLIENT_SECRET=${{ secrets.PINELABS_CLIENT_SECRET }}
-            PINELABS_MOCK_VERIFICATION=false
-            RAZORPAY_API_KEY=${{ secrets.RAZORPAY_API_KEY }}
-            RAZORPAY_SECRET=${{ secrets.RAZORPAY_SECRET }}
-            RAZORPAY_ENV=production
-            RAZORPAY_ACCOUNT_NUMBER=${{ secrets.RAZORPAY_ACCOUNT_NUMBER }}
-            RAZORPAY_MOCK_VERIFICATION=false
-            PAYMENT_DETAILS_ENCRYPTION_KEY=${{ secrets.PAYMENT_DETAILS_ENCRYPTION_KEY }}
-            EMAIL_HOST=${{ vars.EMAIL_HOST }}
-            EMAIL_USER=${{ vars.EMAIL_USER }}
-            VM_SERVER_URL=${{ secrets.VM_SERVER_URL }}
-            GEMMA_PORT=${{ vars.GEMMA_PORT }}
-            GEMMA_API_KEY=${{ secrets.GEMMA_API_KEY }}
-            GEMMA_VERSION=${{ vars.GEMMA_VERSION }}
-            GEMMA_MODEL=${{ vars.GEMMA_MODEL }}
-            REVIEWER_URI=${{ secrets.REVIEWER_URI }}
-            REVIEW_SYSTEM_AUTH_KEY=${{ secrets.REVIEW_SYSTEM_AUTH_KEY }}
-            GDB_PORT=${{ vars.GDB_PORT }}
-            GDB_API_KEY=${{ secrets.GDB_API_KEY }}
-            EMBED_PORT=${{ vars.EMBED_PORT }}
-            USE_VM_PROXY=true
-            TS_HOSTNAME=annadatha-cloudrun-prod
-            PROXY=${{ secrets.PROXY }}
-            WEB_DIST_PATH=/app/web/dist
-          env_vars_update_strategy: overwrite
-          # Values resolved by Cloud Run from Secret Manager at instance start.
-          # The runtime service account needs secretAccessor on each secret.
-          # A variable listed here must not also appear in env_vars above.
-          secrets: |
-            TAILSCALE_AUTHKEY=Tailscale_Auth_Key:latest
-            MONGODB_URL=QC_MONGO_DB_URL:latest
-            ANVESHAN_DB_URL=ANVESHAN_DB_URL:latest
-            BRPS_PASSWORD=BSNL_PASSWORD:latest
-            SARVAM_API_KEY=AJRASAKHA_SARVAM_API_KEY:latest
-            EMAIL_PASSWORD=EMAIL_PASS_ZOHO_SYNC_SAGE:latest
+#       - name: Deploy to Cloud Run (Production)
+#         uses: google-github-actions/deploy-cloudrun@v2
+#         with:
+#           service: ${{ env.SERVICE_NAME }}
+#           region: ${{ env.REGION }}
+#           image: ${{ secrets.DOCKERHUB_USERNAME }}/${{ env.DOCKER_IMAGE }}:production-${{ needs.build.outputs.sha }}
+#           project_id: ${{ env.PROJECT_ID }}
+#           # Dedicated runtime identity. It needs storage.objectAdmin on the media bucket.
+#           # Media links are signed by the app itself, so no Token Creator role is needed.
+#           flags: --allow-unauthenticated --service-account=${{ secrets.GCP_RUNTIME_SA_PROD || vars.GCP_RUNTIME_SA_PROD }}
+#           env_vars: |
+#             NODE_ENV=production
+#             ANSWER_SCORING_ENABLED=${{ vars.ANSWER_SCORING_ENABLED || 'false' }}
+#             GDB_DUPLICATE_CHECK_ENABLED=${{ vars.GDB_DUPLICATE_CHECK_ENABLED || 'true' }}
+#             ANVESHAN_ANNADATHA_AUTH_KEY=${{ secrets.ANVESHAN_ANNADATHA_AUTH_KEY }}
+#             CORS_ORIGINS=${{ vars.CORS_ORIGINS_PROD }}
+#             JWT_SECRET=${{ secrets.JWT_SECRET_PROD }}
+#             JWT_EXPIRES_IN=${{ vars.JWT_EXPIRES_IN }}
+#             OTP_DEV_BYPASS=false
+#             REDIS_ENABLED=false
+#             THROTTLE_ENABLED=true
+#             OTP_RATE_LIMIT=true
+#             REDIS_HOST=${{ secrets.REDIS_HOST }}
+#             REDIS_PORT=${{ vars.REDIS_PORT }}
+#             REDIS_PASSWORD=${{ secrets.REDIS_PASSWORD }}
+#             REDIS_DB=${{ vars.REDIS_DB }}
+#             REDIS_TLS=${{ vars.REDIS_TLS }}
+#             SMS_PROVIDER=bsnl
+#             BRPS_BASE_URL=${{ vars.BRPS_BASE_URL }}
+#             BRPS_SERVICE_ID=${{ secrets.BRPS_SERVICE_ID }}
+#             BRPS_USERNAME=${{ secrets.BRPS_USERNAME }}
+#             BRPS_ENTITY_ID=${{ secrets.BRPS_ENTITY_ID }}
+#             BRPS_HEADER=${{ vars.BRPS_HEADER }}
+#             BRPS_TEMPLATE_ID=${{ secrets.BRPS_TEMPLATE_ID }}
+#             BRPS_TOKEN_ID=${{ vars.BRPS_TOKEN_ID }}
+#             GCP_PROJECT_ID=${{ secrets.GCP_PROJECT_ID }}
+#             GCP_BUCKET_NAME=${{ vars.GCP_BUCKET_NAME }}
+#             GCP_STORAGE_PREFIX=production
+#             GCP_STORAGE_CLASS=NEARLINE
+#             PINELABS_ENV=production
+#             PINELABS_MERCHANT_ID=${{ secrets.PINELABS_MERCHANT_ID }}
+#             PINELABS_CLIENT_ID=${{ secrets.PINELABS_CLIENT_ID }}
+#             PINELABS_CLIENT_SECRET=${{ secrets.PINELABS_CLIENT_SECRET }}
+#             PINELABS_MOCK_VERIFICATION=false
+#             RAZORPAY_API_KEY=${{ secrets.RAZORPAY_API_KEY }}
+#             RAZORPAY_SECRET=${{ secrets.RAZORPAY_SECRET }}
+#             RAZORPAY_ENV=production
+#             RAZORPAY_ACCOUNT_NUMBER=${{ secrets.RAZORPAY_ACCOUNT_NUMBER }}
+#             RAZORPAY_MOCK_VERIFICATION=false
+#             PAYMENT_DETAILS_ENCRYPTION_KEY=${{ secrets.PAYMENT_DETAILS_ENCRYPTION_KEY }}
+#             EMAIL_HOST=${{ vars.EMAIL_HOST }}
+#             EMAIL_USER=${{ vars.EMAIL_USER }}
+#             VM_SERVER_URL=${{ secrets.VM_SERVER_URL }}
+#             GEMMA_PORT=${{ vars.GEMMA_PORT }}
+#             GEMMA_API_KEY=${{ secrets.GEMMA_API_KEY }}
+#             GEMMA_VERSION=${{ vars.GEMMA_VERSION }}
+#             GEMMA_MODEL=${{ vars.GEMMA_MODEL }}
+#             REVIEWER_URI=${{ secrets.REVIEWER_URI }}
+#             REVIEW_SYSTEM_AUTH_KEY=${{ secrets.REVIEW_SYSTEM_AUTH_KEY }}
+#             GDB_PORT=${{ vars.GDB_PORT }}
+#             GDB_API_KEY=${{ secrets.GDB_API_KEY }}
+#             EMBED_PORT=${{ vars.EMBED_PORT }}
+#             USE_VM_PROXY=true
+#             TS_HOSTNAME=annadatha-cloudrun-prod
+#             PROXY=${{ secrets.PROXY }}
+#             WEB_DIST_PATH=/app/web/dist
+#             MONGODB_DB_NAME=${{ vars.MONGODB_DB_NAME }}
+#             ANVESHAN_DB_NAME=${{ vars.ANVESHAN_DB_NAME }}
+#           env_vars_update_strategy: overwrite
+#           # Values resolved by Cloud Run from Secret Manager at instance start.
+#           # The runtime service account needs secretAccessor on each secret.
+#           # A variable listed here must not also appear in env_vars above.
+#           secrets: |
+#             TAILSCALE_AUTHKEY=Tailscale_Auth_Key:latest
+#             MONGODB_URL=QC_MONGO_DB_URL:latest
+#             ANVESHAN_DB_URL=ANVESHAN_DB_URL:latest
+#             BRPS_PASSWORD=BSNL_PASSWORD:latest
+#             SARVAM_API_KEY=AJRASAKHA_SARVAM_API_KEY:latest
+#             EMAIL_PASSWORD=EMAIL_PASS_ZOHO_SYNC_SAGE:latest

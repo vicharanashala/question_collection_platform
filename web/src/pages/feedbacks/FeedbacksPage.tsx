@@ -23,7 +23,7 @@ import {
 } from "@/components/TesterFilter";
 import { TesterTag } from "@/components/TesterTag";
 import { SubmissionsPagination } from "@/components/submissions/SubmissionsPagination";
-import { adminApi, feedbackApi, getErrorMessage } from "@/api/client";
+import { feedbackApi, getErrorMessage } from "@/api/client";
 import { cn, formatDateTime } from "@/lib/utils";
 import type {
   AppFeedbackItem,

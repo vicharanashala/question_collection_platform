@@ -18,6 +18,7 @@ import { Faq, FaqSchema } from './schemas/faq.schema';
 import { Candidate, CandidateSchema } from './schemas/anveshan.schema';
 import { softDeleteConnectionFactory } from './soft-delete.plugin';
 import { Session, SessionSchema } from './schemas/session.schema';
+import { mongoProxyOptionsFor } from '../../../bootstrap/tailnetProxy';
 
 const SCHEMAS = [
   { name: User.name, schema: UserSchema },
@@ -43,6 +44,10 @@ const ANVESHAN_SCHEMAS = [
 
 export const ANVESHAN_CONNECTION = 'anveshan';
 
+// Drops a database socket that stays silent this long. Without it, a stalled network path
+// (for example over the tailnet) leaves requests waiting until the platform kills them.
+const MONGO_SOCKET_TIMEOUT_MS = 30_000;
+
 @Module({
   imports: [
     MongooseModule.forRootAsync({
@@ -52,6 +57,7 @@ export const ANVESHAN_CONNECTION = 'anveshan';
         const uri = configService.get<string>('db.mongoUri') ?? 'mongodb://localhost:27017/question_platform';
         const user = configService.get<string>('db.mongoUser');
         const password = configService.get<string>('db.mongoPassword');
+        const dbName = configService.get<string>('db.mongoDbName');
 
         // Atlas SRV connections require TLS; local dev connections may not
         const isAtlas = uri.includes('+srv://');
@@ -59,7 +65,10 @@ export const ANVESHAN_CONNECTION = 'anveshan';
         const options: Record<string, unknown> = {
           serverSelectionTimeoutMS: 8_000,
           connectTimeoutMS: 8_000,
+          socketTimeoutMS: MONGO_SOCKET_TIMEOUT_MS,
           connectionFactory: softDeleteConnectionFactory,
+          ...mongoProxyOptionsFor(uri),
+          ...(dbName ? { dbName } : {}),
         };
 
         if (isAtlas) {
@@ -105,6 +114,7 @@ export const ANVESHAN_CONNECTION = 'anveshan';
       inject: [ConfigService],
       useFactory: (configService: ConfigService) => {
         const uri = configService.get<string>('anveshanDb.mongoUri');
+        const dbName = configService.get<string>('anveshanDb.mongoDbName');
         if (!uri) {
           throw new Error('Missing required env var: ANVESHAN_DB_URL');
         }
@@ -113,6 +123,9 @@ export const ANVESHAN_CONNECTION = 'anveshan';
           uri,
           serverSelectionTimeoutMS: 8_000,
           connectTimeoutMS: 8_000,
+          socketTimeoutMS: MONGO_SOCKET_TIMEOUT_MS,
+          ...mongoProxyOptionsFor(uri),
+          ...(dbName ? { dbName } : {}),
           // +srv URIs already negotiate TLS themselves — no extra options needed
         };
       },

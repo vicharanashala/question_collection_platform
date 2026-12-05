@@ -872,8 +872,7 @@ export function UserDetailPage() {
                       />
                     )}
 
-                    {isPending && !isDeleted && 
-                    canReviewProfile && (isPending || user.verificationStatus === "manual_review" || isRejected) && (
+                    {canReviewProfile && (isPending || user.verificationStatus === "manual_review" || isRejected) && (
                       <Button
                         size="sm"
                         className="bg-emerald-500 hover:bg-emerald-600 gap-1.5 text-white"
