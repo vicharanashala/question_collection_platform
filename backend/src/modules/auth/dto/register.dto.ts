@@ -4,6 +4,7 @@ import {
   IsEnum,
   IsBoolean,
   IsOptional,
+  IsEmail,
   MinLength,
   MaxLength,
   IsNumber,
@@ -74,6 +75,12 @@ export class RegisterDto {
   @MinLength(10)
   @MaxLength(15)
   mobileNumber!: string;
+
+  /** Verified email address (verified via /auth/register/verify-email-otp before submit). */
+  @IsOptional()
+  @IsEmail()
+  @MaxLength(254)
+  email?: string;
 
   @IsNotEmpty()
   @IsString()

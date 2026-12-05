@@ -18,10 +18,7 @@ import { GdbModule } from '../ai/gdb.module';
 import { AuditService } from '../audit-logs/audit.service';
 import { UserService } from '../user/user.service';
 import { SessionModule } from '../session/session.module';
-import { SmsService } from '../auth/sms.service';
-import { SmsBsnlBrpsService } from '../auth/sms-bsnl-brps.service';
-import { AuthModule } from '../auth/auth.module';
-import { BrpsTokenService } from '../auth/brps-token.service';
+import { EmailService } from '../auth/email.service';
 
 @Module({
   imports: [
@@ -49,9 +46,7 @@ import { BrpsTokenService } from '../auth/brps-token.service';
     AuditService,
     Logger,
     UserService,
-    SmsService,
-    SmsBsnlBrpsService,
-    BrpsTokenService
+    EmailService,
   ],
   exports: [AdminService, AnveshanProgressService],
 })

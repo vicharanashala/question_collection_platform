@@ -93,7 +93,8 @@ import {
 } from "../../shared/classes/enums";
 import { WithdrawalRequest } from "@/shared/database/mongodb/schemas/withdrawal-request.schema";
 import { ExceptionMessages } from "node_modules/@google-cloud/storage/build/cjs/src/storage";
-import { SmsService } from "../auth/sms.service";
+import { EmailService } from "../auth/email.service";
+import { buildAccountVerifiedEmail } from "../auth/templates/account-verified-email.template";
 // Config key constants — mirrors database.md defaults
 const DEFAULT_CONFIG: Record<string, { value: number; description: string }> = {
   max_users_per_state: {
@@ -279,7 +280,7 @@ export class AdminService implements OnModuleInit {
     private readonly gdbService: GdbService,
     private readonly mongoTransactionService: MongoTransactionService,
     private readonly anveshanProgressService: AnveshanProgressService,
-    private readonly smsService: SmsService,
+    private readonly emailService: EmailService,
   ) {}
 
   private readonly logger = new Logger(AdminService.name);
@@ -869,9 +870,7 @@ async getUserStats(dto: ListUserStatsDto) {
   async verifyUser(actorId: string, userId: string) {
     const actor = await this.userRepo.findOne({ where: { id: actorId } });
     if (!actor) throw new NotFoundException("Actor not found");
-    const validActors = [
-      UserRole.FINANCE,
-    ];
+    const validActors = [UserRole.SUPER_ADMIN];
     if (!validActors.includes(actor.role as UserRole)) {
       throw new ForbiddenException(
         "Only super admins can verify users",
@@ -908,8 +907,20 @@ async getUserStats(dto: ListUserStatsDto) {
     //   newValue: { verificationStatus: VerificationStatus.VERIFIED },
     // });
 
-    if(user && user.verificationStatus === VerificationStatus.VERIFIED && user.mobileNumber !== null){
-      await this.smsService.sendSms(user.mobileNumber);
+    if (user.email) {
+      try {
+        const message = buildAccountVerifiedEmail(user.name);
+        await this.emailService.sendSyncEmailToUser(
+          user.email,
+          message.subject,
+          message.text,
+          message.html,
+        );
+      } catch (err) {
+        this.logger.error(
+          `Failed to send verification email to user ${userId}: ${err instanceof Error ? err.message : String(err)}`,
+        );
+      }
     }
 
     return { success: true, userId, newStatus: VerificationStatus.VERIFIED };

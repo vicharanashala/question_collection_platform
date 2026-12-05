@@ -85,6 +85,44 @@ async register(
 }
 
   /**
+   * POST /auth/register/request-email-otp
+   * Sends a 6-digit verification OTP to the email address entered during registration.
+   * Requires the registration temp token issued by verify-otp.
+   */
+  @Public()
+  @UseGuards(RegistrationAuthGuard)
+  @Post('register/request-email-otp')
+  @Throttle(EMAIL_OTP_THROTTLE)
+  @HttpCode(HttpStatus.OK)
+  async requestRegistrationEmailOtp(
+    @Req() req: { user: { id: string } },
+    @Body() dto: RequestEmailOtpDto,
+  ) {
+    return this.authService.requestRegistrationEmailOtp(req.user.id, dto.email);
+  }
+
+  /**
+   * POST /auth/register/verify-email-otp
+   * Verifies the email OTP during registration and stores the verified email on the user record.
+   * Requires the registration temp token issued by verify-otp.
+   */
+  @Public()
+  @UseGuards(RegistrationAuthGuard)
+  @Post('register/verify-email-otp')
+  @Throttle(EMAIL_OTP_THROTTLE)
+  @HttpCode(HttpStatus.OK)
+  async verifyRegistrationEmailOtp(
+    @Req() req: { user: { id: string } },
+    @Body() dto: VerifyEmailOtpDto,
+  ) {
+    return this.authService.verifyRegistrationEmailOtp(
+      req.user.id,
+      dto.email,
+      dto.otp,
+    );
+  }
+
+  /**
    * POST /auth/refresh
    * Exchange a valid refresh token for a new access token.
    */
