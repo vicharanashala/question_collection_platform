@@ -57,6 +57,7 @@ import {
   Clock,
   Gift,
   Bell,
+  Mail,
 } from "lucide-react";
 import { toast } from "sonner";
 import { BrandLogo } from "@/components/BrandLogo";
@@ -92,6 +93,8 @@ const STEP_KEYS = [
   "Language & Consent",
 ];
 export const OTHER_VALUE = "__other__";
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const EMAIL_OTP_RESEND_SECONDS = 30;
 
 interface WizardFormState {
   category: UserCategory | "";
@@ -103,6 +106,8 @@ interface WizardFormState {
   kvk: string;
   name: string;
   username: string;
+  email: string;
+  emailVerified: boolean;
   gender: "" | "male" | "female" | "other";
   age: string;
   farmSize: string;
@@ -136,6 +141,8 @@ const INITIAL_FORM: WizardFormState = {
   kvk: "",
   name: "",
   username: "",
+  email: "",
+  emailVerified: false,
   gender: "",
   age: "",
   farmSize: "",
@@ -236,7 +243,17 @@ interface WizardFormStateProps {
    * one — not just on form submit.
    */
   setLanguage: (code: SupportedLanguageCode) => Promise<void>;
-  crops: Crop[]
+  crops: Crop[];
+  emailOtpSent: boolean;
+  emailOtp: string;
+  setEmailOtp: (v: string) => void;
+  sendingEmailOtp: boolean;
+  verifyingEmailOtp: boolean;
+  emailResendSeconds: number;
+  onSendEmailOtp: () => Promise<void>;
+  onVerifyEmailOtp: () => Promise<void>;
+  onChangeEmail: () => void;
+  onEmailInputChange: (value: string) => void;
 }
 
 function Step1({ form, errors, setField }: WizardFormStateProps) {
@@ -554,7 +571,17 @@ function Step3({
   setCropPickerOpen,
   volunteerCropPickerOpen,
   setVolunteerCropPickerOpen,
-  crops
+  crops,
+  emailOtpSent,
+  emailOtp,
+  setEmailOtp,
+  sendingEmailOtp,
+  verifyingEmailOtp,
+  emailResendSeconds,
+  onSendEmailOtp,
+  onVerifyEmailOtp,
+  onChangeEmail,
+  onEmailInputChange,
 }: WizardFormStateProps) {
   const { t } = useTranslation();
 
@@ -658,6 +685,107 @@ function Step3({
           )}
         </div>
       </div>
+
+      {/* Email address + inline OTP verification */}
+      <div className="space-y-2">
+        <div className="flex items-center justify-between gap-2">
+          <Label htmlFor="wizard-email">
+            Email address <span className="text-rose-600">*</span>
+          </Label>
+          {form.emailVerified && (
+            <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300">
+              <CheckCircle2 className="h-3 w-3" />
+              Verified
+            </span>
+          )}
+        </div>
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+          <div className="relative flex-1">
+            <Mail className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+            <Input
+              id="wizard-email"
+              type="email"
+              inputMode="email"
+              autoComplete="email"
+              value={form.email}
+              disabled={form.emailVerified || sendingEmailOtp || verifyingEmailOtp}
+              onChange={(e) => onEmailInputChange(e.target.value)}
+              placeholder="name@example.com"
+              className={cn(
+                "pl-9",
+                form.emailVerified && "border-emerald-400 bg-emerald-50/50 dark:bg-emerald-950/20",
+              )}
+            />
+          </div>
+          {form.emailVerified ? (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={onChangeEmail}
+              className="h-10 shrink-0"
+            >
+              Change
+            </Button>
+          ) : (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={sendingEmailOtp || !EMAIL_PATTERN.test(form.email.trim()) || (emailOtpSent && emailResendSeconds > 0)}
+              onClick={() => void onSendEmailOtp()}
+              className="h-10 shrink-0 border-emerald-300 text-emerald-700 hover:bg-emerald-50 dark:border-emerald-800 dark:text-emerald-300"
+            >
+              {sendingEmailOtp && <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />}
+              {emailOtpSent
+                ? emailResendSeconds > 0
+                  ? `Resend in ${emailResendSeconds}s`
+                  : "Resend OTP"
+                : "Send OTP"}
+            </Button>
+          )}
+        </div>
+
+        {emailOtpSent && !form.emailVerified && (
+          <div className="rounded-lg border border-emerald-200 bg-emerald-50/40 p-3 space-y-2 dark:border-emerald-900/60 dark:bg-emerald-950/20">
+            <p className="text-[11px] sm:text-xs text-muted-foreground">
+              Enter the 6-digit verification code sent to{" "}
+              <span className="font-medium text-foreground break-all">{form.email.trim().toLowerCase()}</span>.
+            </p>
+            <div className="flex items-center gap-2">
+              <Input
+                id="wizard-email-otp"
+                type="text"
+                inputMode="numeric"
+                autoComplete="one-time-code"
+                maxLength={6}
+                value={emailOtp}
+                disabled={verifyingEmailOtp}
+                onChange={(e) => setEmailOtp(e.target.value.replace(/\D/g, "").slice(0, 6))}
+                placeholder="Enter 6-digit OTP"
+                className="font-mono tracking-widest"
+              />
+              <Button
+                type="button"
+                size="sm"
+                disabled={verifyingEmailOtp || emailOtp.length !== 6}
+                onClick={() => void onVerifyEmailOtp()}
+                className="h-10 shrink-0 bg-emerald-600 hover:bg-emerald-700 text-white"
+              >
+                {verifyingEmailOtp && <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />}
+                Verify
+              </Button>
+            </div>
+          </div>
+        )}
+
+        {errors.email && (
+          <p className="text-[11px] sm:text-[11px] sm:text-xs text-rose-600">
+            {errors.email}
+          </p>
+        )}
+      </div>
+
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <div className="space-y-1.5">
           <Label>
@@ -1291,7 +1419,7 @@ function Step4({
             },
             {
               icon: <Bell className="h-3 w-3 sm:h-3.5 sm:w-3.5" />,
-              text: "You&apos;ll get a notification when verification completes.",
+              text: "You'll receive an email notification once your account verification is complete.",
             },
           ].map((item, i) => (
             <li key={i} className="flex items-start gap-2">
@@ -1408,6 +1536,11 @@ export function CompleteProfileWizard({
   >("idle");
   const [usernameSuggestions, setUsernameSuggestions] = useState<string[]>([]);
   const usernameTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [emailOtpSent, setEmailOtpSent] = useState(false);
+  const [emailOtp, setEmailOtp] = useState("");
+  const [sendingEmailOtp, setSendingEmailOtp] = useState(false);
+  const [verifyingEmailOtp, setVerifyingEmailOtp] = useState(false);
+  const [emailResendSeconds, setEmailResendSeconds] = useState(0);
 
   const [districts, setDistricts] = useState<LgdDistrict[]>([]);
   const [blocks, setBlocks] = useState<LgdSubDistrict[]>([]);
@@ -1536,6 +1669,85 @@ export function CompleteProfileWizard({
     };
   }, [form.username]);
 
+  useEffect(() => {
+    if (!emailResendSeconds) return;
+    const timer = window.setInterval(() => {
+      setEmailResendSeconds((s) => Math.max(0, s - 1));
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [emailResendSeconds]);
+
+  function handleEmailInputChange(value: string) {
+    setForm((p) => ({ ...p, email: value, emailVerified: false }));
+    setEmailOtpSent(false);
+    setEmailOtp("");
+    setErrors((e) => {
+      if (!e.email) return e;
+      const { email: _drop, ...rest } = e;
+      return rest;
+    });
+  }
+
+  function handleChangeEmail() {
+    setForm((p) => ({ ...p, emailVerified: false }));
+    setEmailOtpSent(false);
+    setEmailOtp("");
+    setEmailResendSeconds(0);
+  }
+
+  async function handleSendEmailOtp() {
+    const normalized = form.email.trim().toLowerCase();
+    if (!EMAIL_PATTERN.test(normalized)) {
+      setErrors((e) => ({ ...e, email: "Please enter a valid email address" }));
+      return;
+    }
+    setSendingEmailOtp(true);
+    try {
+      await authApi.requestRegistrationEmailOtp(normalized);
+      setForm((p) => ({ ...p, email: normalized, emailVerified: false }));
+      setEmailOtp("");
+      setEmailOtpSent(true);
+      setEmailResendSeconds(EMAIL_OTP_RESEND_SECONDS);
+      setErrors((e) => {
+        if (!e.email) return e;
+        const { email: _drop, ...rest } = e;
+        return rest;
+      });
+      toast.success("Verification code sent to your email");
+    } catch (err) {
+      toast.error(getErrorMessage(err, "Failed to send verification code"));
+    } finally {
+      setSendingEmailOtp(false);
+    }
+  }
+
+  async function handleVerifyEmailOtp() {
+    const normalized = form.email.trim().toLowerCase();
+    if (emailOtp.length !== 6) return;
+    setVerifyingEmailOtp(true);
+    try {
+      const res = await authApi.verifyRegistrationEmailOtp(normalized, emailOtp);
+      setForm((p) => ({
+        ...p,
+        email: res.email || normalized,
+        emailVerified: true,
+      }));
+      setEmailOtpSent(false);
+      setEmailOtp("");
+      setEmailResendSeconds(0);
+      setErrors((e) => {
+        if (!e.email) return e;
+        const { email: _drop, ...rest } = e;
+        return rest;
+      });
+      toast.success("Email verified successfully");
+    } catch (err) {
+      toast.error(getErrorMessage(err, "Invalid or expired verification code"));
+    } finally {
+      setVerifyingEmailOtp(false);
+    }
+  }
+
   function setField<K extends keyof WizardFormState>(
     k: K,
     v: WizardFormState[K],
@@ -1580,13 +1792,18 @@ export function CompleteProfileWizard({
         e.username =
           "That username is taken. Pick or click a suggestion below.";
 
+      if (!form.email.trim() || !EMAIL_PATTERN.test(form.email.trim()))
+        e.email = "Please enter a valid email address";
+      else if (!form.emailVerified)
+        e.email = "Please verify your email address using the OTP sent to your inbox";
+
       if (!form.gender) e.gender = "Please choose a gender";
 
       if (
         !form.age ||
-        (form.age && (Number(form.age) < 16 || Number(form.age) > 99))
+        (form.age && (Number(form.age) < 18 || Number(form.age) > 99))
       )
-        e.age = "Age is required and must be between 16 and 99";
+        e.age = "Age is required and must be between 18 and 99";
 
       if (form.category === "farmer") {
         if (!form.farmSize.trim()) e.farmSize = "Farm size is required";
@@ -1758,6 +1975,7 @@ export function CompleteProfileWizard({
     try {
       const payload: any = {
         mobileNumber,
+        email: form.email.trim().toLowerCase(),
         name: form.name.trim(),
         username: form.username.trim(),
         category: form.category,
@@ -1813,7 +2031,10 @@ export function CompleteProfileWizard({
       clearProfileDraft();
       clearRegistrationToken();
       login(res.tokens, res.user);
-      window.location.href = "/home/verification-pending";
+      window.location.href =
+        res.user.verificationStatus === "verified"
+          ? "/home"
+          : "/home/verification-pending";
     } catch (err) {
       toast.error(
         getErrorMessage(err, "Registration failed. Please try again."),
@@ -1858,7 +2079,17 @@ export function CompleteProfileWizard({
     kvkFreeText,
     setKvkFreeText,
     setLanguage,
-    crops
+    crops,
+    emailOtpSent,
+    emailOtp,
+    setEmailOtp,
+    sendingEmailOtp,
+    verifyingEmailOtp,
+    emailResendSeconds,
+    onSendEmailOtp: handleSendEmailOtp,
+    onVerifyEmailOtp: handleVerifyEmailOtp,
+    onChangeEmail: handleChangeEmail,
+    onEmailInputChange: handleEmailInputChange,
   };
 
   return (
