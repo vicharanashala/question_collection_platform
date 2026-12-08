@@ -58,6 +58,29 @@ const hostnameOf = (url: string): string => {
   }
 };
 
+// Extracts every hostname from a mongodb:// or mongodb+srv:// URI, which may list several hosts.
+const mongoHostsOf = (uri: string): string[] => {
+  const withoutScheme = uri.replace(/^mongodb(\+srv)?:\/\//, '');
+  const hostList = withoutScheme.slice(withoutScheme.lastIndexOf('@') + 1).split(/[/?]/)[0];
+  return hostList
+    .split(',')
+    .map((host) => host.replace(/^\[|\](:\d+)?$|:\d+$/g, ''))
+    .filter(Boolean);
+};
+
+/**
+ * Returns MongoDB driver SOCKS5 options when the URI points at a tailnet host.
+ * The Mongo driver opens raw TCP sockets, so the axios and fetch patches below do not
+ * cover it. Requires the `socks` package, which the driver loads for proxy support.
+ */
+export function mongoProxyOptionsFor(uri: string): { proxyHost: string; proxyPort: number } | undefined {
+  if (!USE_VM_PROXY) return undefined;
+  if (!mongoHostsOf(uri).some(isTailnetHost)) return undefined;
+
+  const proxy = new URL(VM_PROXY_SOCKS_URL);
+  return { proxyHost: proxy.hostname, proxyPort: Number(proxy.port) || 1080 };
+}
+
 /**
  * Returns a SOCKS agent for the given URL if it points to a tailnet host,
  * otherwise undefined. Used by http-proxy-middleware (faq/pop proxies) which

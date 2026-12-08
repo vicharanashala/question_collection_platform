@@ -2,8 +2,11 @@ import { registerAs } from "@nestjs/config";
 import { getAppEnvironment, isDevelopment, isProduction, isStaging } from "./environment";
 
 export const dbConfig = registerAs("db", () => ({
+  // Trimmed because Secret Manager values often carry a trailing newline, which breaks URI option parsing.
   mongoUri:
-    process.env.MONGODB_URL || "mongodb://localhost:27017/question_platform",
+    process.env.MONGODB_URL?.trim() || "mongodb://localhost:27017/question_platform",
+  // Database name is set separately and overrides any /name in the URI.
+  mongoDbName: process.env.MONGODB_DB_NAME?.trim() || undefined,
   mongoUser: process.env.MONGODB_USER || process.env.MONGO_USER || "",
   mongoPassword:
     process.env.MONGODB_PASSWORD || process.env.MONGO_PASSWORD || "",
@@ -150,7 +153,8 @@ export const reviwerConfig = registerAs("reviewSystem", ()=>({
 }))
 
 export const anveshanDbConfig = registerAs("anveshanDb", () => ({
-  mongoUri: process.env.ANVESHAN_DB_URL || "mongodb://localhost:27017/anveshan_platform",
+  mongoUri: process.env.ANVESHAN_DB_URL?.trim() || "mongodb://localhost:27017/anveshan_platform",
+  mongoDbName: process.env.ANVESHAN_DB_NAME?.trim() || undefined,
 }));
 
 export const emailConfig = registerAs("email", () => ({
