@@ -158,7 +158,7 @@ export class SpeechController {
    */
   @Post('transcribe-chunk')
   @HttpCode(HttpStatus.OK)
-  @UseInterceptors(FileInterceptor('audio'))
+  @UseInterceptors(FileInterceptor('audio', { limits: { fileSize: 25 * 1024 * 1024, files: 1 } }))
   async transcribeChunk(
     @UploadedFile() file: MultipartFile,
     @Body() dto: ChunkTranscribeDto,
@@ -184,7 +184,7 @@ export class SpeechController {
    */
   @Post('transcribe-final')
   @HttpCode(HttpStatus.OK)
-  @UseInterceptors(FileInterceptor('audio'))
+  @UseInterceptors(FileInterceptor('audio', { limits: { fileSize: 25 * 1024 * 1024, files: 1 } }))
   async transcribeFinal(
     @UploadedFile() file: MultipartFile,
     @Body() dto: ChunkTranscribeDto,

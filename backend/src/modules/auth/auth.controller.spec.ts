@@ -162,9 +162,9 @@ describe("AuthController", () => {
 
   describe("POST /auth/refresh", () => {
     it("should throw BadRequestException when refreshToken is missing", async () => {
-      await expect(controller.refresh("")).rejects.toThrow(BadRequestException);
+      await expect(controller.refresh({ refreshToken: "" })).rejects.toThrow(BadRequestException);
       await expect(
-        controller.refresh(null as unknown as string),
+        controller.refresh(null as unknown as { refreshToken: string }),
       ).rejects.toThrow(BadRequestException);
     });
 
@@ -175,7 +175,7 @@ describe("AuthController", () => {
         expiresIn: 900,
       });
 
-      const result = await controller.refresh("some-refresh-token");
+      const result = await controller.refresh({ refreshToken: "some-refresh-token" });
 
       expect(authService.refreshTokens).toHaveBeenCalledWith(
         "some-refresh-token",

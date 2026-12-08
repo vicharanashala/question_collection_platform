@@ -85,7 +85,7 @@ export class WalletsController {
   @Roles(UserRole.USER)
   @UseGuards(JwtAuthGuard, RolesGuard)
   @HttpCode(HttpStatus.OK)
-  @Cacheable((args) => `withdrawal:${args[0]}`, 60)
+  @Cacheable((args, userId) => `withdrawal:u${userId ?? 'anon'}:${args[0]}`, 60)
   async getWithdrawal(@Req() req: AuthenticatedRequest, @Param('id') id: string) {
     return this.walletsService.getWithdrawal(req.user.id, id);
   }
@@ -134,7 +134,7 @@ export class WalletsController {
 
   /** Get all payment details for the current user (masked). */
   @Get('payment-details')
-  @Roles(UserRole.SUPER_ADMIN)
+  @Roles(UserRole.USER)
   @UseGuards(JwtAuthGuard, RolesGuard)
   @HttpCode(HttpStatus.OK)
   @Cacheable('payment_details', 60)

@@ -73,15 +73,25 @@ export class CacheInterceptor implements NestInterceptor {
     );
   }
 
-  private buildKey(keyPrefix: string | ((args: unknown[]) => string), request: unknown): string {
+  private buildKey(
+    keyPrefix: string | ((args: unknown[], userId?: string) => string),
+    request: unknown,
+  ): string {
+    const req = request as Record<string, unknown>;
+    const user = req.user as { id?: unknown } | undefined;
+    const userId = user?.id !== undefined && user?.id !== null ? String(user.id) : undefined;
+    const queryPart = this.buildQueryPart(req);
+
     if (typeof keyPrefix === 'function') {
-      const args = (request as Record<string, unknown>).params ?? (request as Record<string, unknown>).query ?? {};
-      return keyPrefix(Object.values(args));
+      const params = req.params as Record<string, unknown> | undefined;
+      const hasParams = Boolean(params && Object.keys(params).length > 0);
+      const args = hasParams ? params! : ((req.query as Record<string, unknown> | undefined) ?? {});
+      const baseKey = keyPrefix(Object.values(args), userId);
+      // Include query string when route params drove the key so paginated/filtered endpoints don't collide.
+      return hasParams && queryPart ? `${baseKey}${queryPart}` : baseKey;
     }
     // Include userId in key for user-scoped caches
-    const user = (request as Record<string, unknown>).user;
-    const userPart = user ? `:u${(user as { id: number }).id}` : '';
-    const queryPart = this.buildQueryPart(request as Record<string, unknown>);
+    const userPart = userId ? `:u${userId}` : '';
     return `http:${keyPrefix}${userPart}${queryPart}`;
   }
 

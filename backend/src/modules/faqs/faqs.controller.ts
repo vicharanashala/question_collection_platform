@@ -12,12 +12,14 @@ import {
   HttpStatus,
   Res,
   NotFoundException,
+  BadRequestException,
+  HttpException,
   StreamableFile,
   Req,
   Logger,
 } from '@nestjs/common';
 import { createReadStream, existsSync, statSync } from 'fs';
-import { join } from 'path';
+import { resolve, sep } from 'path';
 import { Response } from 'express';
 import { FaqsService } from './faqs.service';
 import { CreateFaqDto, UpdateFaqDto, ToggleVisibilityDto, ListFaqsQueryDto, ReorderFaqsDto } from './dto';
@@ -115,10 +117,17 @@ private async safeAudit(payload: AuditLogDto) {
   @Public()
   @Get('embed/faq-video')
   getFaqVideoEmbed(@Query('videoId') videoId: string, @Res() res: Response) {
-    const id = videoId || 'dQw4w9WgXcQ';
+    const id = (videoId ?? 'dQw4w9WgXcQ').trim() || 'dQw4w9WgXcQ';
+    if (!/^[a-zA-Z0-9_-]{11}$/.test(id)) {
+      throw new BadRequestException('Invalid videoId');
+    }
     res.setHeader('Content-Type', 'text/html; charset=utf-8');
     res.setHeader('Referrer-Policy', 'origin');
     res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader(
+      'Content-Security-Policy',
+      "default-src 'none'; script-src 'unsafe-inline' https://www.youtube.com https://s.ytimg.com; frame-src https://www.youtube.com https://www.youtube-nocookie.com; style-src 'unsafe-inline';",
+    );
     res.setHeader('Cache-Control', 'public, max-age=3600');
     return res.send(`<!DOCTYPE html>
 <html lang="en">
@@ -139,7 +148,7 @@ private async safeAudit(payload: AuditLogDto) {
     var player;
     YT.ready(function() {
       player = new YT.Player('player', {
-        videoId: '${id}',
+        videoId: ${JSON.stringify(id)},
         playerVars: {
           autoplay: 1,
           playsinline: 1,
@@ -169,20 +178,35 @@ private async safeAudit(payload: AuditLogDto) {
     @Param('filename') filename: string,
     @Res({ passthrough: true }) res: Response,
   ) {
-    const filePath = join(__dirname, '..', 'public', 'videos', filename);
+    if (!/^[a-zA-Z0-9._-]+\.mp4$/i.test(filename) || filename.includes('..')) {
+      throw new BadRequestException('Invalid video filename');
+    }
+    const videosDir = resolve(__dirname, '..', 'public', 'videos');
+    const filePath = resolve(videosDir, filename);
+    if (!filePath.startsWith(videosDir + sep)) {
+      throw new BadRequestException('Invalid video filename');
+    }
     if (!existsSync(filePath)) {
       throw new NotFoundException(`Video '${filename}' not found`);
     }
 
     const stat = statSync(filePath);
     const fileSize = stat.size;
-    const range = (res as any).req?.headers['range'];
+    const range = (res as any).req?.headers['range'] as string | undefined;
+    res.setHeader('X-Content-Type-Options', 'nosniff');
 
     if (range) {
-      // Partial content (range request) — required for <video> seek/play
-      const parts = range.replace(/bytes=/, '').split('-');
-      const start = parseInt(parts[0], 10);
-      const end = parts[1] ? parseInt(parts[1], 10) : fileSize - 1;
+      const match = /^bytes=(\d*)-(\d*)$/.exec(range.trim());
+      if (!match || (!match[1] && !match[2]) || fileSize === 0) {
+        res.setHeader('Content-Range', `bytes */${fileSize}`);
+        throw new HttpException('Requested Range Not Satisfiable', HttpStatus.REQUESTED_RANGE_NOT_SATISFIABLE);
+      }
+      const start = match[1] ? Number(match[1]) : Math.max(fileSize - Number(match[2]), 0);
+      const end = match[1] && match[2] ? Math.min(Number(match[2]), fileSize - 1) : fileSize - 1;
+      if (!Number.isInteger(start) || !Number.isInteger(end) || start < 0 || end < start || start >= fileSize) {
+        res.setHeader('Content-Range', `bytes */${fileSize}`);
+        throw new HttpException('Requested Range Not Satisfiable', HttpStatus.REQUESTED_RANGE_NOT_SATISFIABLE);
+      }
       const chunkSize = end - start + 1;
 
       res.setHeader('Content-Type', 'video/mp4');

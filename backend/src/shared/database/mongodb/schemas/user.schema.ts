@@ -104,6 +104,9 @@ export class User {
   @Prop({ name: "otpExpiresAt", type: Date, default: null })
   otpExpiresAt: Date | null;
 
+  @Prop({ name: "otpAttempts", type: Number, default: 0 })
+  otpAttempts: number;
+
   @Prop({
     name: "verificationStatus",
     enum: VerificationStatus,
