@@ -628,6 +628,18 @@ export class AuthService {
       );
     }
 
+    const requestedEmail = dto.email?.trim().toLowerCase();
+    if (!user.email || !user.emailVerifiedAt) {
+      throw new BadRequestException(
+        "Please verify your email address before completing registration.",
+      );
+    }
+    if (requestedEmail && requestedEmail !== user.email.toLowerCase()) {
+      throw new BadRequestException(
+        "The submitted email does not match your verified email address. Please verify it first.",
+      );
+    }
+
     // Enforce max_users_per_state from system config
     const maxPerState = await this.adminService.getConfigValue(
       "max_users_per_state",
@@ -701,7 +713,10 @@ export class AuthService {
       languagePreference: dto.languagePreference,
       consentGiven: dto.consentGiven,
       consentTimestamp: dto.consentGiven ? new Date() : null,
-      verificationStatus: VerificationStatus.PENDING,
+      // Auto-verify new registrations in local development; staging and production require Super Admin review.
+      verificationStatus: isDevelopment()
+        ? VerificationStatus.VERIFIED
+        : VerificationStatus.PENDING,
       otpHash: null,
       otpExpiresAt: null,
       age: dto.age ?? null,
@@ -1147,6 +1162,62 @@ async logout(userId: string, sid: string): Promise<void> {
   // ─── Email OTP ──────────────────────────────────────────────────────────────
 
   /** Sends an OTP to an email address the signed-in user wants to link. */
+  /** Sends a 6-digit OTP to verify an email address during new-user registration. */
+  async requestRegistrationEmailOtp(
+    userId: string,
+    rawEmail: string,
+  ): Promise<{ message: string }> {
+    const email = rawEmail.trim().toLowerCase();
+    const user = await this.userRepo.findOne({ where: { _id: userId } });
+    if (!user) {
+      throw new UnauthorizedException("User not found");
+    }
+    if (user.name && user.name.trim().length > 0) {
+      throw new BadRequestException("User is already registered");
+    }
+    if (await this.isEmailTaken(email, userId)) {
+      throw new BadRequestException(EMAIL_TAKEN_MESSAGE);
+    }
+
+    await this.sendEmailOtp(user, email, EmailOtpPurpose.EMAIL_SYNC);
+    return { message: "OTP sent successfully" };
+  }
+
+  /** Confirms the email OTP during registration and marks the email verified on the stub user. */
+  async verifyRegistrationEmailOtp(
+    userId: string,
+    rawEmail: string,
+    otp: string,
+  ): Promise<{ message: string; email: string }> {
+    const email = rawEmail.trim().toLowerCase();
+    const user = await this.userRepo.findOne({ where: { _id: userId } });
+    if (!user) {
+      throw new UnauthorizedException("User not found");
+    }
+    if (user.name && user.name.trim().length > 0) {
+      throw new BadRequestException("User is already registered");
+    }
+
+    const rejection = await this.consumeEmailOtp(
+      user,
+      otp,
+      EmailOtpPurpose.EMAIL_SYNC,
+      email,
+    );
+    if (rejection) {
+      throw new BadRequestException(rejection);
+    }
+    if (await this.isEmailTaken(email, userId)) {
+      throw new BadRequestException(EMAIL_TAKEN_MESSAGE);
+    }
+
+    await this.userRepo.update(user._id, {
+      email,
+      emailVerifiedAt: new Date(),
+    });
+    return { message: "Email verified successfully", email };
+  }
+
   async requestEmailOtp(
     userId: string,
     rawEmail: string,
