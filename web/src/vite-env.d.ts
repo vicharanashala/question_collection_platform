@@ -12,6 +12,8 @@ interface ImportMetaEnv {
   readonly VITE_ANVESHAN_URL?: string
   /** Anveshan platform URL used by staging and local builds. */
   readonly VITE_ANVESHAN_URL_STAGING?: string
+  /** Feature toggle controlling Anveshan-specific UI and workflows ('true' | 'false'). */
+  readonly VITE_IS_ENABLED_ANVESHAN?: string
 }
 
 interface ImportMeta {

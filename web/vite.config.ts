@@ -6,6 +6,12 @@ import { i18nPendingCheck } from './vite-plugins/i18nPendingCheck'
 
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), '')
+  const rawAnveshanToggle = env.VITE_IS_ENABLED_ANVESHAN?.trim().toLowerCase()
+  if (rawAnveshanToggle && rawAnveshanToggle !== 'true' && rawAnveshanToggle !== 'false') {
+    throw new Error(
+      `Invalid VITE_IS_ENABLED_ANVESHAN value "${env.VITE_IS_ENABLED_ANVESHAN}" — expected "true" or "false".`,
+    )
+  }
   const apiBase = env.VITE_API_BASE_URL || '/api/v1'
   const isStaging = env.VITE_APP_ENV === 'staging'
   const appName = isStaging ? 'AnnaDatha-Staging' : 'AnnaDatha'

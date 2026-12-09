@@ -15,6 +15,7 @@ import {
   gdbConfig,
   embedConfig,
   answerScoringConfig,
+  anveshanConfig,
   anveshanDbConfig,
   emailConfig,
 } from './config/configuration';
@@ -55,7 +56,7 @@ import { SessionModule } from './modules/session/session.module';
     // Configuration
     ConfigModule.forRoot({
       isGlobal: true,
-      load: [dbConfig, jwtConfig, redisConfig, smsConfig, appConfig, questionConfig, gcpStorageConfig, llmConfig, gdbConfig, embedConfig, answerScoringConfig, sarvamConfig, lgdConfig, paymentConfig, anveshanDbConfig, emailConfig],
+      load: [dbConfig, jwtConfig, redisConfig, smsConfig, appConfig, questionConfig, gcpStorageConfig, llmConfig, gdbConfig, embedConfig, answerScoringConfig, sarvamConfig, lgdConfig, paymentConfig, anveshanConfig, anveshanDbConfig, emailConfig],
       envFilePath: ['.env'],
     }),
  

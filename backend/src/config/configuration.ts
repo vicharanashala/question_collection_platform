@@ -1,5 +1,9 @@
 import { registerAs } from "@nestjs/config";
-import { getAppEnvironment, isDevelopment, isProduction, isStaging } from "./environment";
+import { getAppEnvironment, isAnveshanEnabled, isDevelopment, isProduction, isStaging } from "./environment";
+
+export const anveshanConfig = registerAs("anveshan", () => ({
+  isEnabled: isAnveshanEnabled(),
+}));
 
 export const dbConfig = registerAs("db", () => ({
   // Trimmed because Secret Manager values often carry a trailing newline, which breaks URI option parsing.
