@@ -15,6 +15,8 @@ import {
 } from '@nestjs/common';
 import { JwtAuthGuard } from '../../shared/middleware/guards/jwt-auth.guard';
 import { RolesGuard } from '../../shared/middleware/guards/roles.guard';
+import { AnveshanEnabledGuard } from '../../shared/middleware/guards/anveshan-enabled.guard';
+import { isAnveshanEnabled } from '../../config/environment';
 import { Roles } from '../../shared/middleware/decorators/roles.decorator';
 import { ActorType, AuditAction, OutcomeStatus, UserRole } from '../../shared/classes/enums';
 import { QuestionService } from './question.service';
@@ -142,7 +144,7 @@ async getMyStats(@Req() req: AuthenticatedRequest) {
     this.questionService.getApprovedCount(req.user.id),
   ]);
 
-  const unlimited = !!user?.isAnveshanUser;
+  const unlimited = isAnveshanEnabled() && !!user?.isAnveshanUser;
 
   return {
     ...limits,
@@ -267,7 +269,7 @@ private async safeAudit(payload: AuditLogDto) {
   // GET /questions/anveshan-milestone/me — the caller's submission and answer progress.
   @Get('anveshan-milestone/me')
   @Roles(UserRole.USER)
-  @UseGuards(JwtAuthGuard, RolesGuard)
+  @UseGuards(JwtAuthGuard, AnveshanEnabledGuard, RolesGuard)
   @Cacheable('anveshan_milestone', 60)
   async getMyAnveshanMilestone(@Req() req: AuthenticatedRequest) {
     return this.anveshanMilestoneService.getMilestone(req.user.id);
@@ -276,7 +278,7 @@ private async safeAudit(payload: AuditLogDto) {
     // GET /questions/anveshan-answers/:questionId/score — the caller's system score for an answer; poll while status is processing.
   @Get('anveshan-answers/:questionId/score')
   @Roles(UserRole.USER)
-  @UseGuards(JwtAuthGuard, RolesGuard)
+  @UseGuards(JwtAuthGuard, AnveshanEnabledGuard, RolesGuard)
   async getAnveshanAnswerScore(@Param('questionId') questionId: string, @Req() req: AuthenticatedRequest) {
     return this.anveshanMilestoneService.getAnswerScore(req.user.id, questionId);
   } 
@@ -284,14 +286,14 @@ private async safeAudit(payload: AuditLogDto) {
   // GET /questions/anveshan-answers/me — the caller's own questions they can answer, with answer status.
   @Get('anveshan-answers/me')
   @Roles(UserRole.USER)
-  @UseGuards(JwtAuthGuard, RolesGuard)
+  @UseGuards(JwtAuthGuard, AnveshanEnabledGuard, RolesGuard)
   async listMyAnveshanAnswerQuestions(@Req() req: AuthenticatedRequest) {
     return this.anveshanMilestoneService.listAnswerableQuestions(req.user.id);
   }
 
   // GET /questions/:id/anveshan-answer — staff view of the answer an Anveshan user wrote for this question.
   @Get(':id/anveshan-answer')
-  @UseGuards(RolesGuard)
+  @UseGuards(AnveshanEnabledGuard, RolesGuard)
   @Roles(UserRole.ADMIN, UserRole.SUPER_ADMIN, UserRole.CURATOR)
   async getAnveshanAnswer(@Param('id') id: string) {
     return { answer: await this.anveshanMilestoneService.getAnswerForQuestion(id) };
@@ -299,7 +301,7 @@ private async safeAudit(payload: AuditLogDto) {
 
   // POST /questions/anveshan-answers/:questionId — answer one of the caller's own questions with sources.
   @Post('anveshan-answers/:questionId')
-  @UseGuards(AnveshanSubmissionsOpenGuard, RolesGuard)
+  @UseGuards(AnveshanEnabledGuard, AnveshanSubmissionsOpenGuard, RolesGuard)
   @HttpCode(HttpStatus.CREATED)
   @CacheInvalidate('anveshan_milestone*', 'questions:*')
   async submitAnveshanAnswer(

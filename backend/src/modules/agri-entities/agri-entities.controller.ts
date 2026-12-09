@@ -2,6 +2,7 @@ import { Body, Controller, Get, HttpCode, HttpStatus, Post, Query, Req, Res, Use
 import { Request, Response } from 'express';
 import { JwtAuthGuard } from '../../shared/middleware/guards/jwt-auth.guard';
 import { RolesGuard } from '../../shared/middleware/guards/roles.guard';
+import { AnveshanEnabledGuard } from '../../shared/middleware/guards/anveshan-enabled.guard';
 import { Roles } from '../../shared/middleware/decorators/roles.decorator';
 import { UserRole } from '../../shared/classes/enums';
 import { AgriEntitiesService } from './agri-entities.service';
@@ -14,7 +15,7 @@ interface AuthenticatedRequest extends Request {
 }
 
 @Controller('agri-entities')
-@UseGuards(JwtAuthGuard)
+@UseGuards(JwtAuthGuard, AnveshanEnabledGuard)
 export class AgriEntitiesController {
   constructor(private readonly agriEntitiesService: AgriEntitiesService) {}
 

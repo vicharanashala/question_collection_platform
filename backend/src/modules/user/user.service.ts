@@ -2,6 +2,7 @@ import {
   ANVESHAN_REQUIRED_ANSWER_COUNT,
   getAnveshanRequiredQuestionCount,
 } from "../../shared/constants/anveshan.constant";
+import { isAnveshanEnabled } from "../../config/environment";
 import {
   countAnveshanAnswers,
   evaluateAnveshanProgress,
@@ -119,6 +120,7 @@ export class UserService {
 
   // True when an Anveshan user has met every milestone goal. Non-Anveshan users are never considered completed.
   async isAnveshanMilestoneCompleted(userId: string): Promise<boolean> {
+    if (!isAnveshanEnabled()) return false;
     const user = await this.userRepo.findOne({ where: { id: userId } });
     if (!user?.isAnveshanUser) return false;
 

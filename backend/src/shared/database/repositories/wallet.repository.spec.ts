@@ -5,6 +5,14 @@ const ownerMatchOf = (stages: ReturnType<typeof walletScopeStages>) =>
   (stages[stages.length - 1] as { $match: Record<string, unknown> }).$match;
 
 describe('walletScopeStages()', () => {
+  const originalEnv = { ...process.env };
+  beforeEach(() => {
+    process.env.IS_ENABLED_ANVESHAN = 'true';
+  });
+  afterEach(() => {
+    process.env = { ...originalEnv };
+  });
+
   it('without filters keeps non-deleted wallets whose owner exists and is not deleted', () => {
     const stages = walletScopeStages({});
 

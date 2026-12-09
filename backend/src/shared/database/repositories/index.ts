@@ -6,6 +6,7 @@
  */
 
 import { Provider } from '@nestjs/common';
+import { isAnveshanEnabled } from '../../../config/environment';
 
 // ─── Repository Interfaces ─────────────────────────────────────────────────
 
@@ -70,6 +71,7 @@ import { MongoReportReplyRepository } from './impl/mongo/MongoReportReply.reposi
 import { MongoFaqRepository } from './impl/mongo/MongoFaq.repository';
 import { MongoFinalQuestionRepository } from './impl/mongo/MongoFinalQuestion.repository';
 import { MongoAnveshCandidateRepository } from './impl/mongo/MongoAnveshCandidate.repository';
+import { DisabledAnveshanCandidateRepository } from './impl/mongo/DisabledAnveshanCandidate.repository';
 import { MongoAgriEntityRepository } from './impl/mongo/MongoAgriEntity.repository';
 import { MongoAnveshanAnswerRepository } from './impl/mongo/MongoAnveshanAnswer.repository';
 import { MongoAppFeedbackRepository } from './impl/mongo/MongoAppFeedback.repository';
@@ -98,7 +100,12 @@ export function buildRepositoryProviders(): Provider[] {
     { provide: REPOSITORY_TOKENS.ReportReply,       useClass: MongoReportReplyRepository },
     { provide: REPOSITORY_TOKENS.Faq,               useClass: MongoFaqRepository },
     { provide: REPOSITORY_TOKENS.FinalQuestion,     useClass: MongoFinalQuestionRepository },
-    { provide: REPOSITORY_TOKENS.Candidate,          useClass: MongoAnveshCandidateRepository},
+    {
+      provide: REPOSITORY_TOKENS.Candidate,
+      useClass: isAnveshanEnabled()
+        ? MongoAnveshCandidateRepository
+        : DisabledAnveshanCandidateRepository,
+    },
     { provide: REPOSITORY_TOKENS.AgriEntity,        useClass: MongoAgriEntityRepository },
     { provide: REPOSITORY_TOKENS.AnveshanAnswer,    useClass: MongoAnveshanAnswerRepository },
     { provide: REPOSITORY_TOKENS.AppFeedback,       useClass: MongoAppFeedbackRepository },

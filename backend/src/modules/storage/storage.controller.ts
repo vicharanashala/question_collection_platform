@@ -16,6 +16,8 @@ import {
 } from "@nestjs/common";
 import { FileInterceptor } from "@nestjs/platform-express";
 import { JwtAuthGuard } from "../../shared/middleware/guards/jwt-auth.guard";
+import { RequireAnveshanEnabled } from "../../shared/middleware/decorators/anveshan-enabled.decorator";
+import { isAnveshanEnabled } from "../../config/environment";
 import { StorageService } from "./storage.service";
 import { AdminService } from "../admin/admin.service";
 import { Request, Response } from "express";
@@ -98,6 +100,7 @@ async uploadFile(
 }
 
 @Post("upload/agri-entity-image")
+@RequireAnveshanEnabled()
 @HttpCode(HttpStatus.OK)
 @UseInterceptors(FileInterceptor("file", AGRI_ENTITY_UPLOAD_OPTIONS))
 async uploadAgriEntityImage(
@@ -111,9 +114,10 @@ async uploadAgriEntityImage(
     );
   }
 
-  const { file: image, detected } = req.user.isAnveshanUser
-    ? this.assertAnveshanImage(file)
-    : this.assertValidImage(file, AGRI_ENTITY_MAX_BYTES);
+  const { file: image, detected } =
+    isAnveshanEnabled() && req.user.isAnveshanUser
+      ? this.assertAnveshanImage(file)
+      : this.assertValidImage(file, AGRI_ENTITY_MAX_BYTES);
   const base = image.originalname.replace(/\.[^/.]+$/, "");
 
   const url = await this.storageService.upload(

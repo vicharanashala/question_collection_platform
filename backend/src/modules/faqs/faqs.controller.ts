@@ -30,6 +30,7 @@ import { ReqMeta, RequestMeta } from '@/shared/middleware/decorators/request-met
 import { AuditLogDto } from '../audit-logs/dto/audit_log-dto';
 import { AuditService } from '../audit-logs/audit.service';
 import { Faq } from '@/shared/database/mongodb/schemas/faq.schema';
+import { isAnveshanEnabled } from '../../config/environment';
 
 interface AuthenticatedRequest extends Request {
   user: {
@@ -99,7 +100,9 @@ private async safeAudit(payload: AuditLogDto) {
   @Get('faqs/me')
   @UseGuards(JwtAuthGuard)
   async listVisibleForUser(@Query() query: ListFaqsQueryDto, @Req() req: AuthenticatedRequest) {
-    return this.faqsService.findAllVisible(query, { isAnveshanUser: req.user.isAnveshanUser });
+    return this.faqsService.findAllVisible(query, {
+      isAnveshanUser: isAnveshanEnabled() && !!req.user.isAnveshanUser,
+    });
   }
 
   /**

@@ -35,7 +35,7 @@ import { AnveshanProgressService } from "../admin/anveshan-progress.service";
 import { usernameKey } from "../../shared/database/cache/cache.keys";
 import { INCLUDE_DELETED } from "../../shared/database/abstractions/mongo-utils";
 import { CacheTTL } from "../../config/cache-ttl.constants";
-import { isDevelopment, isProduction } from "../../config/environment";
+import { isAnveshanEnabled, isDevelopment, isProduction } from "../../config/environment";
 import {
   IUserRepository,
   IWalletRepository,
@@ -506,7 +506,9 @@ export class AuthService {
     mobileNumber: string,
     meta?: RequestMeta,
   ): Promise<LoginResult> {
-    const anveshanCandidate = await this.anveshanRepo.findByPhone(mobileNumber);
+    const anveshanCandidate = isAnveshanEnabled()
+      ? await this.anveshanRepo.findByPhone(mobileNumber)
+      : null;
     let anveshanPhaseInfo: AnveshanPhaseInfo | undefined;
 
     if (anveshanCandidate) {
@@ -1241,6 +1243,10 @@ async logout(userId: string, sid: string): Promise<void> {
       return { user, email: user.email, fromAnveshan: false };
     }
 
+    if (!isAnveshanEnabled()) {
+      throw this.emailNotLinked();
+    }
+
     const candidate = await this.anveshanRepo.findByPhone(mobileNumber);
     // An Anveshan candidate whose email can only be used after the Ground Truth Module
     // is told to finish it, instead of being told that no email is linked.
@@ -1521,7 +1527,7 @@ async logout(userId: string, sid: string): Promise<void> {
       consentGiven: user.consentGiven,
       isUserCreatedBySuperAdmin: user.isUserCreatedBySuperAdmin,
       profileCreatedByAdminCompleted: user.profileCreatedByAdminCompleted,
-      isAnveshanUser: user.isAnveshanUser,
+      isAnveshanUser: isAnveshanEnabled() ? user.isAnveshanUser : false,
       isTester: !!user.is_tester,
     };
   }

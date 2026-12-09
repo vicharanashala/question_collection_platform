@@ -3,10 +3,16 @@ import { AdminService } from './admin.service';
 import { REPOSITORY_TOKENS } from '../../shared/database/repositories';
 
 describe('AdminService wallet listing and summary', () => {
+  const originalEnv = { ...process.env };
   let service: AdminService;
   let walletRepo: { findAdminPage: jest.Mock; getAdminTotals: jest.Mock };
 
+  afterEach(() => {
+    process.env = { ...originalEnv };
+  });
+
   beforeEach(async () => {
+    process.env.IS_ENABLED_ANVESHAN = 'true';
     walletRepo = { findAdminPage: jest.fn(), getAdminTotals: jest.fn() };
     const module = await Test.createTestingModule({
       providers: [AdminService, { provide: REPOSITORY_TOKENS.Wallet, useValue: walletRepo }],

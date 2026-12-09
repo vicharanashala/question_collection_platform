@@ -13,6 +13,7 @@ import {
 import { mongoLike, mongoNe, toMongoFilter } from '../../../abstractions/mongo-utils';
 import { Wallet } from '@/shared/database/mongodb/schemas/wallet.schema';
 import { TransactionSource, TransactionStatus, TransactionType } from '@/shared/classes/enums';
+import { isAnveshanEnabled } from '../../../../../config/environment';
 
 const NOT_DELETED = mongoNe(true);
 
@@ -33,7 +34,7 @@ export function walletScopeStages(scope: AdminWalletScope): PipelineStage[] {
     ownerMatch.$or = [{ 'owner.name': pattern }, { 'owner.mobileNumber': pattern }];
   }
   if (scope.tester) ownerMatch['owner.is_tester'] = ownerFlagCondition(scope.tester);
-  if (scope.anveshanScope) ownerMatch['owner.isAnveshanUser'] = ownerFlagCondition(scope.anveshanScope);
+  if (isAnveshanEnabled() && scope.anveshanScope) ownerMatch['owner.isAnveshanUser'] = ownerFlagCondition(scope.anveshanScope);
 
   return [
     { $match: { isDeleted: NOT_DELETED, ...(scope.userId ? { userId: scope.userId } : {}) } },

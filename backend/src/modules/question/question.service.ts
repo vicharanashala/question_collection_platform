@@ -33,6 +33,7 @@ import {
 import { REPOSITORY_TOKENS } from '../../shared/database/repositories';
 import { Types } from 'mongoose';
 import { Question } from '@/shared/database/mongodb/schemas/question.schema';
+import { isAnveshanEnabled } from '../../config/environment';
 
 @Injectable()
 export class QuestionService {
@@ -455,15 +456,17 @@ export class QuestionService {
       );
     }
 
+    const isAnveshan = isAnveshanEnabled() && !!user.isAnveshanUser;
+
     // 0b. Anveshan users must supply their current location on every submission.
-    if (user.isAnveshanUser && !dto.submissionLocation) {
+    if (isAnveshan && !dto.submissionLocation) {
       throw new BadRequestException(
         'Location is required for Anveshan users when submitting a question.',
       );
     }
 
     // 1. Enforce daily_question_limit
-    if (!user.isAnveshanUser) {
+    if (!isAnveshan) {
       const dailyLimit = await this.adminService.getConfigValue('daily_question_limit');
       await this.checkDailyLimit(userId, dailyLimit);
     }
@@ -494,8 +497,6 @@ export class QuestionService {
       ? { ...dto.submissionLocation, capturedAt: now }
       : undefined;
 
-      const isAnveshan = !!user.isAnveshanUser;
-
     // 2. Infer crop + domains via Gemma only when the client did not supply them.
     // The LLM call can take tens of seconds (notably for non-English text), and its
     // result was previously discarded whenever both values were already provided.
@@ -511,7 +512,7 @@ export class QuestionService {
     const userIdNum = parseInt(userId, 10);
     let duplicateResult;
 
-    if (user.isAnveshanUser) {
+    if (isAnveshan) {
       // 4a. For Anveshan users, bypass all duplicate checks and just check for safety/relevance.
       duplicateResult = await this.gdbService.classifyQuery({
         questionText: dto.questionText,
@@ -638,7 +639,7 @@ export class QuestionService {
     }
 
     // 5. Record in Redis dup index (only after all duplicate checks pass).
-    if (!user.isAnveshanUser) {
+    if (!isAnveshan) {
       await this.duplicateDetectionService.recordQuestion(
         userIdNum,
         user.state,
@@ -923,7 +924,7 @@ export class QuestionService {
     let dbDup = null;
     let gdbDup: any = { isDuplicate: false };
 
-    if (user.isAnveshanUser) {
+    if (isAnveshanEnabled() && user.isAnveshanUser) {
       gdbDup = await this.gdbService.classifyQuery({
         questionText: englishQuestionText,
       });

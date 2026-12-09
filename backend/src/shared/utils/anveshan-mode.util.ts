@@ -1,5 +1,6 @@
 import { applyDecorators } from '@nestjs/common';
 import { IsIn, IsOptional } from 'class-validator';
+import { isAnveshanEnabled } from '../../config/environment';
 import type { IUserRepository } from '../database/repositories';
 import { findTesterUserIds, type TesterFilter } from './tester.util';
 
@@ -22,14 +23,15 @@ export async function resolveUserIdScope(
   userRepo: IUserRepository,
   scope: UserScope,
 ): Promise<Record<string, unknown> | undefined> {
-  if (!scope.tester && !scope.anveshanScope) return undefined;
+  const effectiveAnveshanScope = isAnveshanEnabled() ? scope.anveshanScope : undefined;
+  if (!scope.tester && !effectiveAnveshanScope) return undefined;
 
   let include: Set<string> | null = null;
   const exclude = new Set<string>();
 
-  if (scope.anveshanScope) {
+  if (effectiveAnveshanScope) {
     const anveshanIds = (await userRepo.findAll({ isAnveshanUser: true })).map((user) => user._id.toString());
-    if (scope.anveshanScope === 'only') include = new Set(anveshanIds);
+    if (effectiveAnveshanScope === 'only') include = new Set(anveshanIds);
     else anveshanIds.forEach((id) => exclude.add(id));
   }
 

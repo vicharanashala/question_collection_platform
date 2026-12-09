@@ -1,4 +1,5 @@
 import { CanActivate, ExecutionContext, ForbiddenException, Injectable } from '@nestjs/common';
+import { isAnveshanEnabled } from '../../../config/environment';
 import { UserService } from '../user.service';
 
 export const ANVESHAN_COMPLETED_MESSAGE =
@@ -11,6 +12,8 @@ export class AnveshanSubmissionsOpenGuard implements CanActivate {
   constructor(private readonly userService: UserService) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
+    if (!isAnveshanEnabled()) return true;
+
     const request = context.switchToHttp().getRequest<{ user?: { id?: string } }>();
     const userId = request.user?.id;
     if (!userId) return true;
