@@ -15,6 +15,7 @@ import { useTranslation } from 'react-i18next'
 import { useAuth } from '@/context/AuthContext'
 import { authApi, questionApi, userApi, walletApi, getErrorMessage } from '@/api/client'
 import { canAccessPayments } from '@/utils/paymentAccess'
+import { isEffectiveAnveshanUser } from '@/config/features'
 import { Card, CardContent } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import * as DialogPrimitive from '@radix-ui/react-dialog'
@@ -262,7 +263,7 @@ export function PublicProfilePage() {
   const statusCfg = status ? VERIFICATION_CONFIG[status] : null
   const cat = user.category
   // Reward tiers do not apply to Anveshan users, so their profile hides all tier UI.
-  const isAnveshanUser = !!user.isAnveshanUser
+  const isAnveshanUser = isEffectiveAnveshanUser(user)
   const memberSince = formatDate(user.createdAt) || em
 
   // Re-fetches the Anveshan record and reloads the profile when anything changed.

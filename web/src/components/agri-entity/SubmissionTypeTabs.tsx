@@ -10,6 +10,7 @@ import { useAuth } from '@/context/AuthContext'
 import { questionApi } from '@/api/client'
 import { anveshanProgressEmitter } from '@/events/anveshanProgressEvents'
 import type { AnveshanMilestoneData } from '@/pages/public/AnveshMileStone'
+import { IS_ENABLED_ANVESHAN, isEffectiveAnveshanUser } from '@/config/features'
 
 export type SubmissionTab = 'question' | AgriEntityType
 
@@ -87,16 +88,19 @@ export function SubmissionTypeTabs({ value, onChange, showQuestion = true }: Sub
   const [milestone, setMilestone] = useState<AnveshanMilestoneData | null>(null)
 
   const loadMilestone = useCallback(() => {
-    if (!user?.isAnveshanUser) return
+    if (!isEffectiveAnveshanUser(user)) return
     questionApi.getMyAnveshanMilestone().then(setMilestone).catch(() => undefined)
-  }, [user?.isAnveshanUser])
+  }, [user])
 
   useEffect(() => {
     loadMilestone()
+    if (!IS_ENABLED_ANVESHAN) return
     return anveshanProgressEmitter.on(loadMilestone)
   }, [loadMilestone])
 
-  const showAgriTabs = user?.isAnveshanUser || ['admin', 'curator', 'super_admin'].includes(user?.role ?? '')
+  const showAgriTabs =
+    IS_ENABLED_ANVESHAN &&
+    (isEffectiveAnveshanUser(user) || ['admin', 'curator', 'super_admin'].includes(user?.role ?? ''))
 
   const tabs: { value: SubmissionTab; label: string }[] = [
     ...(showQuestion ? [{ value: 'question' as const, label: t('agriEntity.tabs.question') }] : []),

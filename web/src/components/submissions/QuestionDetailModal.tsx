@@ -8,6 +8,7 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useAuth } from '@/context/AuthContext'
+import { isEffectiveAnveshanUser } from '@/config/features'
 import { questionApi, getErrorMessage } from '@/api/client'
 import { Card, CardContent } from '@/components/ui/card'
 import {
@@ -68,7 +69,7 @@ export function QuestionDetailModal({
   const { t } = useTranslation()
   const { user } = useAuth()
   // Anveshan users do not see review status, so the pill and reviewer feedback are hidden for them.
-  const hideStatus = !!user?.isAnveshanUser
+  const hideStatus = isEffectiveAnveshanUser(user)
 
   const [question, setQuestion] = useState<Question | null>(null)
   const [loading, setLoading] = useState(false)

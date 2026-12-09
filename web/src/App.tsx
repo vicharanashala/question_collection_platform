@@ -1,4 +1,4 @@
-import { Routes, Route, Navigate, useLocation } from 'react-router-dom'
+import { Routes, Route, Navigate, useLocation, useParams } from 'react-router-dom'
 import { useAuth } from '@/context/AuthContext'
 import { AppLayout } from '@/components/layout/AppLayout'
 import { PublicLayout } from '@/components/layout/PublicLayout'
@@ -7,6 +7,7 @@ import { lazyRoute } from '@/components/LazyRoute'
 import { LockedAccountModal } from '@/components/LockedAccountModal'
 import type { UserRole } from '@/types'
 import { canAccessPayments } from '@/utils/paymentAccess'
+import { IS_ENABLED_ANVESHAN, isEffectiveAnveshanUser } from '@/config/features'
 
 
 // ── Staff / admin pages (existing) ─────────────────────────────────────────
@@ -132,11 +133,17 @@ function PublicRoute({ children }: { children: React.ReactNode }) {
   return <>{children}</>
 }
 
-// Only Anveshan users can open the answer page; everyone else goes back to home.
+// Only Anveshan users can open the answer page when the feature is enabled; everyone else goes back to home.
 function AnveshanRoute({ children }: { children: React.ReactNode }) {
   const { user } = useAuth()
-  if (!user?.isAnveshanUser) return <Navigate to="/home" replace />
+  if (!isEffectiveAnveshanUser(user)) return <Navigate to="/home" replace />
   return <>{children}</>
+}
+
+// Redirects /users/:userId/anveshan back to the standard user detail page when Anveshan is disabled.
+function DisabledAnveshanUserRedirect() {
+  const { userId } = useParams<{ userId: string }>()
+  return <Navigate to={userId ? `/users/${userId}` : '/users'} replace />
 }
 
 // Sends Anveshan users back to home when they open a wallet or payment page directly.
@@ -186,7 +193,10 @@ export default function App() {
         <Route path="/login" element={<LoginPage />} />
         <Route path="/register" element={<Navigate to="/login" replace />} />
         <Route path="/home/verification-pending" element={<PublicVerificationPendingPage />} />
-        <Route path="/home/anveshan-phase-gate" element={<AnveshanPhaseGatePage />} />
+        <Route
+          path="/home/anveshan-phase-gate"
+          element={IS_ENABLED_ANVESHAN ? <AnveshanPhaseGatePage /> : <Navigate to="/login" replace />}
+        />
 
         {/* ── Root gate: home page for visitors, staff shell for staff ──── */}
         <Route
@@ -205,7 +215,14 @@ export default function App() {
           <Route path="dashboard"   element={<><RoleRoute pageKey="dashboard" /><DashboardRouter /></>} />
           <Route path="users"      element={<><RoleRoute pageKey="users" /><UsersPage /></>} />
           <Route path="users/:userId" element={<><RoleRoute pageKey="userDetail" /><UserDetailPage /></>} />
-          <Route path="users/:userId/anveshan" element={<><RoleRoute pageKey="userDetail" /><AnveshanUserDetailPage /></>} />
+          <Route
+            path="users/:userId/anveshan"
+            element={
+              IS_ENABLED_ANVESHAN
+                ? <><RoleRoute pageKey="userDetail" /><AnveshanUserDetailPage /></>
+                : <DisabledAnveshanUserRedirect />
+            }
+          />
           <Route path="questions"  element={<><RoleRoute pageKey="questions" /><QuestionsPage /></>} />
           <Route path="reviews"    element={<><RoleRoute pageKey="reviews" /><ReviewsPage /></>} />
           <Route path="profile"    element={<><RoleRoute pageKey="profile" /><ProfilePage /></>} />
@@ -218,8 +235,22 @@ export default function App() {
           <Route path="faqs"           element={<><RoleRoute pageKey="faqs"     /><FaqListPage  /></>} />
           <Route path="admin/faqs"     element={<><RoleRoute pageKey="faqAdmin" /><FaqsPage     /></>} />
           <Route path="distributions"  element={<><RoleRoute pageKey="distributions" /><DistributionsPage /></>} />
-          <Route path="agri-entities"  element={<><RoleRoute pageKey="agriEntities" /><AgriEntitiesPage /></>} />
-          <Route path="feedbacks"      element={<><RoleRoute pageKey="feedbacks" /><FeedbacksPage /></>} />
+          <Route
+            path="agri-entities"
+            element={
+              IS_ENABLED_ANVESHAN
+                ? <><RoleRoute pageKey="agriEntities" /><AgriEntitiesPage /></>
+                : <Navigate to="/dashboard" replace />
+            }
+          />
+          <Route
+            path="feedbacks"
+            element={
+              IS_ENABLED_ANVESHAN
+                ? <><RoleRoute pageKey="feedbacks" /><FeedbacksPage /></>
+                : <Navigate to="/dashboard" replace />
+            }
+          />
         </Route>
 
         {/* ── Public user shell (role="user" only) ───────────────────────── */}

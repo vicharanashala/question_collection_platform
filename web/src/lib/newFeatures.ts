@@ -1,4 +1,13 @@
 import { useSyncExternalStore } from 'react'
+import { IS_ENABLED_ANVESHAN } from '@/config/features'
+
+const ANVESHAN_NEW_FEATURE_KEYS = new Set<string>([
+  'entityUserFilter',
+  'entityExport',
+  'entitySortOrder',
+  'anveshanUserPage',
+  'anveshanUserExport',
+])
 
 /**
  * Features that show a "New" badge. Add an entry to badge a new feature and
@@ -44,6 +53,7 @@ function hasSeen(key: NewFeatureKey): boolean {
 
 // True while the feature is inside its "new" window and the user has not seen it yet.
 export function isNewFeature(key: NewFeatureKey): boolean {
+  if (!IS_ENABLED_ANVESHAN && ANVESHAN_NEW_FEATURE_KEYS.has(key)) return false
   const endOfDay = new Date(`${NEW_FEATURES[key].expiresOn}T23:59:59`)
   return Date.now() <= endOfDay.getTime() && !hasSeen(key)
 }

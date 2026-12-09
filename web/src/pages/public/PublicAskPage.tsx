@@ -38,6 +38,7 @@ import { LocationCaptureModal, type SubmissionLocation } from './LocationCapture
 import { AnveshanMilestoneData, AnveshanMilestoneModal, getAnveshanMilestonePercent } from './AnveshMileStone'
 import { Award } from "lucide-react";
 import { anveshanProgressEmitter } from "@/events/anveshanProgressEvents";
+import { IS_ENABLED_ANVESHAN, isEffectiveAnveshanUser } from "@/config/features";
 
 // Server-derived fields from `questionApi.preview` — location/zone are locked
 // to the user's profile (not user-editable), domain/season/crop seed the
@@ -139,7 +140,7 @@ function AskHeader({ step, title, subtitle, onBack, onReport, remainingToday, da
             </Button>
           )}
           {/* Anveshan users have no daily limit, so the "N of M left today" chip is hidden for them. */}
-          {!user?.isAnveshanUser && remainingToday != null && dailyLimit != null && (
+          {!isEffectiveAnveshanUser(user) && remainingToday != null && dailyLimit != null && (
             <span
               className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-semibold sm:text-xs ${
                 atLimit
@@ -154,7 +155,7 @@ function AskHeader({ step, title, subtitle, onBack, onReport, remainingToday, da
             </span>
           )}
 
- {user?.isAnveshanUser && setMilestoneModalOpen && (
+ {isEffectiveAnveshanUser(user) && setMilestoneModalOpen && (
   <MilestoneProgressButton percent={milestonePercent ?? 0} onClick={() => setMilestoneModalOpen(true)} />
 )}
         </div>
@@ -205,7 +206,9 @@ export function PublicAskPage() {
   const { t } = useTranslation()
   const { user } = useAuth()
   const [searchParams, setSearchParams] = useSearchParams()
-  const showAgriTabs = user?.isAnveshanUser || ['admin', 'curator', 'super_admin'].includes(user?.role ?? '')
+  const showAgriTabs =
+    IS_ENABLED_ANVESHAN &&
+    (isEffectiveAnveshanUser(user) || ['admin', 'curator', 'super_admin'].includes(user?.role ?? ''))
   const requestedTab = parseSubmissionTab(searchParams.get('tab'))
   const activeTab = showAgriTabs ? requestedTab : 'question'
   const tabDirection = useTabDirection(activeTab)
@@ -265,7 +268,7 @@ const [milestone, setMilestone] = useState<AnveshanMilestoneData | null>(null);
 const [milestoneJustCompleted, setMilestoneJustCompleted] = useState(false);
 
 const fetchMilestone = useCallback(() => {
-  if (!user?.isAnveshanUser) return;
+  if (!isEffectiveAnveshanUser(user)) return;
   questionApi.getMyAnveshanMilestone() // add this method to your api/client.ts
     .then((data: AnveshanMilestoneData) => {
       setMilestone((prev) => {
@@ -276,7 +279,7 @@ const fetchMilestone = useCallback(() => {
       });
     })
     .catch(() => undefined);
-}, [user?.isAnveshanUser]);
+}, [user]);
 
 useEffect(() => {
   fetchMilestone();
@@ -308,9 +311,9 @@ useEffect(() => {
     milestonePercent: milestone ? getAnveshanMilestonePercent(milestone) : null,
   }
 
-  const milestoneModal = (
+  const milestoneModal = IS_ENABLED_ANVESHAN ? (
     <AnveshanMilestoneModal open={milestoneModalOpen} onOpenChange={setMilestoneModalOpen} data={milestone} />
-  )
+  ) : null
 
   const atLimit = stats != null && stats.remainingToday != null && stats.remainingToday <= 0
 
@@ -319,10 +322,10 @@ useEffect(() => {
 }, [questionText])
 
 useEffect(() => {
-  if (!user?.isAnveshanUser && activeTab !== 'question') {
+  if (!isEffectiveAnveshanUser(user) && activeTab !== 'question') {
     setSearchParams({}, { replace: true })
   }
-}, [user?.isAnveshanUser, activeTab, setSearchParams])
+}, [user, activeTab, setSearchParams])
 
 
 
@@ -561,7 +564,7 @@ async function handleFinalSubmit(e: React.FormEvent) {
   // Anveshan users must supply their current location on every submission.
   // If we don't have it yet, open the capture modal and stop here — it will
   // call performSubmit() itself once the user confirms.
-  if (user?.isAnveshanUser && !submissionLocation) {
+  if (isEffectiveAnveshanUser(user) && !submissionLocation) {
     console.log("inside this..")
     setLocationModalOpen(true)
     return
@@ -921,7 +924,7 @@ async function performSubmit(locationOverride?: SubmissionLocation) {
 
   // ─── Crop / Weed / Pest / Disease tabs ─────────────────────────────────────
 if (activeTab !== 'question') {
-    if (!user?.isAnveshanUser) {
+    if (!isEffectiveAnveshanUser(user)) {
       // Guarded above via useEffect, but render nothing while the redirect settles
       return null
     }
@@ -936,7 +939,7 @@ if (activeTab !== 'question') {
           atLimit={false}
           {...milestoneHeaderProps}
         />
-        {user?.isAnveshanUser && (
+        {isEffectiveAnveshanUser(user) && (
   <SubmissionTypeTabs value={activeTab} onChange={handleTabChange} />
 )}
         <SubmissionTabPanel tab={activeTab} direction={tabDirection}>
@@ -962,7 +965,7 @@ if (activeTab !== 'question') {
         atLimit={atLimit}
         {...milestoneHeaderProps}
       />
-       {user?.isAnveshanUser && (
+       {isEffectiveAnveshanUser(user) && (
         <SubmissionTypeTabs value={activeTab} onChange={handleTabChange} />
       )}
       <SubmissionTabPanel tab="question" direction={tabDirection}>

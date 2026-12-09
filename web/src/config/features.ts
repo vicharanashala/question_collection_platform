@@ -23,3 +23,10 @@ export const IS_ENABLED_ANVESHAN = parseBooleanFlag(
   'VITE_IS_ENABLED_ANVESHAN',
   false,
 )
+
+/** Returns true only when the Anveshan feature is enabled AND the user belongs to Anveshan. */
+export function isEffectiveAnveshanUser(
+  user?: { isAnveshanUser?: boolean } | null,
+): boolean {
+  return IS_ENABLED_ANVESHAN && !!user?.isAnveshanUser
+}

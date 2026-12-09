@@ -11,6 +11,7 @@ import { Sidebar } from './Sidebar'
 import { StaffBottomNav } from './StaffBottomNav'
 import { useTranslation } from 'react-i18next'
 import { EmailLinkBanner } from '@/components/EmailLinkBanner'
+import { IS_ENABLED_ANVESHAN } from '@/config/features'
 
 export function AppLayout() {
   const { t } = useTranslation()
@@ -58,7 +59,7 @@ export function AppLayout() {
         <EmailLinkBanner />
         <VerificationBanner />
         <AnimatePresence initial={false}>
-          {anveshanScope !== 'all' && (
+          {IS_ENABLED_ANVESHAN && anveshanScope !== 'all' && (
             <motion.div
               key="anveshan-mode-banner"
               initial={{ height: 0, opacity: 0 }}

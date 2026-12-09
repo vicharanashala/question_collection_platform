@@ -18,6 +18,7 @@ import { TesterFilter, type TesterFilterValue } from '@/components/TesterFilter'
 import { TesterTag } from '@/components/TesterTag'
 import type { ExportColumn } from '@/lib/exportData'
 import { useTesterScope } from '@/lib/testerMode'
+import { IS_ENABLED_ANVESHAN } from '@/config/features'
 import { useTranslation } from 'react-i18next'
 
 const WALLET_EXPORT_COLUMNS: ExportColumn<WalletSummary>[] = [
@@ -56,7 +57,7 @@ function buildFilterChips(filters: WalletScopeFilters, testerFromHeader: boolean
     const label = SCOPE_LABELS[filters.tester].tester
     chips.push({ key: 'tester', label: testerFromHeader ? `Mode: ${label}` : label, removable: !testerFromHeader })
   }
-  if (filters.anveshanScope) {
+  if (IS_ENABLED_ANVESHAN && filters.anveshanScope) {
     chips.push({ key: 'anveshan', label: `Mode: ${SCOPE_LABELS[filters.anveshanScope].anveshan}`, removable: false })
   }
   return chips

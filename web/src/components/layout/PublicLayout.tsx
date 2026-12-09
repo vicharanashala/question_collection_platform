@@ -23,6 +23,7 @@ import { AnveshanFeedbackDialog } from '@/components/anveshan-answers/AnveshanFe
 import { deferFeedback, isFeedbackDeferred } from '@/components/anveshan-answers/feedbackPrompt'
 import { useTranslation } from 'react-i18next'
 import { EmailLinkBanner } from '@/components/EmailLinkBanner'
+import { IS_ENABLED_ANVESHAN, isEffectiveAnveshanUser } from '@/config/features'
 
 /**
  * Shell for the public-user app (role="user"). Visually distinct from the
@@ -48,14 +49,18 @@ export function PublicLayout() {
   const [feedbackOpen, setFeedbackOpen] = useState(false)
   const location = useLocation()
   const navigate = useNavigate()
-  const onAnswersPage = location.pathname === ANVESHAN_ANSWERS_ROUTE
+  const isAnveshanUser = isEffectiveAnveshanUser(user)
+  const onAnswersPage = IS_ENABLED_ANVESHAN && location.pathname === ANVESHAN_ANSWERS_ROUTE
 
-  useEffect(() => anveshanProgressEmitter.on(() => setProgressVersion((version) => version + 1)), [])
+  useEffect(() => {
+    if (!IS_ENABLED_ANVESHAN) return
+    return anveshanProgressEmitter.on(() => setProgressVersion((version) => version + 1))
+  }, [])
 
   // Loads milestone progress on mount, on each page change and after each submission, so banners and the completion lock stay current.
   // If the check fails the regular app is shown rather than locking the user out.
   useEffect(() => {
-    if (!user?.isAnveshanUser || !user.id) return
+    if (!isAnveshanUser || !user?.id) return
 
     questionApi.getMyAnveshanMilestone()
       .then((data) => {
@@ -64,14 +69,14 @@ export function PublicLayout() {
       })
       .catch(() => undefined)
       .finally(() => setMilestoneChecked(true))
-  }, [user?.id, user?.isAnveshanUser, location.pathname, progressVersion])
+  }, [user?.id, isAnveshanUser, location.pathname, progressVersion])
 
-  const showProgressBanner = !!milestone && !milestone.submissionsCompleted && !progressBannerDismissed && !onAnswersPage
+  const showProgressBanner = isAnveshanUser && !!milestone && !milestone.submissionsCompleted && !progressBannerDismissed && !onAnswersPage
 
   const showAnswerTaskBanner =
-    !!milestone?.submissionsCompleted && !milestone.completed && !answerTaskDismissed && !onAnswersPage
+    isAnveshanUser && !!milestone?.submissionsCompleted && !milestone.completed && !answerTaskDismissed && !onAnswersPage
 
-  const feedbackDialog = (
+  const feedbackDialog = isAnveshanUser ? (
     <AnveshanFeedbackDialog
       open={feedbackOpen}
       onOpenChange={(open) => {
@@ -81,9 +86,9 @@ export function PublicLayout() {
       }}
       onSubmitted={() => setMilestone((prev) => (prev ? { ...prev, feedbackSubmitted: true } : prev))}
     />
-  )
+  ) : null
 
-  if (user?.isAnveshanUser && !milestoneChecked) {
+  if (isAnveshanUser && !milestoneChecked) {
     return (
       <div className="flex h-dvh w-full items-center justify-center bg-background" role="status">
         <Loader2 className="h-6 w-6 animate-spin text-primary" aria-hidden="true" />
@@ -93,10 +98,10 @@ export function PublicLayout() {
   }
 
   // Anveshan users who reached 100% only see the completion screen; every other page is closed to them.
-  if (user?.isAnveshanUser && milestone?.completed) {
+  if (isAnveshanUser && milestone?.completed) {
     return (
       <MotionConfig reducedMotion="user">
-        <AnveshanCompletionScreen milestone={milestone} userName={user.name} onShareFeedback={() => setFeedbackOpen(true)} />
+        <AnveshanCompletionScreen milestone={milestone} userName={user?.name} onShareFeedback={() => setFeedbackOpen(true)} />
         {feedbackDialog}
       </MotionConfig>
     )
@@ -116,20 +121,24 @@ export function PublicLayout() {
         <EmailLinkBanner />
         <VerificationBanner />
         <TesterBanner />
-        <AnveshanProgressBanner
-          visible={showProgressBanner}
-          percent={milestone ? getAnveshanMilestonePercent(milestone) : 0}
-          remaining={milestone ? getAnveshanRemainingSubmissions(milestone) : []}
-          onViewDetails={() => setMilestoneDetailsOpen(true)}
-          onDismiss={() => setProgressBannerDismissed(true)}
-        />
-        <AnveshanAnswerTaskBanner
-          visible={showAnswerTaskBanner}
-          answered={milestone?.progress.answers ?? 0}
-          required={milestone?.requirements.answers ?? 0}
-          onStart={() => navigate(ANVESHAN_ANSWERS_ROUTE)}
-          onDismiss={() => setAnswerTaskDismissed(true)}
-        />
+      {IS_ENABLED_ANVESHAN && (
+        <>
+          <AnveshanProgressBanner
+            visible={showProgressBanner}
+            percent={milestone ? getAnveshanMilestonePercent(milestone) : 0}
+            remaining={milestone ? getAnveshanRemainingSubmissions(milestone) : []}
+            onViewDetails={() => setMilestoneDetailsOpen(true)}
+            onDismiss={() => setProgressBannerDismissed(true)}
+          />
+          <AnveshanAnswerTaskBanner
+            visible={showAnswerTaskBanner}
+            answered={milestone?.progress.answers ?? 0}
+            required={milestone?.requirements.answers ?? 0}
+            onStart={() => navigate(ANVESHAN_ANSWERS_ROUTE)}
+            onDismiss={() => setAnswerTaskDismissed(true)}
+          />
+        </>
+      )}
         <main className="flex-1 overflow-y-auto p-4 pb-24 sm:p-6 md:pb-6">
           {/* Keyed by path so each page fades and rises in on navigation; query-only changes (tabs) do not replay it. */}
           <motion.div
@@ -143,7 +152,9 @@ export function PublicLayout() {
         </main>
       </div>
 
-      <AnveshanMilestoneModal open={milestoneDetailsOpen} onOpenChange={setMilestoneDetailsOpen} data={milestone} />
+      {IS_ENABLED_ANVESHAN && (
+        <AnveshanMilestoneModal open={milestoneDetailsOpen} onOpenChange={setMilestoneDetailsOpen} data={milestone} />
+      )}
 
       {feedbackDialog}
 

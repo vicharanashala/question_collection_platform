@@ -35,6 +35,7 @@ import { QuestionStatusBadge, isStatusHidden } from "@/components/questions/Ques
 import { TesterFilter, type TesterFilterValue } from "@/components/TesterFilter";
 import { UserTypeFilter, type UserTypeFilterValue } from "@/components/questions/UserTypeFilter";
 import { useAnveshanScope } from "@/lib/anveshanMode";
+import { IS_ENABLED_ANVESHAN } from "@/config/features";
 import { QUESTION_EXPORT_COLUMNS } from "@/lib/questionExport";
 import { useTranslation } from 'react-i18next';
 
@@ -107,7 +108,7 @@ function ReviewDetailModal({
         <div className="flex items-center justify-between px-6 py-4 border-b border-border-subtle shrink-0">
           <div className="flex items-center gap-3">
             <QuestionStatusBadge question={q} />
-            {q.isAnveshan && !isStatusHidden(q) && (
+            {IS_ENABLED_ANVESHAN && q.isAnveshan && !isStatusHidden(q) && (
               <Badge className="bg-emerald-600 px-2 py-0.5 text-[11px] text-white sm:text-xs">
                 <Sprout className="mr-1 h-3 w-3" aria-hidden="true" /> {t('questionStatusBadge.anveshan')}
               </Badge>
@@ -212,9 +213,11 @@ function ReviewDetailModal({
                 <div>
                   <p className="text-xs sm:text-xs sm:text-sm font-semibold text-foreground">
                     {q.user.name}
-                    <span className="ml-2 text-[11px] font-normal text-muted-foreground">
-                      {q.isAnveshan ? t('staffQuestionDetailDialog.anveshanUser') : t('staffQuestionDetailDialog.regularUser')}
-                    </span>
+                    {IS_ENABLED_ANVESHAN && (
+                      <span className="ml-2 text-[11px] font-normal text-muted-foreground">
+                        {q.isAnveshan ? t('staffQuestionDetailDialog.anveshanUser') : t('staffQuestionDetailDialog.regularUser')}
+                      </span>
+                    )}
                     {q.user.isTester && (
                       <span className="ml-2 align-middle">
                         <TesterTag />
@@ -1093,7 +1096,7 @@ export function ReviewsPage() {
           ))}
         </div>
         <div className="flex w-full items-center gap-2 sm:ml-auto sm:w-auto">
-          {anveshanScope === 'all' && (
+          {IS_ENABLED_ANVESHAN && anveshanScope === 'all' && (
             <div className="flex-1 sm:w-44 sm:flex-none">
               <UserTypeFilter value={userTypeFilter} onChange={setUserTypeFilter} />
             </div>

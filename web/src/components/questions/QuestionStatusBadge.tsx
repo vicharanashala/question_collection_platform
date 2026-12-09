@@ -2,6 +2,7 @@ import { Sprout } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
 import type { Question } from "@/types";
+import { IS_ENABLED_ANVESHAN } from "@/config/features";
 import { useTranslation } from 'react-i18next';
 
 const STATUS_COLORS: Record<string, string> = {
@@ -22,7 +23,7 @@ const STATUS_LABELS: Record<string, string> = {
 
 /** Anveshan questions are not reviewed in the usual way, so their pending state is not shown. */
 export function isStatusHidden(question: Pick<Question, "isAnveshan" | "status">): boolean {
-  return !!question.isAnveshan && question.status === "pending";
+  return IS_ENABLED_ANVESHAN && !!question.isAnveshan && question.status === "pending";
 }
 
 /** Status label shown to staff, or an empty string when the status is hidden. */

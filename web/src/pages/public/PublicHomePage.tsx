@@ -41,6 +41,7 @@ import type { AgriEntityType } from "@/types";
 import { canAccessPayments } from "@/utils/paymentAccess";
 import { EditPublicProfileDialog } from "@/components/profile/EditPublicProfileDialog";
 import { AnveshanWelcomeModal } from "@/components/profile/AnveshanProfileModal";
+import { IS_ENABLED_ANVESHAN, isEffectiveAnveshanUser } from "@/config/features";
 interface Stats {
   dailyCount: number;
   remainingToday: number | null;
@@ -262,10 +263,10 @@ export function PublicHomePage() {
   const [dailyLimit, setDailyLimit] = useState<number>(20);
   const [agriCounts, setAgriCounts] = useState<Record<AgriEntityType, number> | null>(null);
   const [agriCountsLoading, setAgriCountsLoading] = useState(false);
-  const isAnveshanUser = !!user?.isAnveshanUser;
+  const isAnveshanUser = isEffectiveAnveshanUser(user);
   const showPayments = canAccessPayments(user);
   const [editWindowSec, setEditWindowSec] = useState<number>(0);
-  const showAnveshanModal = !!user?.isAnveshanUser && user?.consentGiven === false;
+  const showAnveshanModal = isAnveshanUser && user?.consentGiven === false;
   const locationState = location.state as { mobileNumber?: string } | null;
   const postOtpMobile = locationState?.mobileNumber
     ? locationState.mobileNumber.replace(/\D/g, "").slice(-10)
@@ -783,11 +784,13 @@ export function PublicHomePage() {
         />
       ) : null}
 
-      <AnveshanWelcomeModal
-        open={showAnveshanModal}
-        user={user}
-        onConsentGiven={(updatedUser) => updateUser(updatedUser.user)}
-      />
+      {IS_ENABLED_ANVESHAN && (
+        <AnveshanWelcomeModal
+          open={showAnveshanModal}
+          user={user}
+          onConsentGiven={(updatedUser) => updateUser(updatedUser.user)}
+        />
+      )}
     </div>
   );
 }

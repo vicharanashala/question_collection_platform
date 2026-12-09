@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef, type KeyboardEvent } from "react";
 import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { ANVESHAN_PLATFORM_URL, ANVESHAN_TAGLINE } from "@/constants/public";
+import { IS_ENABLED_ANVESHAN } from "@/config/features";
 import { motion, AnimatePresence } from "framer-motion";
 import { authApi, getErrorMessage, setRegistrationToken } from "@/api/client";
 import { useAuth } from "@/context/AuthContext";
@@ -370,7 +371,7 @@ export function LoginPage() {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
-  const isAnveshanLogin = searchParams.get("isAnveshan") === "true";
+  const isAnveshanLogin = IS_ENABLED_ANVESHAN && searchParams.get("isAnveshan") === "true";
   const brandFeatures = isAnveshanLogin ? ANVESHAN_FEATURES : FEATURES;
   const { login } = useAuth();
   const { theme, toggleTheme } = useTheme();
@@ -434,7 +435,7 @@ export function LoginPage() {
     const code = (err as { data?: { code?: string } })?.data?.code;
     if (code === "EMAIL_NOT_LINKED") {
       setEmailFallbackError(getErrorMessage(err, "No email is linked with this account."));
-    } else if (code === "ANVESHAN_PHASE_PENDING") {
+    } else if (IS_ENABLED_ANVESHAN && code === "ANVESHAN_PHASE_PENDING") {
       setAnveshanPhasePending(true);
     } else {
       toast.error(getErrorMessage(err, fallbackMessage));
@@ -550,7 +551,7 @@ export function LoginPage() {
       if (res.tempToken) {
         setRegistrationToken(res.tempToken);
       }
-      if (res.anveshanPhaseInfo && !res.anveshanPhaseInfo.eligible) {
+      if (IS_ENABLED_ANVESHAN && res.anveshanPhaseInfo && !res.anveshanPhaseInfo.eligible) {
         navigate("/home/anveshan-phase-gate", {
           state: { ...res.anveshanPhaseInfo, mobileNumber: mobile, tempToken: res.tempToken },
           replace: true,
@@ -574,7 +575,7 @@ export function LoginPage() {
       { ...user, token: tokens.accessToken },
     );
 
-    if (res.anveshanPhaseInfo && !res.anveshanPhaseInfo.eligible) {
+    if (IS_ENABLED_ANVESHAN && res.anveshanPhaseInfo && !res.anveshanPhaseInfo.eligible) {
       navigate("/home/anveshan-phase-gate", {
         state: { ...res.anveshanPhaseInfo, mobileNumber: mobile },
         replace: true,
@@ -836,7 +837,7 @@ export function LoginPage() {
                 <span>{emailFallbackError} You can link one from your profile after you sign in.</span>
               </div>
             )}
-            {anveshanPhasePending && (
+            {IS_ENABLED_ANVESHAN && anveshanPhasePending && (
               <div
                 role="alert"
                 className="mt-5 rounded-lg border border-primary/25 bg-primary/5 px-3 py-3 text-sm text-text dark:border-emerald-400/30"

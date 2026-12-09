@@ -29,6 +29,7 @@ import { ExportMenu } from '@/components/ExportMenu'
 import { exportDate, type ExportColumn } from '@/lib/exportData'
 import { AddUserDialog } from './AddUserDialog'
 import { AnveshanProgressCell } from './AnveshanProgressCell'
+import { IS_ENABLED_ANVESHAN } from '@/config/features'
 import { useTranslation } from 'react-i18next'
 
 type AnveshanFilter = "" | "all" | "completed" | "incomplete";
@@ -40,7 +41,7 @@ const ANVESHAN_FILTER_OPTIONS: { value: AnveshanFilter; label: string }[] = [
   { value: "incomplete", label: "Anveshan · In progress" },
 ];
 
-const CATEGORY_OPTIONS: { value: string; label: string }[] = [
+const ALL_CATEGORY_OPTIONS: { value: string; label: string }[] = [
   { value: "", label: "All Categories" },
   { value: "farmer", label: "Farmer" },
   { value: "fpo", label: "FPO" },
@@ -49,6 +50,10 @@ const CATEGORY_OPTIONS: { value: string; label: string }[] = [
   { value: "ngo", label: "NGO" },
   { value: "anveshan_user", label: "Anveshan User" },
 ];
+
+const CATEGORY_OPTIONS = IS_ENABLED_ANVESHAN
+  ? ALL_CATEGORY_OPTIONS
+  : ALL_CATEGORY_OPTIONS.filter((o) => o.value !== "anveshan_user");
 
 const USER_EXPORT_COLUMNS: ExportColumn<UserType>[] = [
   { header: 'Name', value: (u) => u.name },
@@ -342,7 +347,7 @@ export function UsersPage() {
   const anveshanScope = useAnveshanScope()
   const [filtersOpen, setFiltersOpen] = useState(false)
   const activeFilterCount = [statusFilter, roleFilter, categoryFilter, stateFilter, testerFilter, anveshanFilter, fromDate, toDate].filter(Boolean).length
-  const canFilterAnveshan = isSuperAdmin || currentUser?.role === 'admin'
+  const canFilterAnveshan = IS_ENABLED_ANVESHAN && (isSuperAdmin || currentUser?.role === 'admin')
   // With the header set to Anveshan only, the "All users" and "Anveshan users" choices are redundant.
   const anveshanFilterOptions =
     anveshanScope === 'only'
@@ -391,7 +396,12 @@ export function UsersPage() {
       <div className="flex items-center justify-between">
         <div>
           <h2 className="text-lg sm:text-lg sm:text-xl font-extrabold text-text">{t('pageTitle.userManagement')}</h2>
-          <p className="text-xs sm:text-xs sm:text-sm text-text-tertiary">Review accounts, verification status and Anveshan progress · {total.toLocaleString()} {total === 1 ? t('usersPage.user') : t('usersPage.users')}</p>
+          <p className="text-xs sm:text-xs sm:text-sm text-text-tertiary">
+            {IS_ENABLED_ANVESHAN
+              ? 'Review accounts, verification status and Anveshan progress'
+              : 'Review accounts and verification status'}{' '}
+            · {total.toLocaleString()} {total === 1 ? t('usersPage.user') : t('usersPage.users')}
+          </p>
         </div>
         <div className="flex items-center gap-2">
           <ExportMenu
@@ -422,11 +432,15 @@ export function UsersPage() {
       </div>
 
       {/* Counts for the selected join date range */}
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+      <div className={cn('grid grid-cols-2 gap-3', IS_ENABLED_ANVESHAN && 'lg:grid-cols-4')}>
         <CountCard index={0} icon={Users} label={t('usersPage.totalUsers')} value={stats?.total} />
         <CountCard index={1} icon={FlaskConical} label={t('usersPage.testAccounts')} value={stats?.testers} />
-        <CountCard index={2} icon={Sprout} label={t('faqsPage.anveshanUsers')} value={stats?.anveshan} />
-        <CountCard index={3} icon={UserRound} label={t('usersPage.nonAnveshanUsers')} value={stats?.nonAnveshan} />
+        {IS_ENABLED_ANVESHAN && (
+          <>
+            <CountCard index={2} icon={Sprout} label={t('faqsPage.anveshanUsers')} value={stats?.anveshan} />
+            <CountCard index={3} icon={UserRound} label={t('usersPage.nonAnveshanUsers')} value={stats?.nonAnveshan} />
+          </>
+        )}
       </div>
 
       {/* Filters */}
@@ -545,7 +559,9 @@ export function UsersPage() {
                 <SortableHeader label={t('submissions.status')} sortKey="verificationStatus" activeKey={sortBy} order={sortOrder} onSort={handleSort} />
                 <SortableHeader label={t('profile.location')} sortKey="state" activeKey={sortBy} order={sortOrder} onSort={handleSort} />
                 <th className="px-4 py-3 text-left font-semibold text-text-secondary">Email</th>
-                <SortableHeader newBadge label={t('usersPage.anveshanProgress')} sortKey="anveshanProgress" activeKey={sortBy} order={sortOrder} onSort={handleSort} />
+                {IS_ENABLED_ANVESHAN && (
+                  <SortableHeader newBadge label={t('usersPage.anveshanProgress')} sortKey="anveshanProgress" activeKey={sortBy} order={sortOrder} onSort={handleSort} />
+                )}
                 <SortableHeader label={t('profilePage.joined')} sortKey="createdAt" activeKey={sortBy} order={sortOrder} onSort={handleSort} />
                 <SortableHeader label={t('profilePage.lastLogin')} sortKey="lastLoginAt" activeKey={sortBy} order={sortOrder} onSort={handleSort} />
                 <th className="px-4 py-3 text-left font-semibold text-text-secondary">{t('usersPage.session')}</th>
@@ -555,7 +571,7 @@ export function UsersPage() {
               {loading ? (
                 Array.from({ length: 5 }).map((_, i) => (
                   <tr key={i}>
-                    {Array.from({ length: 9 }).map((_, j) => (
+                    {Array.from({ length: IS_ENABLED_ANVESHAN ? 9 : 8 }).map((_, j) => (
                       <td key={j} className="px-4 py-3">
                         <div className="h-4 w-24 rounded bg-surface-variant animate-pulse" />
                       </td>
@@ -565,7 +581,7 @@ export function UsersPage() {
               ) : users.length === 0 ? (
                 <tr>
                   <td
-                    colSpan={9}
+                    colSpan={IS_ENABLED_ANVESHAN ? 9 : 8}
                     className="py-12 text-center text-text-secondary"
                   >{t('usersPage.noUsersFound')}</td>
                 </tr>
@@ -588,7 +604,7 @@ export function UsersPage() {
                       )}
                     >
                       <td className="px-4 py-3">
-                        <Link to={u.isAnveshanUser ? `/users/${u.id}/anveshan` : `/users/${u.id}`} className="flex items-center gap-3 group">
+                        <Link to={IS_ENABLED_ANVESHAN && u.isAnveshanUser ? `/users/${u.id}/anveshan` : `/users/${u.id}`} className="flex items-center gap-3 group">
                           <div className={cn(
                             'flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-[11px] sm:text-[11px] sm:text-xs font-bold',
                             isLocked ? 'bg-red-100 text-red-700 dark:bg-red-950 dark:text-red-400' : 'bg-primary/10 text-primary',
@@ -686,18 +702,20 @@ export function UsersPage() {
                           </span>
                         )}
                       </td>
-                      <td className="px-4 py-3">
-                        {u.anveshanProgress ? (
-                          <AnveshanProgressCell progress={u.anveshanProgress} />
-                        ) : (
-                          <span
-                            className="text-text-tertiary"
-                            aria-label={t('usersPage.notAnAnveshanUser')}
-                          >
-                            —
-                          </span>
-                        )}
-                      </td>
+                      {IS_ENABLED_ANVESHAN && (
+                        <td className="px-4 py-3">
+                          {u.anveshanProgress ? (
+                            <AnveshanProgressCell progress={u.anveshanProgress} />
+                          ) : (
+                            <span
+                              className="text-text-tertiary"
+                              aria-label={t('usersPage.notAnAnveshanUser')}
+                            >
+                              —
+                            </span>
+                          )}
+                        </td>
+                      )}
                       <td className="px-4 py-3 text-text-secondary">
                         {formatDate(u.createdAt) ?? "—"}
                       </td>

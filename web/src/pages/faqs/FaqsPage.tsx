@@ -1,5 +1,6 @@
 import { NewBadge } from "@/components/ui/new-badge";
 import { markFeatureSeen } from '@/lib/newFeatures'
+import { IS_ENABLED_ANVESHAN } from "@/config/features";
 import { useState, useEffect, useCallback } from "react";
 import { cn } from "@/lib/utils";
 import { faqApi, getErrorMessage } from "@/api/client";
@@ -516,7 +517,9 @@ function FaqDialog({
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="anveshan">{t('faqsPage.anveshanUsers')}</SelectItem>
+                {IS_ENABLED_ANVESHAN && (
+                  <SelectItem value="anveshan">{t('faqsPage.anveshanUsers')}</SelectItem>
+                )}
                 <SelectItem value="user">{t('faqsPage.regularUsers')}</SelectItem>
                 <SelectItem value="all">{t('faqsPage.both')}</SelectItem>
               </SelectContent>
@@ -937,7 +940,9 @@ export function FaqsPage() {
             </SelectTrigger>
             <SelectContent>
               <SelectItem value="all">{t('faqsPage.allAudiences')}</SelectItem>
-              <SelectItem value="anveshan">{t('faqsPage.anveshanUsers2')}</SelectItem>
+              {IS_ENABLED_ANVESHAN && (
+                <SelectItem value="anveshan">{t('faqsPage.anveshanUsers2')}</SelectItem>
+              )}
               <SelectItem value="user">{t('faqsPage.regularUsers2')}</SelectItem>
             </SelectContent>
           </Select>
