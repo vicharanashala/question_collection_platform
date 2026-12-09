@@ -187,6 +187,24 @@ export class User {
   @Prop({ name: "consentTimestamp", type: Date, default: null })
   consentTimestamp: Date | null;
 
+  @Prop({ name: "acceptedTermsVersion", type: String, default: null })
+  acceptedTermsVersion: string | null;
+
+  @Prop({ name: "acceptedTermsDocId", type: String, default: null })
+  acceptedTermsDocId: string | null;
+
+  @Prop({ name: "acceptedTermsAt", type: Date, default: null })
+  acceptedTermsAt: Date | null;
+
+  @Prop({ name: "acceptedPrivacyVersion", type: String, default: null })
+  acceptedPrivacyVersion: string | null;
+
+  @Prop({ name: "acceptedPrivacyDocId", type: String, default: null })
+  acceptedPrivacyDocId: string | null;
+
+  @Prop({ name: "acceptedPrivacyAt", type: Date, default: null })
+  acceptedPrivacyAt: Date | null;
+
   @Prop({ name: "lastLoginAt", type: Date, default: null })
   lastLoginAt: Date | null;
 

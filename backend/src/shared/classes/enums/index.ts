@@ -216,6 +216,10 @@ export enum AuditAction {
   WITHDRAWAL_FAILURE_REASON_UPDATED = "withdrawal_failure_reason_updated",
   WALLET_ADJUSTED = "wallet_adjusted",
   CACHE_FLUSHED = "cache_flushed",
+  LEGAL_DOC_CREATED = "legal_doc_created",
+  LEGAL_DOC_UPDATED = "legal_doc_updated",
+  LEGAL_DOC_DELETED = "legal_doc_deleted",
+  LEGAL_DOC_PUBLISHED = "legal_doc_published",
 }
 
 export enum ActorType {
@@ -264,4 +268,15 @@ export enum AgriEntityStatus {
 export enum EmailOtpPurpose {
   EMAIL_SYNC = "EMAIL_SYNC",
   EMAIL_LOGIN = "EMAIL_LOGIN",
+}
+
+export enum LegalDocumentType {
+  TERMS = "terms",
+  PRIVACY = "privacy",
+}
+
+export enum LegalDocumentStatus {
+  DRAFT = "draft",
+  PUBLISHED = "published",
+  ARCHIVED = "archived",
 }

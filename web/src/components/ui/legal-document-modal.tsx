@@ -86,7 +86,7 @@ interface LegalDocumentModalProps {
 export function LegalDocumentModal({ type, open, onOpenChange }: LegalDocumentModalProps) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="flex max-h-[85vh] flex-col p-0">
+      <DialogContent className="flex h-[min(88vh,820px)] w-[95vw] max-w-4xl lg:max-w-4xl flex-col gap-0 overflow-hidden p-0">
         <LegalDocumentContent type={type} />
       </DialogContent>
     </Dialog>

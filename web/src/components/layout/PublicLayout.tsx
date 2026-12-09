@@ -23,6 +23,7 @@ import { AnveshanFeedbackDialog } from '@/components/anveshan-answers/AnveshanFe
 import { deferFeedback, isFeedbackDeferred } from '@/components/anveshan-answers/feedbackPrompt'
 import { useTranslation } from 'react-i18next'
 import { EmailLinkBanner } from '@/components/EmailLinkBanner'
+import { LegalReconsentModal } from '@/components/LegalReconsentModal'
 
 /**
  * Shell for the public-user app (role="user"). Visually distinct from the
@@ -144,6 +145,8 @@ export function PublicLayout() {
       </div>
 
       <AnveshanMilestoneModal open={milestoneDetailsOpen} onOpenChange={setMilestoneDetailsOpen} data={milestone} />
+
+      <LegalReconsentModal />
 
       {feedbackDialog}
 

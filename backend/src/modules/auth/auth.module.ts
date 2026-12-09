@@ -14,6 +14,7 @@ import { CacheModule } from '../../shared/database/cache/cache.module';
 import { DbModule } from '../../shared/database/db.module';
 import { SessionModule } from '../session/session.module';
 import { EmailService } from './email.service';
+import { LegalDocumentsModule } from '../legal-documents/legal-documents.module';
 
 @Module({
   imports: [
@@ -32,6 +33,7 @@ import { EmailService } from './email.service';
     AdminModule,
     CacheModule,
     SessionModule,
+    LegalDocumentsModule,
   ],
   controllers: [AuthController],
   providers: [AuthService, SmsService, SmsBsnlBrpsService, BrpsTokenService, JwtStrategy, RegistrationAuthGuard, EmailService],

@@ -48,6 +48,7 @@ import { DbModule } from './shared/database/db.module';
 import { AuditLogsModule } from './modules/audit-logs/audit-logs.module';
 import { RequestIdMiddleware } from './shared/middleware/request-id.middleware';
 import { SessionModule } from './modules/session/session.module';
+import { LegalDocumentsModule } from './modules/legal-documents/legal-documents.module';
 
 
 @Module({
@@ -102,7 +103,8 @@ import { SessionModule } from './modules/session/session.module';
     FeedbacksModule,
     DistributorModule,
     AuditLogsModule,
-    SessionModule
+    SessionModule,
+    LegalDocumentsModule,
   ],
   controllers: [HealthController],
   providers: [

@@ -1,6 +1,6 @@
-import { useState } from 'react'
-import { ChevronDown, ChevronUp, FileText, ShieldCheck } from 'lucide-react'
-import { TERMS_SECTIONS, PRIVACY_POLICY_SECTIONS } from '@/constants/legal'
+import { FileText, ShieldCheck } from 'lucide-react'
+import { useLegalDocument } from '@/hooks/useLegalDocuments'
+import { LegalDocumentReader } from '@/components/legal/LegalDocumentReader'
 import { useTranslation } from 'react-i18next'
 
 interface LegalDocumentContentProps {
@@ -10,59 +10,45 @@ interface LegalDocumentContentProps {
 
 export function LegalDocumentContent({ type, showHeader = true }: LegalDocumentContentProps) {
   const { t } = useTranslation()
-  const [openId, setOpenId] = useState<string | null>('1')
-  const sections = type === 'terms' ? TERMS_SECTIONS : PRIVACY_POLICY_SECTIONS
-  const title = type === 'terms' ? 'Terms of Service' : 'Privacy Policy'
+  const { sections, title, version, effectiveDateLabel } = useLegalDocument(type)
   const Icon = type === 'terms' ? FileText : ShieldCheck
 
+  const subtitle = effectiveDateLabel
+    ? `${sections.length} clauses · Effective ${effectiveDateLabel}`
+    : t('legalDocumentContent.sectionsJune2026', { length: sections.length })
+
   return (
-    <div className="flex flex-1 flex-col overflow-hidden">
+    <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
       {showHeader && (
-        <div className="border-b border-border-subtle px-5 py-4">
+        <div className="shrink-0 border-b border-border-subtle px-6 py-4 pr-12">
           <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-full bg-emerald-100 dark:bg-emerald-900/40">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-emerald-100 dark:bg-emerald-900/40">
               <Icon className="h-5 w-5 text-emerald-600 dark:text-emerald-400" />
             </div>
             <div>
-              <p className="font-semibold text-foreground">{title}</p>
-              <p className="text-[11px] sm:text-xs text-muted-foreground">{t('legalDocumentContent.sectionsJune2026', { length: sections.length })}</p>
+              <div className="flex items-center gap-2">
+                <p className="font-semibold text-foreground">{title}</p>
+                {version && (
+                  <span className="rounded bg-emerald-100 px-2 py-0.5 font-mono text-[11px] font-semibold text-emerald-700 dark:bg-emerald-900/50 dark:text-emerald-300">
+                    v{version}
+                  </span>
+                )}
+              </div>
+              <p className="text-[11px] sm:text-xs text-muted-foreground">{subtitle}</p>
             </div>
           </div>
         </div>
       )}
 
-      <div className="flex-1 overflow-y-auto px-4 py-3">
-        <div className="space-y-1.5">
-          {sections.map(({ id, title: sectionTitle, body }) => {
-            const isOpen = openId === id
-            return (
-              <div key={id} className="rounded-lg border border-border-subtle overflow-hidden">
-                <button
-                  type="button"
-                  onClick={() => setOpenId(isOpen ? null : id)}
-                  className="flex w-full items-center justify-between px-3 py-2.5 text-left transition-colors hover:bg-surface-variant/40"
-                >
-                  <span className="flex flex-1 items-center gap-2.5">
-                    <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-emerald-50 text-[11px] sm:text-xs font-bold text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300">
-                      {id}
-                    </span>
-                    <span className="text-xs sm:text-sm font-medium text-foreground">{sectionTitle}</span>
-                  </span>
-                  {isOpen
-                    ? <ChevronUp className="h-4 w-4 shrink-0 text-muted-foreground" />
-                    : <ChevronDown className="h-4 w-4 shrink-0 text-muted-foreground" />
-                  }
-                </button>
-                {isOpen && (
-                  <div className="border-t border-border-subtle px-3 py-2.5">
-                    <p className="text-[11px] sm:text-xs leading-relaxed text-muted-foreground">{body}</p>
-                  </div>
-                )}
-              </div>
-            )
-          })}
-        </div>
-      </div>
+      <LegalDocumentReader
+        type={type}
+        title={title}
+        version={version}
+        effectiveDateLabel={effectiveDateLabel}
+        sections={sections}
+        showToc
+        showMasthead={!showHeader}
+      />
     </div>
   )
 }
