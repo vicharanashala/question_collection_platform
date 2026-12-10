@@ -229,7 +229,4 @@ export class RegisterDto {
   /** Must be explicitly `true` — validated again in the auth service. */
   @IsBoolean()
   consentGiven?: boolean;
-
-  @IsBoolean()
-  isUserCreatedBySuperAdmin?: boolean;
 }

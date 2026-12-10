@@ -23,6 +23,7 @@ import {
   RequestEmailOtpDto,
   VerifyEmailOtpDto,
   EmailLoginFallbackDto,
+  RefreshTokenDto,
 } from './dto';
 import { Public } from '../../shared/middleware/decorators/public.decorator';
 import { SkipConsentCheck } from '../../shared/middleware/decorators/skip-consent-check.decorator';
@@ -62,6 +63,7 @@ export class AuthController {
    */
   @Public()
   @Post('verify-otp')
+  @Throttle(EMAIL_OTP_THROTTLE)
   @HttpCode(HttpStatus.OK)
   async verifyOtp(@Body() dto: VerifyOtpDto, @ReqMeta() meta?:RequestMeta) {
     return this.authService.verifyOtp(dto.mobileNumber, dto, meta);
@@ -129,12 +131,13 @@ async register(
    */
   @Public()
   @Post('refresh')
+  @Throttle({ default: { limit: 30, ttl: 60_000 } })
   @HttpCode(HttpStatus.OK)
-  async refresh(@Body('refreshToken') refreshToken: string) {
-    if (!refreshToken) {
+  async refresh(@Body() dto: RefreshTokenDto) {
+    if (!dto?.refreshToken) {
       throw new BadRequestException('refreshToken is required');
     }
-    return this.authService.refreshTokens(refreshToken);
+    return this.authService.refreshTokens(dto.refreshToken);
   }
 
   /**

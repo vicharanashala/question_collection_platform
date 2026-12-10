@@ -54,6 +54,20 @@ const ALLOWED_AUDIO_MIME_TYPES = new Set([
 ]);
 
 const AGRI_ENTITY_MAX_BYTES = MAX_AGRI_ENTITY_IMAGE_SIZE_MB * 1024 * 1024;
+const MAX_AUDIO_SIZE_BYTES = 50 * 1024 * 1024;
+const SAFE_INLINE_MEDIA_TYPES = new Set([
+  "image/jpeg",
+  "image/png",
+  "image/webp",
+  "audio/mp4",
+  "audio/mpeg",
+  "audio/webm",
+  "audio/ogg",
+  "audio/aac",
+  "audio/x-m4a",
+  "video/mp4",
+  "video/webm",
+]);
 
 const GENERIC_IMAGE_UPLOAD_OPTIONS = {
   limits: { fileSize: MAX_IMAGE_SIZE_BYTES, files: 1 },
@@ -112,7 +126,7 @@ async uploadAgriEntityImage(
   }
 
   const { file: image, detected } = req.user.isAnveshanUser
-    ? this.assertAnveshanImage(file)
+    ? this.assertValidImage(file, ANVESHAN_MAX_BYTES)
     : this.assertValidImage(file, AGRI_ENTITY_MAX_BYTES);
   const base = image.originalname.replace(/\.[^/.]+$/, "");
 
@@ -147,7 +161,12 @@ async uploadAgriEntityImage(
       range,
     );
 
-    res.setHeader("Content-Type", media.contentType);
+    const isSafeInline = SAFE_INLINE_MEDIA_TYPES.has(media.contentType.toLowerCase());
+    res.setHeader("Content-Type", isSafeInline ? media.contentType : "application/octet-stream");
+    res.setHeader("X-Content-Type-Options", "nosniff");
+    if (!isSafeInline) {
+      res.setHeader("Content-Disposition", "attachment");
+    }
     res.setHeader("Accept-Ranges", "bytes");
     res.setHeader("Cache-Control", "private, max-age=86400");
     if (media.range) {
@@ -228,7 +247,7 @@ async uploadAgriEntityImage(
    */
   @Post("upload/audio")
   @HttpCode(HttpStatus.OK)
-  @UseInterceptors(FileInterceptor("file"))
+  @UseInterceptors(FileInterceptor("file", { limits: { fileSize: MAX_AUDIO_SIZE_BYTES, files: 1 } }))
   async uploadAudio(
     @UploadedFile() file: AuthenticatedRequest["file"],
     @Req() req: AuthenticatedRequest,

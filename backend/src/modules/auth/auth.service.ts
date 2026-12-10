@@ -171,6 +171,7 @@ export class AuthService {
   private readonly otpExpiryMinutes = 5;
   private readonly otpMaxRequestsPerWindow = 10; // per 15-minute window
   private readonly otpRateLimitWindowSeconds = 15 * 60;
+  private readonly otpMaxAttempts = 5;
   private readonly emailOtpMaxAttempts = 5;
 
   constructor(
@@ -303,6 +304,7 @@ export class AuthService {
         consentGiven: false,
         otpHash,
         otpExpiresAt: expiresAt,
+        otpAttempts: 0,
       });
     } else {
       // Auto-reinstate: suspension period has expired
@@ -342,9 +344,14 @@ export class AuthService {
 
       user.otpHash = otpHash;
       user.otpExpiresAt = expiresAt;
+      user.otpAttempts = 0;
     }
 
-    await this.userRepo.update(user._id, { otpHash, otpExpiresAt: expiresAt });
+    await this.userRepo.update(user._id, {
+      otpHash,
+      otpExpiresAt: expiresAt,
+      otpAttempts: 0,
+    });
 
     // Increment rate-limit counter
     if (otpRateLimitEnabled) {
@@ -431,17 +438,27 @@ export class AuthService {
         );
       }
 
-      const isValidOtp = user.otpHash
-        ? await bcrypt.compare(dto.otp, user.otpHash)
-        : false;
-      if (!isValidOtp) {
-        throw new UnauthorizedException("Invalid OTP");
+      const attempt = await this.recordMobileOtpAttempt(user);
+      const isValidOtp =
+        attempt <= this.otpMaxAttempts &&
+        user.otpHash
+          ? await bcrypt.compare(dto.otp, user.otpHash)
+          : false;
+
+      if (isValidOtp || attempt >= this.otpMaxAttempts) {
+        user.otpHash = null;
+        user.otpExpiresAt = null;
+        user.otpAttempts = 0;
+        await this.userRepo.save(user);
       }
 
-      // Clear OTP after successful verification
-      user.otpHash = null;
-      user.otpExpiresAt = null;
-      await this.userRepo.save(user);
+      if (!isValidOtp) {
+        throw new UnauthorizedException(
+          attempt >= this.otpMaxAttempts
+            ? "Maximum OTP attempts reached. Please request a new OTP."
+            : "Invalid OTP",
+        );
+      }
     }
 
     // await this.logAudit(
@@ -742,7 +759,7 @@ export class AuthService {
       organizationVillage: dto.organizationVillage ?? null,
       crops,
       lastLoginAt: new Date(),
-      isUserCreatedBySuperAdmin: dto.isUserCreatedBySuperAdmin,
+      isUserCreatedBySuperAdmin: false,
     };
 
     await this.userRepo.update(userId, updated);
@@ -1047,10 +1064,14 @@ async logout(userId: string, sid: string): Promise<void> {
       "season",
       "languagePreference",
       "consentGiven",
-      "profileCreatedByAdminCompleted",
     ];
     for (const f of fields) {
       if (dto[f] !== undefined) (user as any)[f] = dto[f];
+    }
+
+    // Only accounts created by a super admin may mark their initial profile setup complete.
+    if (dto.profileCreatedByAdminCompleted === true && user.isUserCreatedBySuperAdmin === true) {
+      user.profileCreatedByAdminCompleted = true;
     }
 
     if (dto.crops !== undefined) {
@@ -1566,6 +1587,20 @@ async logout(userId: string, sid: string): Promise<void> {
     );
     const counted = await this.userRepo.findOne({ where: { _id: user._id } });
     return counted?.emailOtpAttempts ?? Number.POSITIVE_INFINITY;
+  }
+
+  /**
+   * Counts one mobile OTP attempt atomically in the database before comparing,
+   * preventing parallel brute-force guesses past the limit.
+   */
+  private async recordMobileOtpAttempt(user: User): Promise<number> {
+    await this.userRepo.increment(
+      { id: user._id.toString() },
+      "otpAttempts",
+      1,
+    );
+    const counted = await this.userRepo.findOne({ where: { _id: user._id } });
+    return counted?.otpAttempts ?? Number.POSITIVE_INFINITY;
   }
 
   /**

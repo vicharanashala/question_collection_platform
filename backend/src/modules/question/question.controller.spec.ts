@@ -199,7 +199,7 @@ describe('QuestionController', () => {
       const approved = { id: 'q-1', status: QuestionStatus.APPROVED };
       service.approve.mockResolvedValue(approved);
 
-      const result = await controller.approve('q-1', 'Looks good', adminReq as any, meta);
+      const result = await controller.approve('q-1', { reason: 'Looks good' }, adminReq as any, meta);
 
       expect(result).toEqual(approved);
       expect(service.approve).toHaveBeenCalledWith('q-1', 'admin-1', 'Looks good');
@@ -209,7 +209,7 @@ describe('QuestionController', () => {
       const approved = { id: 'q-1', status: QuestionStatus.APPROVED };
       service.approve.mockResolvedValue(approved);
 
-      const result = await controller.approve('q-1', undefined, adminReq as any, meta);
+      const result = await controller.approve('q-1', {}, adminReq as any, meta);
 
       expect(result).toEqual(approved);
       expect(service.approve).toHaveBeenCalledWith('q-1', 'admin-1', undefined);
@@ -224,7 +224,7 @@ describe('QuestionController', () => {
       const rejected = { id: 'q-1', status: QuestionStatus.REJECTED, rejectionReason: 'Off-topic' };
       service.reject.mockResolvedValue(rejected);
 
-      const result = await controller.reject('q-1', 'Off-topic' as any, adminReq as any, meta);
+      const result = await controller.reject('q-1', { reason: 'Off-topic' }, adminReq as any, meta);
 
       expect(result).toEqual(rejected);
       expect(service.reject).toHaveBeenCalledWith('q-1', 'admin-1', 'Off-topic');
@@ -233,7 +233,7 @@ describe('QuestionController', () => {
     it('should default reason to "Not provided" when omitted', async () => {
       service.reject.mockResolvedValue({ id: 'q-1', status: QuestionStatus.REJECTED });
 
-      await controller.reject('q-1', undefined as any, adminReq as any, meta);
+      await controller.reject('q-1', {}, adminReq as any, meta);
 
       expect(service.reject).toHaveBeenCalledWith('q-1', 'admin-1', 'Not provided');
     });

@@ -145,7 +145,8 @@ export class UpdateMeDto {
   consentGiven?: boolean;
 
   @IsOptional()
-  profileCreatedByAdminCompleted?: boolean
+  @IsBoolean()
+  profileCreatedByAdminCompleted?: boolean;
 
   @IsOptional()
   @IsBoolean()
