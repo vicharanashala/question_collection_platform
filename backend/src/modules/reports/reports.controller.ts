@@ -15,7 +15,13 @@ import {
 } from '@nestjs/common';
 import { Request } from 'express';
 import { ReportsService } from './reports.service';
-import { CreateReportDto, ReplyReportDto, ListReportsDto } from './dto';
+import {
+  CreateReportDto,
+  ReplyReportDto,
+  ListReportsDto,
+  UpdateReportStatusDto,
+  UpdateReportPriorityDto,
+} from './dto';
 import { JwtAuthGuard } from '../../shared/middleware/guards/jwt-auth.guard';
 import { RolesGuard } from '../../shared/middleware/guards/roles.guard';
 import { Roles } from '../../shared/middleware/decorators/roles.decorator';
@@ -161,7 +167,7 @@ export class ReportsController {
   @HttpCode(HttpStatus.OK)
   async updateStatus(
     @Param('id') id: string,
-    @Body() body: { status: ReportStatus },
+    @Body() body: UpdateReportStatusDto,
     @Req() req: AuthenticatedRequest,
     @ReqMeta() meta: RequestMeta,
   ) {
@@ -196,7 +202,7 @@ export class ReportsController {
   @HttpCode(HttpStatus.OK)
   async updatePriority(
     @Param('id') id: string,
-    @Body() body: { priority: ReportPriority },
+    @Body() body: UpdateReportPriorityDto,
     @Req() req: AuthenticatedRequest,
     @ReqMeta() meta: RequestMeta,
   ) {
