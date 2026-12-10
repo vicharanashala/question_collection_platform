@@ -2,6 +2,8 @@ import { Logger, Module, forwardRef } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { AdminController } from './admin.controller';
 import { AdminService } from './admin.service';
+import { UserRoleController } from './user-role.controller';
+import { UserRoleService } from './user-role.service';
 import { AnveshanProgressService } from './anveshan-progress.service';
 import { AnveshanUserDetailController } from './anveshan-user-detail.controller';
 import { AnveshanUserDetailService } from './anveshan-user-detail.service';
@@ -16,6 +18,7 @@ import { GdbModule } from '../ai/gdb.module';
 import { AuditService } from '../audit-logs/audit.service';
 import { UserService } from '../user/user.service';
 import { SessionModule } from '../session/session.module';
+import { EmailService } from '../auth/email.service';
 
 @Module({
   imports: [
@@ -32,15 +35,18 @@ import { SessionModule } from '../session/session.module';
     ExportController,
     CuratorController,
     AnveshanUserDetailController,
+    UserRoleController,
   ],
   providers: [
     AdminService,
+    UserRoleService,
     CuratorService,
     AnveshanProgressService,
     AnveshanUserDetailService,
     AuditService,
     Logger,
     UserService,
+    EmailService,
   ],
   exports: [AdminService, AnveshanProgressService],
 })

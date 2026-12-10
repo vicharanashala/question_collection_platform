@@ -17,6 +17,7 @@ import { RedisService } from '../../shared/database/cache/redis.service';
 import { HotDataService } from '../../shared/database/cache/hot-data.service';
 import { AnalyticsCacheService } from '../../shared/database/cache/analytics-cache.service';
 import { MongoTransactionService } from '../../shared/database/mongodb/mongo-transaction.service';
+import { EmailService } from '../auth/email.service';
 import {
   User,
   Question,
@@ -216,6 +217,7 @@ describe('AdminService', () => {
           provide: AnveshanProgressService,
           useValue: { getProgressForUsers: jest.fn().mockResolvedValue(new Map()), findCompletedUserIds: jest.fn().mockResolvedValue([]) },
         },
+        { provide: EmailService, useValue: { sendSyncEmailToUser: jest.fn().mockResolvedValue(undefined) } },
       ],
     }).compile();
 
@@ -869,6 +871,7 @@ describe('AdminService', () => {
 describe('AdminService approval and rejection', () => {
   let service: AdminService;
   let userRepo: { findOne: jest.Mock; update: jest.Mock };
+  let emailService: { sendSyncEmailToUser: jest.Mock };
 
   const adminActor = {
     id: 'admin-1',
@@ -896,6 +899,9 @@ describe('AdminService approval and rejection', () => {
     userRepo = {
       findOne: jest.fn(),
       update: jest.fn().mockResolvedValue(undefined),
+    };
+    emailService = {
+      sendSyncEmailToUser: jest.fn().mockResolvedValue(undefined),
     };
     const empty = () => ({});
 
@@ -931,6 +937,7 @@ describe('AdminService approval and rejection', () => {
           provide: AnveshanProgressService,
           useValue: { getProgressForUsers: jest.fn().mockResolvedValue(new Map()), findCompletedUserIds: jest.fn().mockResolvedValue([]) },
         },
+        { provide: EmailService, useValue: emailService },
       ],
     }).compile();
 
@@ -980,11 +987,13 @@ describe('AdminService approval and rejection', () => {
     await expect(service.rejectUser('admin-1', 'user-1', '   ')).rejects.toThrow(BadRequestException);
   });
 
-  it('clears rejection fields when approving a previously rejected user', async () => {
+  it('clears rejection fields and sends a verification email when super_admin approves a user', async () => {
     userRepo.findOne
-      .mockResolvedValueOnce({ ...adminActor })
+      .mockResolvedValueOnce({ ...superAdminActor })
       .mockResolvedValueOnce({
         ...targetUser,
+        name: 'Ramesh Kumar',
+        email: 'ramesh@example.com',
         moderation: {
           ...targetUser.moderation,
           verificationStatus: VerificationStatus.REJECTED,
@@ -992,7 +1001,7 @@ describe('AdminService approval and rejection', () => {
         },
       });
 
-    const result = await service.verifyUser('admin-1', 'user-1');
+    const result = await service.verifyUser('super-1', 'user-1');
 
     expect(result.newStatus).toBe(VerificationStatus.VERIFIED);
     expect(userRepo.update).toHaveBeenCalledWith('user-1', {
@@ -1000,5 +1009,27 @@ describe('AdminService approval and rejection', () => {
       'moderation.rejection.reason': null,
       'moderation.rejection.at': null,
     });
+    expect(emailService.sendSyncEmailToUser).toHaveBeenCalledWith(
+      'ramesh@example.com',
+      'Your AnnaDatha account is verified!',
+      expect.stringContaining('verified'),
+      expect.stringContaining('Ramesh Kumar'),
+    );
+  });
+
+  it('still succeeds verifying a user if sending the verification email fails', async () => {
+    emailService.sendSyncEmailToUser.mockRejectedValueOnce(new Error('SMTP down'));
+    userRepo.findOne
+      .mockResolvedValueOnce({ ...superAdminActor })
+      .mockResolvedValueOnce({
+        ...targetUser,
+        name: 'Ramesh Kumar',
+        email: 'ramesh@example.com',
+      });
+
+    const result = await service.verifyUser('super-1', 'user-1');
+
+    expect(result.newStatus).toBe(VerificationStatus.VERIFIED);
+    expect(emailService.sendSyncEmailToUser).toHaveBeenCalledTimes(1);
   });
 });

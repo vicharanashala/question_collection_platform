@@ -787,17 +787,19 @@ describe('AuthService email OTP', () => {
       const result = await service.verifyEmailLoginFallback('9876543210', otp);
 
       expect(result).toHaveProperty('tokens.accessToken', 'signed-token');
-      expect(userRepo.save).toHaveBeenCalledWith(
+      expect(userRepo.update).toHaveBeenCalledWith(
+        user._id,
         expect.objectContaining({
-          auth: expect.objectContaining({
-            emailOtp: expect.objectContaining({
-              hash: null,
-              target: null,
-              purpose: null,
-            }),
-          }),
+          'auth.emailOtp.hash': null,
+          'auth.emailOtp.target': null,
+          'auth.emailOtp.purpose': null,
         }),
       );
+      // The login time is written on its own, so it cannot restore the used OTP.
+      expect(userRepo.update).toHaveBeenCalledWith(user._id, {
+        'auth.lastLoginAt': expect.any(Date),
+      });
+      expect(userRepo.save).not.toHaveBeenCalled();
     });
 
     it('rejects a banned account before checking the OTP', async () => {

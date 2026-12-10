@@ -1,5 +1,6 @@
 import { useState, useEffect, useMemo } from "react";
 import { TesterTag } from "@/components/TesterTag";
+import { ChangeRoleButton } from "@/components/ChangeRoleButton";
 import { useParams, useNavigate, useSearchParams } from "react-router-dom";
 import { adminApi, getErrorMessage, cache } from "@/api/client";
 import { useAuth } from "@/context/AuthContext";
@@ -859,6 +860,18 @@ export function UserDetailPage() {
                       </Button>
                     )}
 
+                    {!isDeleted && (
+                      <ChangeRoleButton
+                        userId={user.id}
+                        userName={user.name}
+                        currentRole={user.role}
+                        onChanged={async () => {
+                          await refreshUser();
+                          await loadSession();
+                        }}
+                      />
+                    )}
+
                     {canReviewProfile && (isPending || user.verificationStatus === "manual_review" || isRejected) && (
                       <Button
                         size="sm"
@@ -1546,7 +1559,7 @@ export function UserDetailPage() {
 
       {/* Verify confirmation dialog */}
       <Dialog open={verifyModalOpen} onOpenChange={setVerifyModalOpen}>
-        <DialogContent className="max-h-[85vh] overflow-y-auto">
+        <DialogContent className="max-h-[85vh] overflow-y-auto p-2">
           <DialogHeader>
             <DialogTitle>{t('admin.verifyUser')}</DialogTitle>
             <DialogDescription>{t('userDetailPage.reviewThisUserAccount')}</DialogDescription>
