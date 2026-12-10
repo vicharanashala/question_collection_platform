@@ -38,6 +38,7 @@ import { AgriEntitiesModule } from './modules/agri-entities/agri-entities.module
 import { FeedbacksModule } from './modules/feedbacks/feedbacks.module';
 import { DistributorModule } from './modules/distributor/distributor.module';
 import { JwtAuthGuard } from './shared/middleware/guards/jwt-auth.guard';
+import { ConsentGuard } from './shared/middleware/guards/consent.guard';
 import { HealthController } from './modules/health/health.controller';
 import { CacheModule } from './shared/database/cache/cache.module';
 import { CacheInterceptor } from './shared/database/cache/interceptors/cache.interceptor';
@@ -121,6 +122,11 @@ import { LegalDocumentsModule } from './modules/legal-documents/legal-documents.
     {
       provide: APP_GUARD,
       useClass: JwtAuthGuard,
+    },
+    // Global consent guard (blocks public users with consentGiven !== true; opt out via @SkipConsentCheck())
+    {
+      provide: APP_GUARD,
+      useClass: ConsentGuard,
     },
     // Global cache interceptors
     { provide: APP_INTERCEPTOR, useClass: CacheInterceptor },

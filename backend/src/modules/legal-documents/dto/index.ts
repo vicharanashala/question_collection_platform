@@ -102,11 +102,6 @@ export class UpdateLegalDocumentDto {
   @IsBoolean()
   requiresReconsent?: boolean;
 
-  /** Optional: when updating a published version in-place, send update notification emails to users. */
-  @IsOptional()
-  @IsBoolean()
-  notifyUsersByEmail?: boolean;
-
   @IsOptional()
   @IsArray()
   @ArrayMinSize(1)

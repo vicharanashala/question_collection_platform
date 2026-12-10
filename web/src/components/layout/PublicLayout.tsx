@@ -56,7 +56,13 @@ export function PublicLayout() {
   // Loads milestone progress on mount, on each page change and after each submission, so banners and the completion lock stay current.
   // If the check fails the regular app is shown rather than locking the user out.
   useEffect(() => {
-    if (!user?.isAnveshanUser || !user.id) return
+    if (!user?.isAnveshanUser || !user.id) return;
+    // Skip milestone probe while user still needs to accept consent so ConsentGuard
+    // doesn't block the shell before the consent modal can open.
+    if (user.consentGiven === false) {
+      setMilestoneChecked(true);
+      return;
+    }
 
     questionApi.getMyAnveshanMilestone()
       .then((data) => {
@@ -65,7 +71,7 @@ export function PublicLayout() {
       })
       .catch(() => undefined)
       .finally(() => setMilestoneChecked(true))
-  }, [user?.id, user?.isAnveshanUser, location.pathname, progressVersion])
+  }, [user?.id, user?.isAnveshanUser, user?.consentGiven, location.pathname, progressVersion])
 
   const showProgressBanner = !!milestone && !milestone.submissionsCompleted && !progressBannerDismissed && !onAnswersPage
 

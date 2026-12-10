@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import {
   Check,
   FileText,
@@ -13,6 +13,7 @@ import {
   type LegalDocumentType,
 } from "@/api/client";
 import { useAuth } from "@/context/AuthContext";
+import { consentRequiredEmitter } from "@/events/consentRequiredEvents";
 import {
   formatEffectiveDate,
   invalidateActiveLegalDocumentsCache,
@@ -46,13 +47,17 @@ export function LegalReconsentModal() {
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  // Skip for non-public users and Anveshan users who haven't completed their initial onboarding modal yet.
-  const shouldCheck =
-    !!user &&
-    user.role === "user" &&
-    !(user.isAnveshanUser && !user.consentGiven);
+  // Skip for non-public users and first-time Anveshan users waiting on AnveshanWelcomeModal.
+  const waitingOnFirstTimeAnveshan =
+    !!user?.isAnveshanUser &&
+    user.consentGiven === false &&
+    !user.acceptedTermsVersion &&
+    !user.acceptedPrivacyVersion;
 
-  useEffect(() => {
+  const shouldCheck =
+    !!user && user.role === "user" && !waitingOnFirstTimeAnveshan;
+
+  const checkConsentStatus = useCallback(() => {
     if (!shouldCheck) {
       setOpen(false);
       return;
@@ -81,7 +86,20 @@ export function LegalReconsentModal() {
     return () => {
       cancelled = true;
     };
-  }, [shouldCheck, user?.id, user?.consentGiven]);
+  }, [shouldCheck]);
+
+  useEffect(() => {
+    return checkConsentStatus();
+  }, [checkConsentStatus, user?.id, user?.consentGiven]);
+
+  // Immediately re-check and open the modal if any API call returns 403 CONSENT_REQUIRED mid-session.
+  useEffect(() => {
+    if (!shouldCheck) return;
+    return consentRequiredEmitter.on(() => {
+      updateUser({ consentGiven: false });
+      checkConsentStatus();
+    });
+  }, [shouldCheck, checkConsentStatus, updateUser]);
 
   if (!open || pendingDocs.length === 0) return null;
 

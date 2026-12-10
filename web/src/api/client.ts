@@ -51,6 +51,10 @@ import {
   endSession,
   parseAccountLocked,
 } from "@/events/accountLockedEvents";
+import {
+  consentRequiredEmitter,
+  isConsentRequiredError,
+} from "@/events/consentRequiredEvents";
 import { anveshanProgressEmitter } from "@/events/anveshanProgressEvents";
 
 import { getAnveshanScope } from "@/lib/anveshanMode";
@@ -359,6 +363,11 @@ async function handleResponse<T>(res: Response): Promise<T> {
     if (res.status === 423) {
       const locked = parseAccountLocked(data);
       if (locked) accountLockedEmitter.emit(locked);
+    }
+
+    // 403 CONSENT_REQUIRED — a new legal policy requires re-acceptance.
+    if (isConsentRequiredError(res.status, data)) {
+      consentRequiredEmitter.emit();
     }
 
     const err: Error & { status: number; data: unknown } = Object.assign(
@@ -2184,7 +2193,6 @@ export interface UpdateLegalDocumentPayload {
   effectiveDate?: string;
   summaryOfChanges?: string | null;
   requiresReconsent?: boolean;
-  notifyUsersByEmail?: boolean;
   sections?: Array<{ id?: string; title: string; body: string; order?: number }>;
 }
 

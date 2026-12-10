@@ -23,6 +23,7 @@ import {
   UserRole,
 } from "../../shared/classes/enums";
 import { Public } from "../../shared/middleware/decorators/public.decorator";
+import { SkipConsentCheck } from "../../shared/middleware/decorators/skip-consent-check.decorator";
 import { Roles } from "../../shared/middleware/decorators/roles.decorator";
 import { JwtAuthGuard } from "../../shared/middleware/guards/jwt-auth.guard";
 import { RolesGuard } from "../../shared/middleware/guards/roles.guard";
@@ -99,6 +100,7 @@ export class LegalDocumentsController {
     return this.legalDocumentsService.getActiveByType(type);
   }
 
+  @SkipConsentCheck()
   @UseGuards(JwtAuthGuard)
   @Get("legal-documents/consent-status")
   @HttpCode(HttpStatus.OK)
@@ -106,6 +108,7 @@ export class LegalDocumentsController {
     return this.legalDocumentsService.getConsentStatus(req.user.id);
   }
 
+  @SkipConsentCheck()
   @UseGuards(JwtAuthGuard)
   @Post("legal-documents/accept")
   @HttpCode(HttpStatus.OK)

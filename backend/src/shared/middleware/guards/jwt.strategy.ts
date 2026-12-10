@@ -112,6 +112,7 @@ async validate(payload: JwtPayload) {
       bannedAt: user.bannedAt,
       name: user.name,
       isAnveshanUser: user.isAnveshanUser,
+      consentGiven: !!user.consentGiven,
     };
   }
 }

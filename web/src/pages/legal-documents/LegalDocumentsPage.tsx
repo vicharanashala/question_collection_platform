@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
-  AlertTriangle,
   ArrowDown,
   ArrowUp,
   CheckCircle2,
@@ -54,7 +53,6 @@ interface EditableSection {
 interface EditorState {
   mode: "create" | "edit";
   editingId?: string;
-  editingStatus?: LegalDocumentRecord["status"];
   type: LegalDocumentType;
   version: string;
   title: string;
@@ -189,18 +187,17 @@ export function LegalDocumentsPage() {
   }
 
   function openEditEditor(doc: LegalDocumentRecord) {
+    if (doc.status !== "draft") return;
     setEditor({
       mode: "edit",
       editingId: doc.id,
-      editingStatus: doc.status,
       type: doc.type,
       version: doc.version,
       title: doc.title,
       effectiveDate: toDateInputValue(doc.effectiveDate),
       summaryOfChanges: doc.summaryOfChanges ?? "",
       requiresReconsent: doc.requiresReconsent,
-      // Default ON for drafts and for Privacy Policy updates; OFF for live Terms typo fixes.
-      notifyUsersByEmail: doc.status === "draft" || doc.type === "privacy",
+      notifyUsersByEmail: true,
       sections:
         doc.sections.length > 0
           ? doc.sections.map((s) => ({
@@ -325,19 +322,16 @@ export function LegalDocumentsPage() {
           toast.success(`Draft v${editor.version.trim()} saved`);
         }
       } else if (editor.editingId) {
-        const updated = await legalDocumentsApi.adminUpdate(editor.editingId, {
-          ...(editor.editingStatus === "draft" ? { version: editor.version.trim() } : {}),
+        await legalDocumentsApi.adminUpdate(editor.editingId, {
+          version: editor.version.trim(),
           title: editor.title.trim(),
           effectiveDate: new Date(`${editor.effectiveDate}T00:00:00.000Z`).toISOString(),
           summaryOfChanges: editor.summaryOfChanges.trim() || null,
           requiresReconsent: editor.requiresReconsent,
-          ...(editor.editingStatus === "published"
-            ? { notifyUsersByEmail: editor.notifyUsersByEmail }
-            : {}),
           sections: cleanedSections,
         });
 
-        if (publishImmediately && editor.editingStatus === "draft") {
+        if (publishImmediately) {
           const published = await legalDocumentsApi.adminPublish(editor.editingId, {
             requiresReconsent: editor.requiresReconsent,
             summaryOfChanges: editor.summaryOfChanges.trim() || undefined,
@@ -345,10 +339,6 @@ export function LegalDocumentsPage() {
           });
           toast.success(
             `${published.title} v${published.version} is now live.${formatEmailToastSuffix(published)}`,
-          );
-        } else if (editor.editingStatus === "published") {
-          toast.success(
-            `Live v${editor.version} updated.${formatEmailToastSuffix(updated)}`,
           );
         } else {
           toast.success(`Draft v${editor.version.trim()} updated`);
@@ -555,7 +545,7 @@ export function LegalDocumentsPage() {
                       Preview
                     </Button>
 
-                    {(isDraft || isPublished) && (
+                    {isDraft && (
                       <Button
                         variant="outline"
                         size="sm"
@@ -563,7 +553,7 @@ export function LegalDocumentsPage() {
                         className="gap-1.5"
                       >
                         <Pencil className="h-3.5 w-3.5" />
-                        {isPublished ? "Edit (Typo Fix)" : "Edit"}
+                        Edit
                       </Button>
                     )}
 
@@ -623,38 +613,22 @@ export function LegalDocumentsPage() {
                 <DialogTitle>
                   {editor.mode === "create"
                     ? `New ${editor.type === "terms" ? "Terms of Service" : "Privacy Policy"} Draft`
-                    : editor.editingStatus === "published"
-                      ? `Edit Live ${editor.title} (v${editor.version})`
-                      : `Edit Draft ${editor.title} (v${editor.version})`}
+                    : `Edit Draft ${editor.title} (v${editor.version})`}
                 </DialogTitle>
                 <DialogDescription>
-                  {editor.editingStatus === "published"
-                    ? "In-place edits update the active live document directly for minor typo or formatting fixes."
-                    : "Edit metadata and sections below. Drafts remain hidden from users until published."}
+                  Edit metadata and sections below. Drafts remain hidden from
+                  users until published. Once published, a version is locked and
+                  future changes require publishing a new version.
                 </DialogDescription>
               </DialogHeader>
 
               <div className="flex-1 space-y-5 overflow-y-auto px-6 py-5">
-                {editor.editingStatus === "published" && (
-                  <div className="flex items-start gap-2.5 rounded-lg border border-amber-200 bg-amber-50/70 p-3 text-xs text-amber-900 dark:border-amber-900/50 dark:bg-amber-950/30 dark:text-amber-200">
-                    <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
-                    <p>
-                      You are editing the <strong>live published version</strong>{" "}
-                      in-place (intended for minor typo fixes). Existing users will{" "}
-                      <strong>not</strong> be forced to re-accept for in-place
-                      edits. For material legal changes, cancel and use{" "}
-                      <strong>Clone Draft</strong> to publish a new version instead.
-                    </p>
-                  </div>
-                )}
-
                 <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
                   <div className="space-y-1.5">
                     <Label htmlFor="legal-version">Version *</Label>
                     <Input
                       id="legal-version"
                       value={editor.version}
-                      disabled={editor.editingStatus === "published"}
                       onChange={(e) =>
                         setEditor({ ...editor, version: e.target.value })
                       }
@@ -727,9 +701,8 @@ export function LegalDocumentsPage() {
                         Notify users via email
                       </p>
                       <p className="text-xs text-text-secondary">
-                        {editor.editingStatus === "published"
-                          ? "Send an email notice about this policy update to all users with a linked email address."
-                          : "When published, automatically email all active users with a linked email address about the updated policy."}
+                        When published, automatically email all active users
+                        with a linked email address about the updated policy.
                       </p>
                     </div>
                     <Switch
@@ -847,45 +820,26 @@ export function LegalDocumentsPage() {
                 >
                   Cancel
                 </Button>
-                {editor.editingStatus === "published" ? (
-                  <Button
-                    disabled={saving}
-                    onClick={() => void handleSaveEditor(false)}
-                    className="gap-1.5 bg-emerald-600 text-white hover:bg-emerald-700"
-                  >
-                    {saving ? (
-                      <Loader2 className="h-4 w-4 animate-spin" />
-                    ) : (
-                      <Rocket className="h-4 w-4" />
-                    )}
-                    Save Live Changes
-                  </Button>
-                ) : (
-                  <>
-                    <Button
-                      variant="outline"
-                      disabled={saving}
-                      onClick={() => void handleSaveEditor(false)}
-                    >
-                      {saving && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-                      {editor.mode === "create"
-                        ? "Save as Draft"
-                        : "Save Draft"}
-                    </Button>
-                    <Button
-                      disabled={saving}
-                      onClick={() => void handleSaveEditor(true)}
-                      className="gap-1.5 bg-emerald-600 text-white hover:bg-emerald-700"
-                    >
-                      {saving ? (
-                        <Loader2 className="h-4 w-4 animate-spin" />
-                      ) : (
-                        <Rocket className="h-4 w-4" />
-                      )}
-                      Save &amp; Publish
-                    </Button>
-                  </>
-                )}
+                <Button
+                  variant="outline"
+                  disabled={saving}
+                  onClick={() => void handleSaveEditor(false)}
+                >
+                  {saving && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+                  {editor.mode === "create" ? "Save as Draft" : "Save Draft"}
+                </Button>
+                <Button
+                  disabled={saving}
+                  onClick={() => void handleSaveEditor(true)}
+                  className="gap-1.5 bg-emerald-600 text-white hover:bg-emerald-700"
+                >
+                  {saving ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : (
+                    <Rocket className="h-4 w-4" />
+                  )}
+                  Save &amp; Publish
+                </Button>
               </DialogFooter>
             </>
           )}
@@ -958,7 +912,7 @@ export function LegalDocumentsPage() {
           if (!open && !saving) setPublishTarget(null);
         }}
       >
-        <DialogContent className="sm:max-w-md">
+        <DialogContent className="sm:max-w-md p-2">
           {publishTarget && (
             <>
               <DialogHeader>

@@ -49,6 +49,7 @@ describe("LegalDocumentsService", () => {
     findOne: jest.fn(),
     find: jest.fn().mockResolvedValue([]),
     update: jest.fn(),
+    updateMany: jest.fn().mockResolvedValue({ affected: 0 }),
   };
 
   const emailService = {
@@ -199,38 +200,42 @@ describe("LegalDocumentsService", () => {
   });
 
   describe("update", () => {
-    it("allows in-place typo edits on a PUBLISHED document when version is unchanged", async () => {
-      const published = makeDoc({
-        status: LegalDocumentStatus.PUBLISHED,
-        version: "1.0",
+    it("updates a DRAFT document cleanly", async () => {
+      const draft = makeDoc({
+        status: LegalDocumentStatus.DRAFT,
+        version: "1.1",
       });
       const updated = {
-        ...published,
-        sections: [{ id: "1", title: "Introduction", body: "Fixed typo.", order: 1 }],
+        ...draft,
+        sections: [{ id: "1", title: "Introduction", body: "Updated draft.", order: 1 }],
       };
-      legalDocModel.findOne.mockResolvedValueOnce(published);
+      legalDocModel.findOne.mockResolvedValueOnce(draft);
       legalDocModel.findByIdAndUpdate.mockReturnValueOnce(makeLeanQuery(updated));
 
       const res = await service.update(
         sampleId,
         {
-          version: "1.0",
-          sections: [{ title: "Introduction", body: "Fixed typo." }],
+          version: "1.1",
+          sections: [{ title: "Introduction", body: "Updated draft." }],
         },
         "admin-1",
       );
 
-      expect(res.sections[0].body).toBe("Fixed typo.");
-      expect(res.status).toBe(LegalDocumentStatus.PUBLISHED);
+      expect(res.sections[0].body).toBe("Updated draft.");
+      expect(res.status).toBe(LegalDocumentStatus.DRAFT);
     });
 
-    it("rejects renaming the version of a PUBLISHED document", async () => {
+    it("rejects editing a PUBLISHED document", async () => {
       legalDocModel.findOne.mockResolvedValueOnce(
         makeDoc({ status: LegalDocumentStatus.PUBLISHED, version: "1.0" }),
       );
 
       await expect(
-        service.update(sampleId, { version: "1.1" }, "admin-1"),
+        service.update(
+          sampleId,
+          { sections: [{ title: "Introduction", body: "Attempted live edit" }] },
+          "admin-1",
+        ),
       ).rejects.toThrow(BadRequestException);
     });
 
@@ -279,6 +284,38 @@ describe("LegalDocumentsService", () => {
       expect(res.status).toBe(LegalDocumentStatus.PUBLISHED);
       expect(res.requiresReconsent).toBe(true);
       expect(res.emailNotification).toEqual({ triggered: true, recipientCount: 0 });
+      expect(userRepo.updateMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          role: "user",
+          consentGiven: true,
+        }),
+        { $set: { consentGiven: false } },
+        mockSession,
+      );
+    });
+
+    it("does not reset users consentGiven when publishing with requiresReconsent = false", async () => {
+      const draft = makeDoc({
+        status: LegalDocumentStatus.DRAFT,
+        version: "1.0.1",
+        requiresReconsent: false,
+      });
+      const published = makeDoc({
+        status: LegalDocumentStatus.PUBLISHED,
+        version: "1.0.1",
+        requiresReconsent: false,
+      });
+      legalDocModel.findOne.mockReturnValueOnce(makeLeanQuery(draft));
+      legalDocModel.updateMany.mockResolvedValueOnce({ modifiedCount: 1 });
+      legalDocModel.findByIdAndUpdate.mockReturnValueOnce(makeLeanQuery(published));
+
+      const res = await service.publish(sampleId, "admin-1", {
+        requiresReconsent: false,
+        notifyUsersByEmail: false,
+      });
+
+      expect(res.requiresReconsent).toBe(false);
+      expect(userRepo.updateMany).not.toHaveBeenCalled();
     });
 
     it("emails active users with deduplicated linked emails when publishing a privacy policy", async () => {
@@ -453,11 +490,13 @@ describe("LegalDocumentsService", () => {
       userRepo.findOne
         .mockResolvedValueOnce({
           _id: "user-1",
+          consentGiven: false,
           acceptedTermsVersion: "1.0",
           acceptedPrivacyVersion: "1.0",
         })
         .mockResolvedValueOnce({
           _id: "user-1",
+          consentGiven: true,
           acceptedTermsVersion: "2.0",
           acceptedTermsDocId: termsId,
           acceptedPrivacyVersion: "1.0",

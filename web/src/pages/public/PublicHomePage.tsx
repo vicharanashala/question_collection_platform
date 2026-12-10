@@ -265,7 +265,13 @@ export function PublicHomePage() {
   const isAnveshanUser = !!user?.isAnveshanUser;
   const showPayments = canAccessPayments(user);
   const [editWindowSec, setEditWindowSec] = useState<number>(0);
-  const showAnveshanModal = !!user?.isAnveshanUser && user?.consentGiven === false;
+  // Only show the first-time Anveshan welcome modal if the user has never accepted any policy version yet.
+  // Returning Anveshan users whose consentGiven was reset by a new policy publish see LegalReconsentModal instead.
+  const showAnveshanModal =
+    !!user?.isAnveshanUser &&
+    user?.consentGiven === false &&
+    !user?.acceptedTermsVersion &&
+    !user?.acceptedPrivacyVersion;
   const locationState = location.state as { mobileNumber?: string } | null;
   const postOtpMobile = locationState?.mobileNumber
     ? locationState.mobileNumber.replace(/\D/g, "").slice(-10)
@@ -277,6 +283,11 @@ export function PublicHomePage() {
 
   const [editWindow, setEditWindow] = useState(false);
   useEffect(() => {
+    // Wait until consent is given so ConsentGuard doesn't reject initial dashboard calls.
+    if (user?.role === "user" && user.consentGiven === false) {
+      setLoading(false);
+      return;
+    }
     let alive = true;
     setLoading(true);
     Promise.allSettled([
@@ -313,11 +324,11 @@ export function PublicHomePage() {
     return () => {
       alive = false;
     };
-  }, []);
+  }, [user?.consentGiven]);
 
   // Loads crop, weed, pest and disease submission counts for Anveshan users.
   useEffect(() => {
-    if (!isAnveshanUser) return;
+    if (!isAnveshanUser || user?.consentGiven === false) return;
     let alive = true;
     setAgriCountsLoading(true);
     agriEntityApi
@@ -332,7 +343,7 @@ export function PublicHomePage() {
     return () => {
       alive = false;
     };
-  }, [isAnveshanUser]);
+  }, [isAnveshanUser, user?.consentGiven]);
 
   const greeting = (() => {
     const h = new Date().getHours();

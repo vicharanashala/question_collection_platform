@@ -293,8 +293,15 @@ export class LegalDocumentsService implements OnModuleInit {
       }
     }
 
+    // Anti-deadlock safeguard: if ConsentGuard is blocking this user because
+    // consentGiven is false, surface active published policies so they can accept.
+    if (user.consentGiven !== true && pendingDocuments.length === 0) {
+      if (active.terms) pendingDocuments.push(active.terms);
+      if (active.privacy) pendingDocuments.push(active.privacy);
+    }
+
     return {
-      needsReconsent: pendingDocuments.length > 0,
+      needsReconsent: pendingDocuments.length > 0 || user.consentGiven !== true,
       pendingDocuments,
       acceptedTermsVersion: user.acceptedTermsVersion ?? null,
       acceptedPrivacyVersion: user.acceptedPrivacyVersion ?? null,
@@ -320,7 +327,6 @@ export class LegalDocumentsService implements OnModuleInit {
     const active = await this.getActive();
     const now = new Date();
     const userUpdate: Record<string, unknown> = {
-      consentGiven: true,
       consentTimestamp: now,
     };
     const logsToInsert: Array<Partial<UserConsentLog>> = [];
@@ -330,6 +336,11 @@ export class LegalDocumentsService implements OnModuleInit {
       documentId: string;
     }> = [];
 
+    let nextTermsVersion = user.acceptedTermsVersion ?? null;
+    let nextTermsDocId = user.acceptedTermsDocId ?? null;
+    let nextPrivacyVersion = user.acceptedPrivacyVersion ?? null;
+    let nextPrivacyDocId = user.acceptedPrivacyDocId ?? null;
+
     for (const type of uniqueTypes) {
       const doc = type === LegalDocumentType.TERMS ? active.terms : active.privacy;
       if (!doc) continue;
@@ -338,10 +349,14 @@ export class LegalDocumentsService implements OnModuleInit {
         userUpdate.acceptedTermsVersion = doc.version;
         userUpdate.acceptedTermsDocId = doc.id;
         userUpdate.acceptedTermsAt = now;
+        nextTermsVersion = doc.version;
+        nextTermsDocId = doc.id;
       } else {
         userUpdate.acceptedPrivacyVersion = doc.version;
         userUpdate.acceptedPrivacyDocId = doc.id;
         userUpdate.acceptedPrivacyAt = now;
+        nextPrivacyVersion = doc.version;
+        nextPrivacyDocId = doc.id;
       }
 
       logsToInsert.push({
@@ -360,6 +375,20 @@ export class LegalDocumentsService implements OnModuleInit {
         version: doc.version,
         documentId: doc.id,
       });
+    }
+
+    const termsSatisfied =
+      !active.terms?.requiresReconsent ||
+      nextTermsDocId === active.terms.id ||
+      nextTermsVersion === active.terms.version;
+    const privacySatisfied =
+      !active.privacy?.requiresReconsent ||
+      nextPrivacyDocId === active.privacy.id ||
+      nextPrivacyVersion === active.privacy.version;
+
+    // Only mark consentGiven = true once all required live policies have been accepted.
+    if (termsSatisfied && privacySatisfied) {
+      userUpdate.consentGiven = true;
     }
 
     await this.userRepo.update(user._id, userUpdate);
@@ -515,6 +544,12 @@ export class LegalDocumentsService implements OnModuleInit {
       throw new NotFoundException("Legal document not found");
     }
 
+    if (existing.status === LegalDocumentStatus.PUBLISHED) {
+      throw new BadRequestException(
+        "Published versions cannot be edited. Create a new draft version and publish it instead.",
+      );
+    }
+
     if (existing.status === LegalDocumentStatus.ARCHIVED) {
       throw new BadRequestException(
         "Archived versions are read-only for audit compliance. Clone it into a new draft to make changes.",
@@ -527,14 +562,6 @@ export class LegalDocumentsService implements OnModuleInit {
 
     if (dto.version !== undefined) {
       const nextVersion = dto.version.trim();
-      if (
-        existing.status === LegalDocumentStatus.PUBLISHED &&
-        nextVersion !== existing.version
-      ) {
-        throw new BadRequestException(
-          "Cannot rename the version of a published document. Create a new draft to publish a new version.",
-        );
-      }
       if (nextVersion !== existing.version) {
         const dup = await this.legalDocModel
           .findOne({
@@ -574,17 +601,7 @@ export class LegalDocumentsService implements OnModuleInit {
     if (!updated) {
       throw new NotFoundException("Legal document not found");
     }
-    const serialized = this.serialize(updated as LegalDocument);
-
-    if (
-      existing.status === LegalDocumentStatus.PUBLISHED &&
-      dto.notifyUsersByEmail === true
-    ) {
-      serialized.emailNotification =
-        await this.notifyUsersOfPolicyUpdate(serialized);
-    }
-
-    return serialized;
+    return this.serialize(updated as LegalDocument);
   }
 
   async publish(
@@ -649,13 +666,31 @@ export class LegalDocumentsService implements OnModuleInit {
           nextFields.summaryOfChanges = dto.summaryOfChanges.trim() || null;
         }
 
-        return this.legalDocModel
+        const updatedDoc = await this.legalDocModel
           .findByIdAndUpdate(
             objectId,
             { $set: nextFields },
             { new: true, session },
           )
           .lean();
+
+        const effectiveRequiresReconsent =
+          dto?.requiresReconsent ?? !!target.requiresReconsent;
+        if (updatedDoc && effectiveRequiresReconsent) {
+          // Reset consentGiven = false for public users so ConsentGuard blocks
+          // application access until they review and accept the newly published policy.
+          await this.userRepo.updateMany(
+            {
+              role: UserRole.USER,
+              isDeleted: { $ne: true },
+              consentGiven: true,
+            },
+            { $set: { consentGiven: false } } as Record<string, unknown>,
+            session,
+          );
+        }
+
+        return updatedDoc;
       },
     );
 
