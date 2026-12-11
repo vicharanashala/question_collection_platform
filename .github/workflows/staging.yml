@@ -50,6 +50,7 @@ jobs:
         env:
           VITE_APP_ENV: staging
           VITE_ANVESHAN_URL_STAGING: ${{ vars.VITE_ANVESHAN_URL_STAGING }}
+          VITE_IS_ENABLED_ANVESHAN: ${{ vars.VITE_IS_ENABLED_ANVESHAN || 'false' }}
 
       - name: Upload web dist artifact
         uses: actions/upload-artifact@v4
@@ -125,6 +126,7 @@ jobs:
           project_id: ${{ env.PROJECT_ID }}
           env_vars: |
             NODE_ENV=staging
+            IS_ENABLED_ANVESHAN=${{ vars.IS_ENABLED_ANVESHAN || 'false' }}
             ANSWER_SCORING_ENABLED=${{ vars.ANSWER_SCORING_ENABLED_STAGING || 'false' }}
             GDB_DUPLICATE_CHECK_ENABLED=${{ vars.GDB_DUPLICATE_CHECK_ENABLED_STAGING || 'false' }}
             ANVESHAN_ANNADATHA_AUTH_KEY=${{ secrets.ANVESHAN_ANNADATHA_AUTH_KEY }}

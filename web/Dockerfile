@@ -10,6 +10,9 @@ RUN npm ci
 
 COPY . .
 
+ARG VITE_IS_ENABLED_ANVESHAN=false
+ENV VITE_IS_ENABLED_ANVESHAN=$VITE_IS_ENABLED_ANVESHAN
+
 RUN npm run build
 
 # ================================

@@ -138,6 +138,10 @@ describe('AuthService', () => {
           useFactory: mockRateLimitCounterService,
         },
         { provide: AdminService, useFactory: mockAdminService },
+        { provide: REPOSITORY_TOKENS.Candidate, useValue: { findByPhone: jest.fn().mockResolvedValue(null) } },
+        { provide: AnveshanProgressService, useValue: { getProgressForUsers: jest.fn() } },
+        { provide: SessionService, useValue: { create: jest.fn() } },
+        { provide: EmailService, useValue: { sendSyncEmailToUser: jest.fn() } },
       ],
     }).compile();
 

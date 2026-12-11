@@ -19,10 +19,11 @@ const scoringEnabledMock = isAnswerScoringEnabled as jest.MockedFunction<typeof 
 
 // Staging and development need 5 questions; tests run outside production.
 const REQUIRED_QUESTIONS = 5;
-const USER_ID = 'user-1';
+const USER_ID = '507f1f77bcf86cd799439011';
 
 const buildQuestions = (answered = 0) =>
   Array.from({ length: REQUIRED_QUESTIONS }, (_, i) => ({
+    _id: `q-${i}`,
     id: `q-${i}`,
     questionText: `Question ${i}`,
     isAnswerSubmitted: i < answered,
