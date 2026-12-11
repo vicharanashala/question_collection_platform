@@ -6,8 +6,8 @@ import { UserRole } from '../../shared/classes/enums';
 import { UserService } from '../user/user.service';
 
 const anveshan = [
-  { id: 'u1', name: 'Asha', mobileNumber: '9000000001' },
-  { id: 'u2', name: 'Bala', mobileNumber: '9000000002' },
+  { _id: 'u1', id: 'u1', name: 'Asha', mobileNumber: '9000000001' },
+  { _id: 'u2', id: 'u2', name: 'Bala', mobileNumber: '9000000002' },
 ];
 
 describe('AgriEntitiesService staff listing and export', () => {
@@ -68,7 +68,7 @@ describe('AgriEntitiesService staff listing and export', () => {
   it('lists entities without a submission location using the repository order', async () => {
     const entity = { id: 'e1', userId: 'u1', createdAt: new Date('2026-01-01'), submissionLocation: null };
     repo.findOrderedBySubmission.mockResolvedValue({ data: [entity], total: 1 });
-    userRepo.findAll.mockResolvedValue([{ id: 'u1', name: 'Asha', username: null, mobileNumber: '9000000001' }]);
+    userRepo.findAll.mockResolvedValue([{ _id: 'u1', id: 'u1', name: 'Asha', username: null, mobileNumber: '9000000001' }]);
 
     const result = await service.listAll({}, UserRole.ADMIN);
 
@@ -95,7 +95,7 @@ describe('AgriEntitiesService staff listing and export', () => {
   it('searches users by name or mobile number', async () => {
     userRepo.findAll.mockResolvedValue([anveshan[1]]);
 
-    expect(await service.searchUsers({ search: 'bal' })).toEqual([anveshan[1]]);
+    expect(await service.searchUsers({ search: 'bal' })).toEqual([{ id: 'u2', name: 'Bala', mobileNumber: '9000000002' }]);
     expect(userRepo.findAll).toHaveBeenCalledWith(
       { $or: [{ name: { $regex: 'bal', $options: 'i' } }, { mobileNumber: { $regex: 'bal', $options: 'i' } }] },
       expect.objectContaining({ pagination: expect.objectContaining({ limit: 100 }) }),

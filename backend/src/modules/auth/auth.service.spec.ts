@@ -138,6 +138,10 @@ describe('AuthService', () => {
           useFactory: mockRateLimitCounterService,
         },
         { provide: AdminService, useFactory: mockAdminService },
+        { provide: REPOSITORY_TOKENS.Candidate, useValue: { findByPhone: jest.fn().mockResolvedValue(null) } },
+        { provide: AnveshanProgressService, useValue: { getProgressForUsers: jest.fn() } },
+        { provide: SessionService, useValue: { create: jest.fn() } },
+        { provide: EmailService, useValue: { sendSyncEmailToUser: jest.fn() } },
       ],
     }).compile();
 
@@ -600,6 +604,7 @@ describe('AuthService', () => {
 // Separate setup with every AuthService dependency, so these tests do not depend on
 // the provider list above.
 describe('AuthService email OTP', () => {
+  const originalEnv = { ...process.env };
   const otp = '123456';
   const email = 'farmer@example.com';
 
@@ -648,7 +653,12 @@ describe('AuthService email OTP', () => {
     for (const value of rest) userRepo.findOne.mockResolvedValueOnce(value);
   };
 
+  afterEach(() => {
+    process.env = { ...originalEnv };
+  });
+
   beforeEach(async () => {
+    process.env.IS_ENABLED_ANVESHAN = 'true';
     userRepo = {
       findOne: jest.fn(),
       update: jest.fn(),
@@ -836,6 +846,25 @@ describe('AuthService email OTP', () => {
       });
       expect(userRepo.update).not.toHaveBeenCalled();
       expect(emailService.sendSyncEmailToUser).not.toHaveBeenCalled();
+    });
+
+    it('skips Anveshan email lookup when IS_ENABLED_ANVESHAN=false', async () => {
+      process.env.IS_ENABLED_ANVESHAN = 'false';
+      userRepo.findOne.mockResolvedValueOnce(
+        makeUserWithEmailOtp(EmailOtpPurpose.EMAIL_LOGIN, {
+          email: null,
+          emailVerifiedAt: null,
+        }),
+      );
+      anveshanRepo.findByPhone.mockResolvedValue({
+        email: 'farmer@example.com',
+        current_phase: 'module',
+      });
+
+      await expect(
+        service.requestEmailLoginFallback('9876543210'),
+      ).rejects.toThrow('No email is linked with this account.');
+      expect(anveshanRepo.findByPhone).not.toHaveBeenCalled();
     });
 
     it('emails a login OTP to the linked address', async () => {

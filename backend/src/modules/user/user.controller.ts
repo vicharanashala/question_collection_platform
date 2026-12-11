@@ -17,7 +17,10 @@ import { JwtAuthGuard } from '../../shared/middleware/guards/jwt-auth.guard';
 import { Request } from 'express';
 import { CacheInvalidate } from '../../shared/database/cache/decorators/cache-invalidate.decorator';
 import { Cacheable } from '../../shared/database/cache/decorators/cacheable.decorator';
-import { ApiKeyAuth } from '../../shared/middleware/decorators/api-key-auth.decorator';
+import { ApiKeyGuard } from '../../shared/middleware/guards/api-key.guard';
+import { AnveshanEnabledGuard } from '../../shared/middleware/guards/anveshan-enabled.guard';
+import { RequireAnveshanEnabled } from '../../shared/middleware/decorators/anveshan-enabled.decorator';
+import { SkipJwtAuth } from '../auth/decorators/skip-jwt-auth.decorator';
 import { Types } from 'mongoose';
 
 interface AuthenticatedRequest extends Request {
@@ -81,7 +84,8 @@ export class UserController {
    * Authenticated via x-api-key header (no JWT required).
    */
   @Get(':mobileNumber/anveshan/check-completion')
-  @ApiKeyAuth()
+  @SkipJwtAuth()
+  @UseGuards(AnveshanEnabledGuard, ApiKeyGuard)
   @HttpCode(HttpStatus.OK)
   async getAnveshanProgress(@Param('mobileNumber') mobileNumber: string) {
     return this.userService.getAnveshanProgress(mobileNumber);
@@ -126,6 +130,7 @@ export class UserController {
    * Re-fetches the user's Anveshan record and updates name, state and district if they changed.
    */
   @Post('me/anveshan/refresh')
+  @RequireAnveshanEnabled()
   @HttpCode(HttpStatus.OK)
   @CacheInvalidate('user:*')
   async refreshFromAnveshan(@Req() req: AuthenticatedRequest) {

@@ -13,6 +13,7 @@ import { useLanguage } from '@/hooks/useLanguage'
 import { LanguageSwitcher } from '@/components/LanguageSwitcher'
 import { SignOutDialog } from '@/components/SignOutDialog'
 import { isEndUser } from '@/lib/roles'
+import { IS_ENABLED_ANVESHAN } from '@/config/features'
 
 interface HeaderProps {
   /** Open the mobile drawer. Wired up by `AppLayout`; only used on small screens. */
@@ -98,15 +99,17 @@ export function Header({ onOpenMobileNav }: HeaderProps) {
         {/* Staff data scopes: Anveshan users and tester accounts. Each limits every supported page. */}
         {!isEndUser(user) && (
           <>
-            <ModeSelect
-              ariaLabel="Anveshan mode"
-              icon={Sprout}
-              value={anveshanScope}
-              onChange={setAnveshanScope}
-              labels={{ all: 'All users', only: 'Anveshan users', exclude: 'Non-Anveshan users' }}
-              activeClass="text-emerald-500"
-              activeTint="rgba(16, 185, 129, 0.15)"
-            />
+            {IS_ENABLED_ANVESHAN && (
+              <ModeSelect
+                ariaLabel="Anveshan mode"
+                icon={Sprout}
+                value={anveshanScope}
+                onChange={setAnveshanScope}
+                labels={{ all: 'All users', only: 'Anveshan users', exclude: 'Non-Anveshan users' }}
+                activeClass="text-emerald-500"
+                activeTint="rgba(16, 185, 129, 0.15)"
+              />
+            )}
             <ModeSelect
               ariaLabel="Tester mode"
               icon={FlaskConical}

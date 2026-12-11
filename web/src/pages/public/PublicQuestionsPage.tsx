@@ -16,6 +16,7 @@ import { useRelativeTime } from '@/components/submissions/useRelativeTime'
 import { SubmissionTypeTabs, parseSubmissionTab, type SubmissionTab } from '@/components/agri-entity/SubmissionTypeTabs'
 import { AgriEntitySubmissionsList } from '@/components/agri-entity/AgriEntitySubmissionsList'
 import { AGRI_ENTITY_TYPES } from '@/constants/public'
+import { IS_ENABLED_ANVESHAN, isEffectiveAnveshanUser } from '@/config/features'
 import type { Question } from '@/types'
 
 const STATUS_TABS: { key: '' | 'pending' | 'approved' | 'rejected' | 'held' | 'moved_to_final'; labelKey: string }[] = [
@@ -55,7 +56,9 @@ export function PublicQuestionsPage() {
   const { t } = useTranslation()
   const { user } = useAuth()
   const [searchParams, setSearchParams] = useSearchParams()
-  const showAgriTabs = user?.isAnveshanUser || ['admin', 'curator', 'super_admin'].includes(user?.role ?? '')
+  const showAgriTabs =
+    IS_ENABLED_ANVESHAN &&
+    (isEffectiveAnveshanUser(user) || ['admin', 'curator', 'super_admin'].includes(user?.role ?? ''))
   const requestedTab = parseSubmissionTab(searchParams.get('tab'))
   const activeTab = showAgriTabs ? requestedTab : 'question'
   const typeLabel = activeTab === 'question'
@@ -121,7 +124,7 @@ function QuestionSubmissions() {
   const { t } = useTranslation()
   const { user } = useAuth()
   // Anveshan users do not see review status (pending, approved, …), so the filter and badges are hidden.
-  const hideStatus = !!user?.isAnveshanUser
+  const hideStatus = isEffectiveAnveshanUser(user)
   const formatDate = useRelativeTime()
   const [items, setItems] = useState<Question[]>([])
   const [loading, setLoading] = useState(true)

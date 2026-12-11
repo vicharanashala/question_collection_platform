@@ -4,6 +4,7 @@ import { ChangeRoleButton } from "@/components/ChangeRoleButton";
 import { useParams, useNavigate, useSearchParams } from "react-router-dom";
 import { adminApi, getErrorMessage, cache } from "@/api/client";
 import { useAuth } from "@/context/AuthContext";
+import { IS_ENABLED_ANVESHAN } from "@/config/features";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { UserDetailSkeleton } from "@/components/ui/skeleton";
@@ -567,7 +568,7 @@ export function UserDetailPage() {
 
   // Anveshan users have their own review page; ?classic=1 opens this account page instead.
   useEffect(() => {
-    if (user?.isAnveshanUser && !searchParams.has("classic"))
+    if (IS_ENABLED_ANVESHAN && user?.isAnveshanUser && !searchParams.has("classic"))
       navigate(`/users/${user.id}/anveshan`, { replace: true });
   }, [user, searchParams, navigate]);
 
@@ -1955,7 +1956,7 @@ export function UserDetailPage() {
               This will delete {user.name || user.mobileNumber} and hide all of
               their related data (questions, wallet, transactions, withdrawals,
               payment methods, notifications, reports,{" "}
-              {user.isAnveshanUser ? "feedbacks and Anveshan answers" : "and feedbacks"}). They will no longer be able to
+              {IS_ENABLED_ANVESHAN && user.isAnveshanUser ? "feedbacks and Anveshan answers" : "and feedbacks"}). They will no longer be able to
               log in.
             </DialogDescription>
           </DialogHeader>
@@ -1991,7 +1992,7 @@ export function UserDetailPage() {
               This restores {user.name || user.mobileNumber} and all data that
               was deleted with them (questions, wallet, transactions,
               withdrawals, payment methods, notifications, reports{" "}
-              {user.isAnveshanUser ? "feedbacks and Anveshan answers" : "and feedbacks"}). They will be able to
+              {IS_ENABLED_ANVESHAN && user.isAnveshanUser ? "feedbacks and Anveshan answers" : "and feedbacks"}). They will be able to
               log in again.
             </DialogDescription>
           </DialogHeader>

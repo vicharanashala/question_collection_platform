@@ -29,6 +29,7 @@ import { LanguageSwitcher } from '@/components/LanguageSwitcher'
 import { SignOutDialog } from '@/components/SignOutDialog'
 import { BrandLogo } from '@/components/BrandLogo'
 import { isEndUser } from '@/lib/roles'
+import { IS_ENABLED_ANVESHAN } from '@/config/features'
 
 // Mirror of `Sidebar.tsx` navItems — kept in sync so the mobile drawer
 // shows exactly what the desktop sidebar would for the active role.
@@ -36,9 +37,9 @@ const navItems = [
   { to: '/dashboard',      labelKey: 'nav.dashboard',      icon: LayoutDashboard, roles: ['user', 'curator', 'finance', 'distributor', 'admin', 'super_admin'] },
   { to: '/users',          labelKey: 'nav.userManagement', icon: Users,           roles: ['finance', 'admin', 'super_admin'] },
   { to: '/questions',      labelKey: 'nav.questions',      icon: MessageSquare,   roles: ['user', 'curator', 'admin', 'super_admin'] },
-  { to: '/agri-entities',  labelKey: 'nav.agriEntities',   icon: Sprout,          roles: ['curator', 'admin', 'super_admin'], defaultLabel: 'Agri Entities' },
+  { to: '/agri-entities',  labelKey: 'nav.agriEntities',   icon: Sprout,          roles: ['curator', 'admin', 'super_admin'], defaultLabel: 'Agri Entities', anveshanOnly: true },
   { to: '/reviews',        labelKey: 'nav.reviewQueue',    icon: CheckSquare,     roles: ['curator', 'super_admin'] },
-  { to: '/feedbacks',      labelKey: 'nav.feedbacks',      icon: Star,            roles: ['admin', 'super_admin'], defaultLabel: 'App Feedback' },
+  { to: '/feedbacks',      labelKey: 'nav.feedbacks',      icon: Star,            roles: ['admin', 'super_admin'], defaultLabel: 'App Feedback', anveshanOnly: true },
   { to: '/distributions',  labelKey: 'nav.distributions',  icon: Send,            roles: ['distributor', 'admin', 'super_admin'] },
   { to: '/withdrawals',    labelKey: 'nav.withdrawals',    icon: CreditCard,      roles: ['finance', 'admin', 'super_admin'] },
   { to: '/wallets',        labelKey: 'nav.wallets',        icon: Wallet,          roles: ['finance', 'admin', 'super_admin'] },
@@ -104,7 +105,8 @@ export function MobileNav({ open, onClose }: MobileNavProps) {
 
         {/* Nav links */}
         <nav className="flex-1 overflow-y-auto p-3 space-y-1">
-          {navItems.map(({ to, labelKey, icon: Icon, roles, defaultLabel, newFeature }) => {
+          {navItems.map(({ to, labelKey, icon: Icon, roles, defaultLabel, newFeature, anveshanOnly }) => {
+            if (anveshanOnly && !IS_ENABLED_ANVESHAN) return null
             if (!roles?.includes(user?.role as string)) return null
             return (
               <NavLink

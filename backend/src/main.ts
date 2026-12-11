@@ -13,7 +13,7 @@ import { installVmProxy } from './bootstrap/tailnetProxy.js';
 import { spaFallback } from './shared/middleware/spa-fallback.middleware';
 import { SignedUrlInterceptor } from './shared/middleware/interceptors/signed-url.interceptor';
 import { StorageService } from './modules/storage/storage.service';
-import { getAppEnvironment, isDeployed, isDevelopment, isProduction } from './config/environment';
+import { getAppEnvironment, isAnveshanEnabled, isDeployed, isDevelopment, isProduction } from './config/environment';
 
 // Validate required env vars before attempting to start.
 // These are eagerly evaluated during ConfigModule.forRoot() and would throw
@@ -80,7 +80,12 @@ function validateRequiredEnv(): void {
     }
   }
 
-  console.log(`[Bootstrap] Environment: ${getAppEnvironment()} — all required env vars present`);
+  const anveshanEnabled = isAnveshanEnabled();
+  if (anveshanEnabled && !process.env.ANVESHAN_DB_URL?.trim()) {
+    throw new Error('Missing required env var: ANVESHAN_DB_URL (required when IS_ENABLED_ANVESHAN=true)');
+  }
+
+  console.log(`[Bootstrap] Environment: ${getAppEnvironment()} (Anveshan: ${anveshanEnabled ? 'enabled' : 'disabled'}) — all required env vars present`);
 }
 
 async function bootstrap() {

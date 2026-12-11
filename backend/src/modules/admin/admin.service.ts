@@ -1,5 +1,6 @@
 import { isTesterCondition } from "../../shared/utils/tester.util";
 import { resolveUserIdScope } from "../../shared/utils/anveshan-mode.util";
+import { isAnveshanEnabled } from "../../config/environment";
 import {
   Injectable,
   NotFoundException,
@@ -407,16 +408,17 @@ export class AdminService implements OnModuleInit {
 
 // Counts users by type for an optional join date range.
 async getUserStats(dto: ListUserStatsDto) {
+  const anveshanEnabled = isAnveshanEnabled();
   const base: Record<string, unknown> = {isDeleted: INCLUDE_DELETED};
   const joinedRange = buildJoinedRange(dto.fromDate, dto.toDate);
   if (joinedRange) base.createdAt = joinedRange;
-  if (dto.anveshanScope) base.isAnveshanUser = dto.anveshanScope === 'only' ? true : { $ne: true };
+  if (anveshanEnabled && dto.anveshanScope) base.isAnveshanUser = dto.anveshanScope === 'only' ? true : { $ne: true };
   Object.assign(base, isTesterCondition(dto.tester));
 
   const [total, testers, anveshan] = await Promise.all([
     this.userRepo.countByFilter(base),
     this.userRepo.countByFilter({ ...base, is_tester: true }),
-    this.userRepo.countByFilter({ ...base, isAnveshanUser: true }),
+    anveshanEnabled ? this.userRepo.countByFilter({ ...base, isAnveshanUser: true }) : Promise.resolve(0),
   ]);
   return { total, testers, anveshan, nonAnveshan: total - anveshan };
 }
@@ -455,12 +457,13 @@ async getUserStats(dto: ListUserStatsDto) {
     // simpler and safe here.
     if (dto.excludeId) filter._id = { $ne: dto.excludeId };
 
+    const anveshanEnabled = isAnveshanEnabled();
     const testerCondition = isTesterCondition(dto.tester);
     if (testerCondition) Object.assign(filter, testerCondition);
-    if (dto.anveshanScope) filter.isAnveshanUser = dto.anveshanScope === 'only' ? true : { $ne: true };
+    if (anveshanEnabled && dto.anveshanScope) filter.isAnveshanUser = dto.anveshanScope === 'only' ? true : { $ne: true };
 
     // Anveshan filter: completion is computed from submissions, so 100% / in-progress become an id list.
-    if (anveshan) {
+    if (anveshanEnabled && anveshan) {
       filter.isAnveshanUser = true;
       if (anveshan !== "all") {
         const completedIds =
@@ -477,16 +480,17 @@ async getUserStats(dto: ListUserStatsDto) {
     }
 
     const direction = sortOrder === "ASC" ? 1 : -1;
+    const effectiveSortBy = !anveshanEnabled && sortBy === "anveshanProgress" ? "createdAt" : sortBy;
 
     const { data, total } =
-      sortBy === "anveshanProgress"
+      anveshanEnabled && effectiveSortBy === "anveshanProgress"
         ? await this.findUsersByAnveshanProgress(filter, direction, page, limit)
         : await this.userRepo.findAndCount(filter, {
             pagination: {
               page,
               limit,
               // The id tie breaker keeps page contents stable when many users share a value.
-              sort: { [sortBy]: direction, _id: direction },
+              sort: { [effectiveSortBy]: direction, _id: direction },
             },
           });
 
@@ -506,7 +510,7 @@ async getUserStats(dto: ListUserStatsDto) {
       role: u.role,
       createdAt: u.createdAt,
       lastLoginAt: u.lastLoginAt,
-      isAnveshanUser: !!u.isAnveshanUser,
+      isAnveshanUser: anveshanEnabled ? !!u.isAnveshanUser : false,
       isTester: !!u.is_tester,
       isDeleted: !!u.isDeleted,  
       // Expose only the linkage state to staff list views, not the email itself.
@@ -514,9 +518,12 @@ async getUserStats(dto: ListUserStatsDto) {
     }));
 
     // Attach milestone progress for the Anveshan users on this page only.
-    const anveshanIds = items.filter((u) => u.isAnveshanUser).map((u) => u.id);
-    const progressById =
-      await this.anveshanProgressService.getProgressForUsers(anveshanIds);
+    const anveshanIds = anveshanEnabled
+      ? items.filter((u) => u.isAnveshanUser).map((u) => u.id)
+      : [];
+    const progressById = anveshanIds.length
+      ? await this.anveshanProgressService.getProgressForUsers(anveshanIds)
+      : new Map();
     const itemsWithProgress = items.map((u) => ({
       ...u,
       anveshanProgress: progressById.get(u.id) ?? null,
@@ -1867,7 +1874,7 @@ async getUserStats(dto: ListUserStatsDto) {
   // Turns the staff Anveshan and Tester scope into a condition for each data source behind the dashboard.
   private async resolveDashboardScope(query: AnalyticsQueryDto) {
     const userFilter: Record<string, unknown> = { ...isTesterCondition(query.tester) };
-    if (query.anveshanScope) {
+    if (isAnveshanEnabled() && query.anveshanScope) {
       userFilter.isAnveshanUser = query.anveshanScope === "only" ? true : { $ne: true };
     }
     const userIdFilter = await resolveUserIdScope(this.userRepo, query);
@@ -2064,7 +2071,7 @@ async getUserStats(dto: ListUserStatsDto) {
       toDate: toDate ? new Date(toDate) : undefined,
       filterStatus,
       tester,
-      anveshanScope,
+      anveshanScope: isAnveshanEnabled() ? anveshanScope : undefined,
     });
 
     return {
@@ -5094,7 +5101,7 @@ async getUserStats(dto: ListUserStatsDto) {
       search: dto.search?.trim() || undefined,
       state: dto.state || undefined,
       tester: dto.tester,
-      anveshanScope: dto.anveshanScope,
+      anveshanScope: isAnveshanEnabled() ? dto.anveshanScope : undefined,
     };
   }
 

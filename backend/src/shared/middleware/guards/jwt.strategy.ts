@@ -9,6 +9,7 @@ import { REPOSITORY_TOKENS } from "../../../shared/database/repositories";
 import { User } from "@/shared/database/mongodb/schemas/user.schema";
 import { Types } from "mongoose";
 import { SessionService } from "@/modules/session/session.service";
+import { isAnveshanEnabled } from "../../../config/environment";
 
 export interface JwtPayload {
   sub: string;
@@ -111,7 +112,7 @@ async validate(payload: JwtPayload) {
       bannedReason: user.bannedReason,
       bannedAt: user.bannedAt,
       name: user.name,
-      isAnveshanUser: user.isAnveshanUser,
+      isAnveshanUser: isAnveshanEnabled() ? user.isAnveshanUser : false,
     };
   }
 }

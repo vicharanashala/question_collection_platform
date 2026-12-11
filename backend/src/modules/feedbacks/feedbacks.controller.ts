@@ -4,6 +4,7 @@ import { Roles } from '../../shared/middleware/decorators/roles.decorator';
 import { UserRole } from '../../shared/classes/enums';
 import { Request } from 'express';
 import { JwtAuthGuard } from '../../shared/middleware/guards/jwt-auth.guard';
+import { AnveshanEnabledGuard } from '../../shared/middleware/guards/anveshan-enabled.guard';
 import { CacheInvalidate } from '../../shared/database/cache/decorators/cache-invalidate.decorator';
 import { FeedbacksService } from './feedbacks.service';
 import { ListFeedbacksDto, SubmitAnveshanFeedbackDto } from './dto';
@@ -13,7 +14,7 @@ interface AuthenticatedRequest extends Request {
 }
 
 @Controller('feedbacks')
-@UseGuards(JwtAuthGuard)
+@UseGuards(JwtAuthGuard, AnveshanEnabledGuard)
 export class FeedbacksController {
   constructor(private readonly feedbacksService: FeedbacksService) {}
 

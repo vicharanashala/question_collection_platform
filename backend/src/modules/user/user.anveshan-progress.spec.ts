@@ -14,7 +14,7 @@ describe('UserService.getAnveshanProgress', () => {
 
   beforeEach(async () => {
     jest.resetAllMocks();
-    userRepo.findByMobile.mockResolvedValue({ id: 'user-1', isAnveshanUser: true });
+    userRepo.findByMobile.mockResolvedValue({ _id: 'user-1', id: 'user-1', isAnveshanUser: true });
     questionRepo.countByUserId.mockResolvedValue(REQUIRED_QUESTIONS);
     agriEntityRepo.count.mockResolvedValue(1);
     const module: TestingModule = await Test.createTestingModule({
@@ -33,7 +33,7 @@ describe('UserService.getAnveshanProgress', () => {
   });
 
   it('is not complete when submissions are met but fewer than two answers exist', async () => {
-    questionRepo.find.mockResolvedValue([{ id: 'q-1', isAnswerSubmitted: true }, { id: 'q-2', isAnswerSubmitted: false }]);
+    questionRepo.find.mockResolvedValue([{ _id: 'q-1', id: 'q-1', isAnswerSubmitted: true }, { _id: 'q-2', id: 'q-2', isAnswerSubmitted: false }]);
 
     const result = await service.getAnveshanProgress('9999999999');
 
@@ -43,7 +43,7 @@ describe('UserService.getAnveshanProgress', () => {
   });
 
   it('is complete once two answers exist', async () => {
-    questionRepo.find.mockResolvedValue([{ id: 'q-1', isAnswerSubmitted: true }, { id: 'q-2', isAnswerSubmitted: true }]);
+    questionRepo.find.mockResolvedValue([{ _id: 'q-1', id: 'q-1', isAnswerSubmitted: true }, { _id: 'q-2', id: 'q-2', isAnswerSubmitted: true }]);
 
     const result = await service.getAnveshanProgress('9999999999');
 
@@ -52,7 +52,7 @@ describe('UserService.getAnveshanProgress', () => {
   });
 
   it('reports zero answers for non-Anveshan users', async () => {
-    userRepo.findByMobile.mockResolvedValue({ id: 'user-1', isAnveshanUser: false });
+    userRepo.findByMobile.mockResolvedValue({ _id: 'user-1', id: 'user-1', isAnveshanUser: false });
 
     const result = await service.getAnveshanProgress('9999999999');
 

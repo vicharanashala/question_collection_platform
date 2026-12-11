@@ -21,6 +21,7 @@ import { useAuth } from "@/context/AuthContext";
 import { isSuperAdmin } from "@/lib/roles";
 import { UserTypeFilter, type UserTypeFilterValue } from "@/components/questions/UserTypeFilter";
 import { useAnveshanScope } from "@/lib/anveshanMode";
+import { IS_ENABLED_ANVESHAN } from "@/config/features";
 import { QUESTION_EXPORT_COLUMNS } from "@/lib/questionExport";
 import { cn, formatDate, formatTime } from "@/lib/utils";
 import { ListFilter, Search, MessageSquareReply } from "lucide-react";
@@ -138,25 +139,29 @@ export function QuestionsPage() {
       sortable: false,
       render: (q) => <QuestionStatusBadge question={q} />,
     },
-    {
-      key: "isAnswerSubmitted",
-      header: "Answer",
-      width: "110px",
-      sortable: false,
-      render: (q) =>
-        q.isAnswerSubmitted ? (
-          <Badge className="whitespace-nowrap bg-emerald-600 px-2 py-0.5 text-[11px] text-white sm:text-xs">
-            <MessageSquareReply className="mr-1 h-3 w-3" aria-hidden="true" /> {t('questionsPage.answered')}
-          </Badge>
-        ) : q.isAnveshan ? (
-          <Badge
-            variant="outline"
-            className="whitespace-nowrap border-amber-500/40 bg-amber-500/10 px-2 py-0.5 text-[11px] text-amber-600 sm:text-xs dark:text-amber-400"
-          >{t('questionsPage.awaiting')}</Badge>
-        ) : (
-          <span className="text-xs text-muted-foreground" aria-label={t('questionsPage.notApplicable')}>—</span>
-        ),
-    },
+    ...(IS_ENABLED_ANVESHAN
+      ? [
+          {
+            key: "isAnswerSubmitted",
+            header: "Answer",
+            width: "110px",
+            sortable: false,
+            render: (q: Question) =>
+              q.isAnswerSubmitted ? (
+                <Badge className="whitespace-nowrap bg-emerald-600 px-2 py-0.5 text-[11px] text-white sm:text-xs">
+                  <MessageSquareReply className="mr-1 h-3 w-3" aria-hidden="true" /> {t('questionsPage.answered')}
+                </Badge>
+              ) : q.isAnveshan ? (
+                <Badge
+                  variant="outline"
+                  className="whitespace-nowrap border-amber-500/40 bg-amber-500/10 px-2 py-0.5 text-[11px] text-amber-600 sm:text-xs dark:text-amber-400"
+                >{t('questionsPage.awaiting')}</Badge>
+              ) : (
+                <span className="text-xs text-muted-foreground" aria-label={t('questionsPage.notApplicable')}>—</span>
+              ),
+          } satisfies ColumnDef<Question>,
+        ]
+      : []),
     {
       key: "questionText",
       header: "Question",
@@ -383,7 +388,14 @@ export function QuestionsPage() {
       <Card>
         <div className="space-y-4 p-4">
           {/* Search and dropdown filters */}
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-[minmax(0,1fr)_180px_180px_200px]">
+          <div
+            className={cn(
+              "grid grid-cols-1 gap-3 sm:grid-cols-2",
+              IS_ENABLED_ANVESHAN
+                ? "lg:grid-cols-[minmax(0,1fr)_180px_180px_200px]"
+                : "lg:grid-cols-[minmax(0,1fr)_180px]",
+            )}
+          >
             <div className="relative sm:col-span-2 lg:col-span-1">
               <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
               <Input
@@ -397,23 +409,27 @@ export function QuestionsPage() {
                 className="pl-9"
               />
             </div>
-            {anveshanScope === 'all' && <UserTypeFilter value={userTypeFilter} onChange={setUserTypeFilter} />}
+            {IS_ENABLED_ANVESHAN && anveshanScope === 'all' && (
+              <UserTypeFilter value={userTypeFilter} onChange={setUserTypeFilter} />
+            )}
             <TesterFilter value={testerFilter} onChange={setTesterFilter} />
-            <Select
-              value={answerFilter || "all"}
-              onValueChange={(v) => setAnswerFilter(v === "all" ? "" : (v as AnswerFilter))}
-            >
-              <SelectTrigger className="w-full" aria-label={t('questionsPage.filterByAnswer')}>
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {ANSWER_FILTER_OPTIONS.map(({ value, label }) => (
-                  <SelectItem key={value || "all"} value={value || "all"}>
-                    {label}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+            {IS_ENABLED_ANVESHAN && (
+              <Select
+                value={answerFilter || "all"}
+                onValueChange={(v) => setAnswerFilter(v === "all" ? "" : (v as AnswerFilter))}
+              >
+                <SelectTrigger className="w-full" aria-label={t('questionsPage.filterByAnswer')}>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {ANSWER_FILTER_OPTIONS.map(({ value, label }) => (
+                    <SelectItem key={value || "all"} value={value || "all"}>
+                      {label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            )}
             {isSuperAdmin(user) && (
               <div className="sm:col-span-2 lg:col-span-full">
                 <UserFilter value={userIds} onApply={setUserIds} tester={testerFilter || undefined} disabled={loading} />

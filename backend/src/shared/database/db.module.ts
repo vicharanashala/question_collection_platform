@@ -9,6 +9,7 @@
 
 import { Module, Global } from '@nestjs/common';
 import { MongooseModule } from '@nestjs/mongoose';
+import { isAnveshanEnabled } from '../../config/environment';
 import {
   User,
   Wallet,
@@ -75,10 +76,14 @@ const MONGO_SCHEMA_ENTRIES = [
   imports: [
     // Register all Mongoose models so MongoRepository constructors can inject them
     MongooseModule.forFeature(MONGO_SCHEMA_ENTRIES),
-     MongooseModule.forFeature(
-      [{ name: 'Candidate', schema: CandidateSchema }],
-      ANVESHAN_CONNECTION,
-    ),
+    ...(isAnveshanEnabled()
+      ? [
+          MongooseModule.forFeature(
+            [{ name: 'Candidate', schema: CandidateSchema }],
+            ANVESHAN_CONNECTION,
+          ),
+        ]
+      : []),
   ],
   providers: [
     ...buildRepositoryProviders(),

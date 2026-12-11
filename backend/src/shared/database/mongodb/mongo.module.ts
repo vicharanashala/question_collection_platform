@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { MongooseModule } from '@nestjs/mongoose';
 import { ConfigModule, ConfigService } from '@nestjs/config';
+import { isAnveshanEnabled } from '../../../config/environment';
 
 import { User, UserSchema } from './schemas/user.schema';
 import { Wallet, WalletSchema } from './schemas/wallet.schema';
@@ -108,33 +109,35 @@ const MONGO_SOCKET_TIMEOUT_MS = 30_000;
       },
     }),
 
-        MongooseModule.forRootAsync({
-      connectionName: ANVESHAN_CONNECTION,
-      imports: [ConfigModule],
-      inject: [ConfigService],
-      useFactory: (configService: ConfigService) => {
-        const uri = configService.get<string>('anveshanDb.mongoUri');
-        const dbName = configService.get<string>('anveshanDb.mongoDbName');
-        if (!uri) {
-          throw new Error('Missing required env var: ANVESHAN_DB_URL');
-        }
-
-        return {
-          uri,
-          serverSelectionTimeoutMS: 8_000,
-          connectTimeoutMS: 8_000,
-          socketTimeoutMS: MONGO_SOCKET_TIMEOUT_MS,
-          ...mongoProxyOptionsFor(uri),
-          ...(dbName ? { dbName } : {}),
-          // +srv URIs already negotiate TLS themselves — no extra options needed
-        };
-      },
-    }),
-
-
     MongooseModule.forFeature(SCHEMAS),
 
-    MongooseModule.forFeature(ANVESHAN_SCHEMAS, ANVESHAN_CONNECTION),
+    ...(isAnveshanEnabled()
+      ? [
+          MongooseModule.forRootAsync({
+            connectionName: ANVESHAN_CONNECTION,
+            imports: [ConfigModule],
+            inject: [ConfigService],
+            useFactory: (configService: ConfigService) => {
+              const uri = configService.get<string>('anveshanDb.mongoUri');
+              const dbName = configService.get<string>('anveshanDb.mongoDbName');
+              if (!uri) {
+                throw new Error('Missing required env var: ANVESHAN_DB_URL');
+              }
+
+              return {
+                uri,
+                serverSelectionTimeoutMS: 8_000,
+                connectTimeoutMS: 8_000,
+                socketTimeoutMS: MONGO_SOCKET_TIMEOUT_MS,
+                ...mongoProxyOptionsFor(uri),
+                ...(dbName ? { dbName } : {}),
+                // +srv URIs already negotiate TLS themselves — no extra options needed
+              };
+            },
+          }),
+          MongooseModule.forFeature(ANVESHAN_SCHEMAS, ANVESHAN_CONNECTION),
+        ]
+      : []),
   ],
   exports: [MongooseModule],
 })

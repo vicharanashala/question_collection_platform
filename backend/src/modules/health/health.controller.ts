@@ -3,6 +3,7 @@ import { SkipJwtAuth } from '../auth/decorators/skip-jwt-auth.decorator';
 import { RedisService } from '../../shared/database/cache/redis.service';
 import { ALL_PATTERNS, KeyPrefix } from '../../shared/database/cache/cache.keys';
 import { JwtAuthGuard, Roles, RolesGuard, UserRole } from '@/shared';
+import { isAnveshanEnabled } from '../../config/environment';
 
 @Controller()
 export class HealthController {
@@ -26,6 +27,9 @@ export class HealthController {
       return {
         status: 'ok',
         timestamp: new Date().toISOString(),
+        features: {
+          anveshan: isAnveshanEnabled(),
+        },
         redis: {
           status: 'disabled',
           enabled: false,
@@ -47,6 +51,9 @@ export class HealthController {
     return {
       status: 'ok',
       timestamp: new Date().toISOString(),
+      features: {
+        anveshan: isAnveshanEnabled(),
+      },
       redis: {
         status: redisStatus,
         enabled: true,

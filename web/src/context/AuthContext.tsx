@@ -3,7 +3,13 @@ import { authApi } from '@/api/client'
 import { accountLockedEmitter, sessionExpiredEmitter } from '@/events/accountLockedEvents'
 
 import { clearProfileDraft } from '@/utils/profileDraft'
+import { IS_ENABLED_ANVESHAN } from '@/config/features'
 import type { AuthUser } from '@/types'
+
+function sanitizeAuthUser(userData: AuthUser): AuthUser {
+  if (IS_ENABLED_ANVESHAN) return userData
+  return userData.isAnveshanUser ? { ...userData, isAnveshanUser: false } : userData
+}
 
 interface AuthContextValue {
   user: AuthUser | null
@@ -21,18 +27,19 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<AuthUser | null>(() => {
     try {
       const stored = localStorage.getItem('auth_user')
-      return stored ? JSON.parse(stored) : null
+      return stored ? sanitizeAuthUser(JSON.parse(stored)) : null
     } catch { return null }
   })
   const [token, setToken] = useState<string | null>(() => localStorage.getItem('access_token'))
   const [isLoading, setIsLoading] = useState(false)
 
   const login = useCallback((tokens: { accessToken: string; refreshToken: string }, userData: AuthUser) => {
+    const safeUser = sanitizeAuthUser(userData)
     localStorage.setItem('access_token', tokens.accessToken)
     localStorage.setItem('refresh_token', tokens.refreshToken)
-    localStorage.setItem('auth_user', JSON.stringify(userData))
+    localStorage.setItem('auth_user', JSON.stringify(safeUser))
     setToken(tokens.accessToken)
-    setUser(userData)
+    setUser(safeUser)
   }, [])
 
   const logout = useCallback(() => {
@@ -49,7 +56,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const updateUser = useCallback((updates: Partial<AuthUser>) => {
     setUser((prev) => {
       if (!prev) return prev
-      const updated = { ...prev, ...updates }
+      const updated = sanitizeAuthUser({ ...prev, ...updates })
       localStorage.setItem('auth_user', JSON.stringify(updated))
       return updated
     })

@@ -55,6 +55,7 @@ import { anveshanProgressEmitter } from "@/events/anveshanProgressEvents";
 
 import { getAnveshanScope } from "@/lib/anveshanMode";
 import { getTesterScope } from "@/lib/testerMode";
+import { IS_ENABLED_ANVESHAN } from "@/config/features";
 const NO_SESSION_END = [
   "/auth/send-otp",
   "/auth/verify-otp",
@@ -64,7 +65,7 @@ const NO_SESSION_END = [
 ];
 // Passes a successful submission result through and tells progress screens to reload.
 function notifyProgressChanged<T>(data: T): T {
-  anveshanProgressEmitter.emit();
+  if (IS_ENABLED_ANVESHAN) anveshanProgressEmitter.emit();
   return data;
 }
 
@@ -238,7 +239,7 @@ const ANVESHAN_SCOPED_PATHS = new Set([
 
 // Adds the staff mode scopes to supported list requests: anveshanScope and tester, when they are not "all".
 function withAnveshanScope(path: string, method?: string): string {
-  const anveshan = getAnveshanScope();
+  const anveshan = IS_ENABLED_ANVESHAN ? getAnveshanScope() : "all";
   const tester = getTesterScope();
   if ((anveshan === "all" && tester === "all") || (method && method !== "GET"))
     return path;

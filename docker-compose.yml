@@ -20,6 +20,8 @@ services:
     build:
       context: ./web
       dockerfile: Dockerfile
+      args:
+        VITE_IS_ENABLED_ANVESHAN: ${VITE_IS_ENABLED_ANVESHAN:-false}
     container_name: question_platform_web
     restart: unless-stopped
     ports:

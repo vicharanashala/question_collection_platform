@@ -28,3 +28,18 @@ export const isDevelopment = (): boolean => getAppEnvironment() === "development
 // True for any cloud-deployed environment. Staging and production both run on real
 // infrastructure and must never fall back to developer-only behaviour.
 export const isDeployed = (): boolean => !isDevelopment();
+
+/**
+ * Parses and validates IS_ENABLED_ANVESHAN ('true' | 'false', defaults to false).
+ * Throws an explicit error on invalid values so misconfiguration fails fast at startup.
+ */
+export function isAnveshanEnabled(): boolean {
+  const raw = process.env.IS_ENABLED_ANVESHAN;
+  if (raw === undefined || raw.trim() === "") return false;
+  const normalized = raw.trim().toLowerCase();
+  if (normalized === "true") return true;
+  if (normalized === "false") return false;
+  throw new Error(
+    `Invalid IS_ENABLED_ANVESHAN value "${raw}" — expected "true" or "false".`,
+  );
+}

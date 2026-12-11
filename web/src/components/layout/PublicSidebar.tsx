@@ -28,6 +28,7 @@ import { ANVESHAN_TAGLINE } from "@/constants/public";
 
 import { useQuestionDraft } from "@/hooks/useQuestionDraft";
 import { canAccessPayments, PAYMENT_ROUTES } from "@/utils/paymentAccess";
+import { isEffectiveAnveshanUser } from "@/config/features";
 
 const navItems = [
   { to: "/home", labelKey: "nav.home", icon: Home, end: true },
@@ -59,7 +60,7 @@ export function PublicSidebar() {
         <div>
           <p className="text-xs font-bold leading-tight text-foreground sm:text-sm">{t('app.name')}</p>
           <p className="text-[11px] leading-tight text-text-tertiary">
-            {user?.isAnveshanUser ? ANVESHAN_TAGLINE : t('app.publicPortal')}
+            {isEffectiveAnveshanUser(user) ? ANVESHAN_TAGLINE : t('app.publicPortal')}
           </p>
         </div>
       </div>

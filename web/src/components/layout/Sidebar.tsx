@@ -25,6 +25,7 @@ import {
 import { BrandLogo } from '@/components/BrandLogo'
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
 import { SignOutDialog } from '@/components/SignOutDialog'
+import { IS_ENABLED_ANVESHAN } from '@/config/features'
 
 // Nav items use a translation key (`labelKey`) instead of a literal so the
 // sidebar re-renders in the active language via i18next's `t()`.
@@ -32,9 +33,9 @@ const navItems = [
   { to: '/dashboard',      labelKey: 'nav.dashboard',      icon: LayoutDashboard, roles: ['curator', 'finance', 'distributor', 'admin', 'super_admin'] },
   { to: '/users',          labelKey: 'nav.userManagement', icon: Users,           roles: ['finance', 'admin', 'super_admin'] },
   { to: '/questions',      labelKey: 'nav.questions',      icon: MessageSquare,   roles: ['curator', 'admin', 'super_admin'] },
-  { to: '/agri-entities',  labelKey: 'nav.agriEntities',   icon: Sprout,          roles: ['curator', 'admin', 'super_admin'], defaultLabel: 'Agri Entities' },
+  { to: '/agri-entities',  labelKey: 'nav.agriEntities',   icon: Sprout,          roles: ['curator', 'admin', 'super_admin'], defaultLabel: 'Agri Entities', anveshanOnly: true },
   { to: '/reviews',        labelKey: 'nav.reviewQueue',    icon: CheckSquare,     roles: ['curator', 'super_admin'] },
-  { to: '/feedbacks',      labelKey: 'nav.feedbacks',      icon: Star,            roles: ['admin', 'super_admin'], defaultLabel: 'App Feedback' },
+  { to: '/feedbacks',      labelKey: 'nav.feedbacks',      icon: Star,            roles: ['admin', 'super_admin'], defaultLabel: 'App Feedback', anveshanOnly: true },
   { to: '/distributions',  labelKey: 'nav.distributions',  icon: Send,            roles: ['distributor', 'admin', 'super_admin'] },
   { to: '/withdrawals',    labelKey: 'nav.withdrawals',    icon: CreditCard,      roles: ['finance', 'admin', 'super_admin'] },
   { to: '/wallets',        labelKey: 'nav.wallets',        icon: Wallet,          roles: ['finance', 'admin', 'super_admin'] },
@@ -72,7 +73,9 @@ export function Sidebar() {
   const navRef = useRef<HTMLElement>(null)
   const hintTimer = useRef<ReturnType<typeof setTimeout>>()
 
-  const visibleItems = navItems.filter((item) => item.roles.includes(user?.role as string))
+  const visibleItems = navItems.filter(
+    (item) => (!item.anveshanOnly || IS_ENABLED_ANVESHAN) && item.roles.includes(user?.role as string),
+  )
 
   // Shows the tooltip of the given item for a short time, restarting the timer on every switch.
   const showHint = useCallback((to: string) => {

@@ -11,6 +11,7 @@ import { LanguageSwitcher } from '@/components/LanguageSwitcher'
 import { notificationApi } from '@/api/client'
 import { SignOutDialog } from '@/components/SignOutDialog'
 import { ANVESHAN_TAGLINE } from '@/constants/public'
+import { isEffectiveAnveshanUser } from '@/config/features'
 
 interface PublicHeaderProps {
   /** Open the mobile drawer. Wired up by `PublicLayout`; only used on small screens. */
@@ -46,7 +47,7 @@ export function PublicHeader({ onOpenMobileNav }: PublicHeaderProps = {}) {
   titles[pathname]
   const initials = user ? getInitials(user.name || '', user.mobileNumber) : '?'
   // Anveshan users do not use notifications or the leaderboard, so the header shows the theme toggle instead.
-  const isAnveshanUser = !!user?.isAnveshanUser
+  const isAnveshanUser = isEffectiveAnveshanUser(user)
 
   useEffect(() => {
     function handleClick(e: MouseEvent) {

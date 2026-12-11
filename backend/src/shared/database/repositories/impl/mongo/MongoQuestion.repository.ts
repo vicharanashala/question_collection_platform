@@ -14,6 +14,7 @@ import { ListQuestionsDto } from '@/modules/question/dto';
 import { ListReviewQueueDto } from '@/modules/admin/dto/review-question.dto';
 import { userIdTesterCondition, type TesterFilter } from '../../../../utils/tester.util';
 import { Question } from '@/shared/database/mongodb/schemas/question.schema';
+import { isAnveshanEnabled } from '../../../../../config/environment';
 
 /** Distributed questions (moved_to_final) were approved first, so they count as approved. */
 const APPROVED_STATUSES = [QuestionStatus.APPROVED, QuestionStatus.MOVED_TO_FINAL];
@@ -994,7 +995,10 @@ async getDailyStatsSince(
     const searchCondition = buildSearchCondition(search);
     if (searchCondition) match.$or = searchCondition;
 
-    const staffConditions = buildStaffConditions(scopeToUserType(dto.anveshanScope) ?? userType, answerStatus);
+    const anveshanEnabled = isAnveshanEnabled();
+    const staffConditions = anveshanEnabled
+      ? buildStaffConditions(scopeToUserType(dto.anveshanScope) ?? userType, answerStatus)
+      : [];
     if (isAdmin && dto.userIds?.length) staffConditions.push({ userId: { $in: dto.userIds } });
     if (staffConditions.length > 0) match.$and = staffConditions;
 
@@ -1028,7 +1032,9 @@ async getDailyStatsSince(
     const searchCondition = buildSearchCondition(search);
     if (searchCondition) match.$or = searchCondition;
 
-    const staffConditions = buildStaffConditions(scopeToUserType(dto.anveshanScope) ?? userType);
+    const staffConditions = isAnveshanEnabled()
+      ? buildStaffConditions(scopeToUserType(dto.anveshanScope) ?? userType)
+      : [];
     if (staffConditions.length > 0) match.$and = staffConditions;
 
     const direction = sortOrder === 'ASC' ? 1 : -1;
@@ -1054,7 +1060,10 @@ async getDailyStatsSince(
     limit: number,
     canViewContact: boolean,
   ) {
-    const userFields: Record<string, 0 | 1> = { _id: 0, name: 1, username: 1, isAnveshanUser: 1, is_tester: 1 };
+    const anveshanEnabled = isAnveshanEnabled();
+    const userFields: Record<string, 0 | 1> = anveshanEnabled
+      ? { _id: 0, name: 1, username: 1, isAnveshanUser: 1, is_tester: 1 }
+      : { _id: 0, name: 1, username: 1, is_tester: 1 };
     if (canViewContact) userFields.mobileNumber = 1;
 
     const result = await this._model.aggregate([
@@ -1069,18 +1078,22 @@ async getDailyStatsSince(
             { $unwind: { path: '$user', preserveNullAndEmptyArrays: true } },
             lookupUserByStringId('$reviewerId', 'reviewerUser', { _id: 0, name: 1 }),
             { $unwind: { path: '$reviewerUser', preserveNullAndEmptyArrays: true } },
-            {
-              $lookup: {
-                from: 'anveshan_answers',
-                let: { questionId: { $toString: '$_id' } },
-                pipeline: [
-                  { $match: { $expr: { $eq: ['$questionId', '$$questionId'] } } },
-                  { $limit: 1 },
-                  { $project: { _id: 1 } },
-                ],
-                as: 'answerRecord',
-              },
-            },
+            ...(anveshanEnabled
+              ? [
+                  {
+                    $lookup: {
+                      from: 'anveshan_answers',
+                      let: { questionId: { $toString: '$_id' } },
+                      pipeline: [
+                        { $match: { $expr: { $eq: ['$questionId', '$$questionId'] } } },
+                        { $limit: 1 },
+                        { $project: { _id: 1 } },
+                      ],
+                      as: 'answerRecord',
+                    },
+                  },
+                ]
+              : []),
             {
               $project: {
                 _id: 1,
@@ -1100,9 +1113,13 @@ async getDailyStatsSince(
                 audioUrls: 1,
                 duplicateFlag: 1,
                 submissionLocation: 1,
-                isAnveshan: 1,
-                // True when an answer record exists in anveshan_answers.
-                isAnswerSubmitted: { $gt: [{ $size: '$answerRecord' }, 0] },
+                ...(anveshanEnabled
+                  ? {
+                      isAnveshan: 1,
+                      // True when an answer record exists in anveshan_answers.
+                      isAnswerSubmitted: { $gt: [{ $size: '$answerRecord' }, 0] },
+                    }
+                  : {}),
                 submittedAt: 1,
                 createdAt: 1,
                 updatedAt: 1,
@@ -1128,8 +1145,16 @@ async getDailyStatsSince(
         const { is_tester: isTester, ...userFields } = user ?? {};
         return {
           ...rest,
+          ...(anveshanEnabled ? {} : { isAnveshan: false, isAnswerSubmitted: false }),
           id: String(_id),
-          user: user ? { ...userFields, id: String(rest.userId), isTester: !!isTester } : null,
+          user: user
+            ? {
+                ...userFields,
+                ...(anveshanEnabled ? {} : { isAnveshanUser: false }),
+                id: String(rest.userId),
+                isTester: !!isTester,
+              }
+            : null,
         };
       },
     );

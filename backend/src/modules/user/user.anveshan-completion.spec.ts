@@ -11,12 +11,18 @@ const answeredQuestions = (answered: number) =>
   Array.from({ length: REQUIRED_QUESTIONS }, (_, i) => ({ id: `q-${i}`, isAnswerSubmitted: i < answered }));
 
 describe('UserService.isAnveshanMilestoneCompleted', () => {
+  const originalEnv = { ...process.env };
   let service: UserService;
   const userRepo = { findOne: jest.fn() };
   const questionRepo = { countByUserId: jest.fn(), find: jest.fn() };
   const agriEntityRepo = { count: jest.fn() };
 
+  afterEach(() => {
+    process.env = { ...originalEnv };
+  });
+
   beforeEach(async () => {
+    process.env.IS_ENABLED_ANVESHAN = 'true';
     jest.resetAllMocks();
     userRepo.findOne.mockResolvedValue({ id: 'user-1', isAnveshanUser: true });
     questionRepo.countByUserId.mockResolvedValue(REQUIRED_QUESTIONS);
@@ -57,12 +63,20 @@ describe('UserService.isAnveshanMilestoneCompleted', () => {
 });
 
 describe('AnveshanSubmissionsOpenGuard', () => {
+  const originalEnv = { ...process.env };
   const userService = { isAnveshanMilestoneCompleted: jest.fn() };
   const guard = new AnveshanSubmissionsOpenGuard(userService as unknown as UserService);
   const contextFor = (user?: { id: string }) =>
     ({ switchToHttp: () => ({ getRequest: () => ({ user }) }) }) as unknown as ExecutionContext;
 
-  beforeEach(() => jest.resetAllMocks());
+  afterEach(() => {
+    process.env = { ...originalEnv };
+  });
+
+  beforeEach(() => {
+    process.env.IS_ENABLED_ANVESHAN = 'true';
+    jest.resetAllMocks();
+  });
 
   it('rejects submissions from users who completed the milestone', async () => {
     userService.isAnveshanMilestoneCompleted.mockResolvedValue(true);

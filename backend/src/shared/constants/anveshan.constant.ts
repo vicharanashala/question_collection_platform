@@ -1,4 +1,4 @@
-import { isProduction } from '../../config/environment';
+import { isAnveshanEnabled, isProduction } from '../../config/environment';
 
 // Anveshan question target: 25 in production, 5 in development and staging for easier testing.
 export function getAnveshanRequiredQuestionCount(): number {
@@ -8,10 +8,10 @@ export function getAnveshanRequiredQuestionCount(): number {
 // Number of their own submitted questions an Anveshan user must answer after the submission goals are met.
 export const ANVESHAN_REQUIRED_ANSWER_COUNT = 2;
 
-// AI scoring of Anveshan answers runs only in production, and only when ANSWER_SCORING_ENABLED=true.
+// AI scoring of Anveshan answers runs only when Anveshan is enabled, in production, and ANSWER_SCORING_ENABLED=true.
 // Otherwise answers are just stored: no scoring calls, no background check, and no score in the UI.
 export function isAnswerScoringEnabled(): boolean {
-  return isProduction() && process.env.ANSWER_SCORING_ENABLED === 'true';
+  return isAnveshanEnabled() && isProduction() && process.env.ANSWER_SCORING_ENABLED === 'true';
 }
 
 // A scoring job still processing after this long is treated as lost and started again. Jobs normally take about 4 minutes.

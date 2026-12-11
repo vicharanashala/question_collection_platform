@@ -8,6 +8,7 @@ describe('UserService.refreshFromAnveshan', () => {
   const userRepo = { findOne: jest.fn(), update: jest.fn() };
   const candidateRepo = { findByPhone: jest.fn() };
   const anveshanUser = {
+    _id: 'user-1',
     id: 'user-1',
     mobileNumber: '9876543210',
     isAnveshanUser: true,

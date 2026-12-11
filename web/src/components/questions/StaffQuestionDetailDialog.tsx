@@ -31,6 +31,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { getLocationPart } from "@/lib/questionExport";
+import { IS_ENABLED_ANVESHAN } from "@/config/features";
 import { cn, formatDate, getInitials } from "@/lib/utils";
 import type { Question } from "@/types";
 import { useTranslation } from 'react-i18next';
@@ -52,7 +53,7 @@ export function StaffQuestionDetailDialog({ question: q, onClose }: StaffQuestio
   const mediaUrls = q.mediaUrls ?? [];
   const imageUrls = mediaUrls.filter((url) => !isAudioUrl(url));
   const audioUrls = [...(q.audioUrls ?? []), ...mediaUrls.filter(isAudioUrl)];
-  const showAnswer = !!q.isAnveshan || !!q.isAnswerSubmitted;
+  const showAnswer = IS_ENABLED_ANVESHAN && (!!q.isAnveshan || !!q.isAnswerSubmitted);
   const hasReviewNotes = !!(q.approvalReason || q.rejectionReason || q.heldReason);
   const submitterName = q.user?.name ?? q.userName ?? "Unknown user";
   const contact = q.user?.mobileNumber ?? q.userMobileNumber;
@@ -76,7 +77,7 @@ export function StaffQuestionDetailDialog({ question: q, onClose }: StaffQuestio
           <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
             <DialogTitle className="text-lg font-bold sm:text-xl">{t('submissions.questionDetails')}</DialogTitle>
             <QuestionStatusBadge question={q} />
-            {q.isAnveshan && !isStatusHidden(q) && (
+            {IS_ENABLED_ANVESHAN && q.isAnveshan && !isStatusHidden(q) && (
               <Badge className="bg-emerald-600 px-2 py-0.5 text-[11px] text-white sm:text-xs">
                 <Sprout className="mr-1 h-3 w-3" aria-hidden="true" /> {t('questionStatusBadge.anveshan')}
               </Badge>
@@ -186,7 +187,7 @@ export function StaffQuestionDetailDialog({ question: q, onClose }: StaffQuestio
                 <div className="min-w-0">
                   <p className="truncate text-sm font-semibold text-foreground">{submitterName}</p>
                   <p className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
-                    {q.isAnveshan ? t('staffQuestionDetailDialog.anveshanUser') : t('staffQuestionDetailDialog.regularUser')}
+                    {IS_ENABLED_ANVESHAN && q.isAnveshan ? t('staffQuestionDetailDialog.anveshanUser') : t('staffQuestionDetailDialog.regularUser')}
                     {q.user?.isTester && <TesterTag />}
                   </p>
                 </div>
@@ -206,7 +207,7 @@ export function StaffQuestionDetailDialog({ question: q, onClose }: StaffQuestio
                   <Field label={t('auth.district')} value={getLocationPart(q, "district")} />
                   <Field label={t('block')} value={getLocationPart(q, "block")} />
                   <Field label={t('village')} value={getLocationPart(q, "village")} />
-                  {q.isAnveshan &&
+                  {IS_ENABLED_ANVESHAN && q.isAnveshan &&
                     q.submissionLocation?.latitude != null &&
                     q.submissionLocation?.longitude != null && (
                       <Field

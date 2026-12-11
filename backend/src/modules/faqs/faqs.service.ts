@@ -3,6 +3,7 @@ import { IFaqRepository, REPOSITORY_TOKENS } from '../../shared/database/reposit
 import { CreateFaqDto, UpdateFaqDto, ToggleVisibilityDto, ListFaqsQueryDto, ReorderFaqsDto } from './dto';
 import { escapeRegex } from '../../shared/database/abstractions/mongo-utils';
 import { Faq } from '@/shared/database/mongodb/schemas/faq.schema';
+import { isAnveshanEnabled } from '../../config/environment';
 
 @Injectable()
 export class FaqsService {
@@ -19,7 +20,7 @@ export class FaqsService {
     return this.faqRepo.findVisible({
       category: query.category,
       search: query.search,
-      isAnveshanUser: user.isAnveshanUser,
+      isAnveshanUser: isAnveshanEnabled() ? user.isAnveshanUser : false,
     });
   }
 
@@ -49,11 +50,17 @@ export class FaqsService {
   }
 
   async create(dto: CreateFaqDto): Promise<Faq> {
+    if (!isAnveshanEnabled() && dto.audience === 'anveshan') {
+      throw new BadRequestException('Anveshan FAQ audience is disabled');
+    }
     const data = await this.faqRepo.create(dto as never);
     return data;
   }
 
   async update(id: string, dto: UpdateFaqDto): Promise<unknown> {
+    if (!isAnveshanEnabled() && dto.audience === 'anveshan') {
+      throw new BadRequestException('Anveshan FAQ audience is disabled');
+    }
     const updated = await this.faqRepo.update(id, dto as never);
     if (!updated) throw new NotFoundException('FAQ not found');
     return updated;
@@ -88,7 +95,11 @@ export class FaqsService {
 
     const sortBy = query.sortBy ?? 'displayOrder';
     const sortOrder: 1 | -1 = (query.sortOrder ?? 'ASC') === 'ASC' ? 1 : -1;
-    if (query.userSort === 'anveshan' || query.userSort === 'user') filter.audience = query.userSort;
+    if (isAnveshanEnabled()) {
+      if (query.userSort === 'anveshan' || query.userSort === 'user') filter.audience = query.userSort;
+    } else {
+      filter.audience = query.userSort === 'user' ? 'user' : { $ne: 'anveshan' };
+    }
 
     const result = await this.faqRepo.findAndCount(filter, {
       pagination: { page: query.page ?? 1, limit: query.limit ?? 20, sort: this.buildSort(sortBy, sortOrder) },
