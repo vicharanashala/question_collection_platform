@@ -15,4 +15,5 @@ export interface INotificationRepository extends BaseRepository<Notification> {
   findByUserId(userId: string, limit?: number): Promise<Notification[]>;
   markAllRead(userId: string): Promise<void>;
   getUnreadCount(userId: string): Promise<number>;
+  insertMany(docs: Array<Partial<Notification>>): Promise<number>;
 }

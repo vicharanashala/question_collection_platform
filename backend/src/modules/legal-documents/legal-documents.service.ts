@@ -1,6 +1,5 @@
 import {
   BadRequestException,
-  ConflictException,
   Inject,
   Injectable,
   Logger,
@@ -13,6 +12,8 @@ import { Model, Types } from "mongoose";
 import {
   LegalDocumentStatus,
   LegalDocumentType,
+  NotificationTriggerType,
+  NotificationType,
   UserRole,
   VerificationStatus,
 } from "../../shared/classes/enums";
@@ -29,6 +30,7 @@ import {
 } from "../../shared/database/mongodb/schemas/user-consent-log.schema";
 import { MongoTransactionService } from "../../shared/database/mongodb/mongo-transaction.service";
 import {
+  INotificationRepository,
   IUserRepository,
   REPOSITORY_TOKENS,
 } from "../../shared/database/repositories";
@@ -68,6 +70,7 @@ export interface SerializedLegalDocument {
   emailNotification?: {
     triggered: boolean;
     recipientCount: number;
+    inAppRecipientCount?: number;
   };
 }
 
@@ -98,6 +101,9 @@ export class LegalDocumentsService implements OnModuleInit {
     private readonly userRepo: IUserRepository,
     private readonly mongoTransactionService: MongoTransactionService,
     @Optional() private readonly emailService?: EmailService,
+    @Optional()
+    @Inject(REPOSITORY_TOKENS.Notification)
+    private readonly notificationRepo?: INotificationRepository,
   ) {}
 
   async onModuleInit(): Promise<void> {
@@ -482,19 +488,60 @@ export class LegalDocumentsService implements OnModuleInit {
     return this.serialize(doc as LegalDocument, count.length);
   }
 
+  private defaultTitleForType(type: LegalDocumentType): string {
+    return type === LegalDocumentType.TERMS
+      ? DEFAULT_TERMS_TITLE
+      : DEFAULT_PRIVACY_TITLE;
+  }
+
+  /**
+   * Computes the next sequential version label:
+   * 1.0 → 1.1 → ... → 1.9 → 2.0 → 2.1 ...
+   */
+  private computeNextVersion(existingVersions: string[]): string {
+    if (existingVersions.length === 0) return "1.0";
+
+    let maxMajor = 1;
+    let maxMinor = -1;
+    let found = false;
+
+    for (const raw of existingVersions) {
+      const match = /^v?(\d+)(?:\.(\d+))?$/.exec(String(raw ?? "").trim());
+      if (!match) continue;
+      const maj = parseInt(match[1], 10);
+      const min = match[2] !== undefined ? parseInt(match[2], 10) : 0;
+      if (
+        !found ||
+        maj > maxMajor ||
+        (maj === maxMajor && min > maxMinor)
+      ) {
+        maxMajor = maj;
+        maxMinor = min;
+        found = true;
+      }
+    }
+
+    if (!found) return "1.0";
+    if (maxMinor >= 9) return `${maxMajor + 1}.0`;
+    return `${maxMajor}.${maxMinor + 1}`;
+  }
+
   async create(
     dto: CreateLegalDocumentDto,
     actorId: string,
   ): Promise<SerializedLegalDocument> {
-    const version = dto.version.trim();
-    const duplicate = await this.legalDocModel
-      .findOne({ type: dto.type, version, isDeleted: false })
-      .lean();
-    if (duplicate) {
-      throw new ConflictException(
-        `Version "${version}" already exists for ${dto.type}. Choose a different version label.`,
-      );
+    const summaryOfChanges = dto.summaryOfChanges?.trim();
+    if (!summaryOfChanges) {
+      throw new BadRequestException("Summary of changes is required.");
     }
+
+    const existingDocs = await this.legalDocModel
+      .find({ type: dto.type, isDeleted: false })
+      .lean();
+    const version = this.computeNextVersion(
+      existingDocs.map((d) => d.version),
+    );
+    const title = this.defaultTitleForType(dto.type);
 
     let rawSections: LegalSectionDto[] = dto.sections ?? [];
     if (dto.cloneFromId && rawSections.length === 0) {
@@ -513,9 +560,9 @@ export class LegalDocumentsService implements OnModuleInit {
     const created = await this.legalDocModel.create({
       type: dto.type,
       version,
-      title: dto.title.trim(),
+      title,
       effectiveDate: new Date(dto.effectiveDate),
-      summaryOfChanges: dto.summaryOfChanges?.trim() || null,
+      summaryOfChanges,
       sections,
       status: LegalDocumentStatus.DRAFT,
       requiresReconsent: dto.requiresReconsent ?? true,
@@ -560,32 +607,15 @@ export class LegalDocumentsService implements OnModuleInit {
       updatedBy: actorId,
     };
 
-    if (dto.version !== undefined) {
-      const nextVersion = dto.version.trim();
-      if (nextVersion !== existing.version) {
-        const dup = await this.legalDocModel
-          .findOne({
-            type: existing.type,
-            version: nextVersion,
-            isDeleted: false,
-            _id: { $ne: objectId },
-          })
-          .lean();
-        if (dup) {
-          throw new ConflictException(
-            `Version "${nextVersion}" already exists for ${existing.type}.`,
-          );
-        }
-        updateFields.version = nextVersion;
-      }
-    }
-
-    if (dto.title !== undefined) updateFields.title = dto.title.trim();
     if (dto.effectiveDate !== undefined) {
       updateFields.effectiveDate = new Date(dto.effectiveDate);
     }
     if (dto.summaryOfChanges !== undefined) {
-      updateFields.summaryOfChanges = dto.summaryOfChanges?.trim() || null;
+      const cleanedSummary = dto.summaryOfChanges.trim();
+      if (!cleanedSummary) {
+        throw new BadRequestException("Summary of changes is required.");
+      }
+      updateFields.summaryOfChanges = cleanedSummary;
     }
     if (dto.requiresReconsent !== undefined) {
       updateFields.requiresReconsent = dto.requiresReconsent;
@@ -630,6 +660,17 @@ export class LegalDocumentsService implements OnModuleInit {
       );
     }
 
+    const effectiveSummary = (
+      dto?.summaryOfChanges !== undefined
+        ? dto.summaryOfChanges
+        : target.summaryOfChanges ?? ""
+    ).trim();
+    if (!effectiveSummary) {
+      throw new BadRequestException(
+        "Summary of changes is required before publishing.",
+      );
+    }
+
     const now = new Date();
     const published = await this.mongoTransactionService.runInTransaction(
       async (session) => {
@@ -655,15 +696,13 @@ export class LegalDocumentsService implements OnModuleInit {
           publishedAt: now,
           publishedBy: actorId,
           updatedBy: actorId,
+          summaryOfChanges: effectiveSummary,
         };
         if (dto?.requiresReconsent !== undefined) {
           nextFields.requiresReconsent = dto.requiresReconsent;
         }
         if (dto?.effectiveDate !== undefined) {
           nextFields.effectiveDate = new Date(dto.effectiveDate);
-        }
-        if (dto?.summaryOfChanges !== undefined) {
-          nextFields.summaryOfChanges = dto.summaryOfChanges.trim() || null;
         }
 
         const updatedDoc = await this.legalDocModel
@@ -699,32 +738,25 @@ export class LegalDocumentsService implements OnModuleInit {
     }
     const serialized = this.serialize(published as LegalDocument);
 
-    const shouldNotify = dto?.notifyUsersByEmail ?? true;
-    if (shouldNotify) {
-      serialized.emailNotification =
-        await this.notifyUsersOfPolicyUpdate(serialized);
-    } else {
-      serialized.emailNotification = { triggered: false, recipientCount: 0 };
-    }
+    // Always notify active public users via both in-app notification and email on publish.
+    serialized.emailNotification =
+      await this.notifyUsersOfPolicyUpdate(serialized);
 
     return serialized;
   }
 
   /**
-   * Queues branded policy-update notification emails to all active public users
-   * with a linked email address. Runs the SMTP send loop asynchronously in small
-   * batches so the Super Admin publish/update request returns immediately.
+   * Creates in-app notifications for all active public users and dispatches
+   * branded policy-update emails to all users with a linked email address.
+   * Email delivery runs asynchronously in small batches so publishing returns fast.
    */
   private async notifyUsersOfPolicyUpdate(
     doc: SerializedLegalDocument,
-  ): Promise<{ triggered: boolean; recipientCount: number }> {
-    if (!this.emailService) {
-      this.logger.warn(
-        `EmailService unavailable; skipped policy update emails for ${doc.type} v${doc.version}`,
-      );
-      return { triggered: false, recipientCount: 0 };
-    }
-
+  ): Promise<{
+    triggered: boolean;
+    recipientCount: number;
+    inAppRecipientCount: number;
+  }> {
     try {
       const users = await this.userRepo.find({
         isDeleted: { $ne: true },
@@ -732,23 +764,81 @@ export class LegalDocumentsService implements OnModuleInit {
         verificationStatus: {
           $nin: [VerificationStatus.BANNED, VerificationStatus.REJECTED],
         },
-        email: { $type: "string", $ne: "" },
       });
 
-      const seen = new Set<string>();
-      const recipients: Array<{ email: string; name?: string | null }> = [];
-      for (const user of users) {
-        const email = user.email?.trim().toLowerCase();
-        if (!email || !email.includes("@") || seen.has(email)) continue;
-        seen.add(email);
-        recipients.push({ email, name: user.name });
+      // 1. In-app notifications for all active public users
+      let inAppRecipientCount = 0;
+      if (this.notificationRepo && users.length > 0) {
+        const notifTitle = `${doc.title} Updated (v${doc.version})`;
+        const notifBody = doc.summaryOfChanges
+          ? `${doc.summaryOfChanges}${doc.requiresReconsent ? " Please review and accept the updated policy." : ""}`
+          : `A new version (v${doc.version}) of AnnaDatha's ${doc.title} is now live.`;
+
+        const notifDocs = users
+          .map((u) => {
+            const uid = String(
+              (u as unknown as { id?: string; _id?: unknown }).id ??
+                (u as unknown as { _id?: unknown })._id ??
+                "",
+            );
+            if (!uid) return null;
+            return {
+              userId: uid,
+              type: NotificationType.LEGAL_POLICY_UPDATED,
+              triggerType: NotificationTriggerType.SYSTEM,
+              title: notifTitle,
+              body: notifBody,
+              data: {
+                documentId: doc.id,
+                documentType: doc.type,
+                version: doc.version,
+                requiresReconsent: doc.requiresReconsent,
+              },
+              isRead: false,
+            };
+          })
+          .filter((n): n is NonNullable<typeof n> => n !== null);
+
+        const CHUNK_SIZE = 500;
+        for (let i = 0; i < notifDocs.length; i += CHUNK_SIZE) {
+          try {
+            inAppRecipientCount += await this.notificationRepo.insertMany(
+              notifDocs.slice(i, i + CHUNK_SIZE),
+            );
+          } catch (err) {
+            this.logger.warn(
+              `Partial failure inserting in-app policy notifications for ${doc.type} v${doc.version}: ${err instanceof Error ? err.message : String(err)}`,
+            );
+          }
+        }
       }
 
-      if (recipients.length === 0) {
-        this.logger.log(
-          `No users with linked emails found for ${doc.type} v${doc.version} update notification`,
+      // 2. Email notifications for all active public users with a linked email address
+      const seenEmails = new Set<string>();
+      const emailRecipients: Array<{ email: string; name?: string | null }> = [];
+      for (const user of users) {
+        const email = user.email?.trim().toLowerCase();
+        if (!email || !email.includes("@") || seenEmails.has(email)) continue;
+        seenEmails.add(email);
+        emailRecipients.push({ email, name: user.name });
+      }
+
+      if (!this.emailService) {
+        this.logger.warn(
+          `EmailService unavailable; skipped policy update emails for ${doc.type} v${doc.version}`,
         );
-        return { triggered: true, recipientCount: 0 };
+        return {
+          triggered: inAppRecipientCount > 0,
+          recipientCount: 0,
+          inAppRecipientCount,
+        };
+      }
+
+      if (emailRecipients.length === 0) {
+        this.logger.log(
+          `No users with linked emails found for ${doc.type} v${doc.version} (sent ${inAppRecipientCount} in-app notifications)`,
+        );
+        return { triggered: true, recipientCount: 0, inAppRecipientCount };
       }
 
       const rawBaseUrl = (
@@ -769,8 +859,8 @@ export class LegalDocumentsService implements OnModuleInit {
       void (async () => {
         let sent = 0;
         let failed = 0;
-        for (let i = 0; i < recipients.length; i += BATCH_SIZE) {
-          const batch = recipients.slice(i, i + BATCH_SIZE);
+        for (let i = 0; i < emailRecipients.length; i += BATCH_SIZE) {
+          const batch = emailRecipients.slice(i, i + BATCH_SIZE);
           const results = await Promise.allSettled(
             batch.map((recipient) => {
               const { subject, text, html } = buildLegalPolicyUpdatedEmail({
@@ -797,7 +887,7 @@ export class LegalDocumentsService implements OnModuleInit {
           }
         }
         this.logger.log(
-          `Policy update emails for ${doc.type} v${doc.version}: sent ${sent}/${recipients.length} (${failed} failed)`,
+          `Policy update emails for ${doc.type} v${doc.version}: sent ${sent}/${emailRecipients.length} (${failed} failed); in-app notifications: ${inAppRecipientCount}`,
         );
       })().catch((err) => {
         this.logger.error(
@@ -806,13 +896,17 @@ export class LegalDocumentsService implements OnModuleInit {
         );
       });
 
-      return { triggered: true, recipientCount: recipients.length };
+      return {
+        triggered: true,
+        recipientCount: emailRecipients.length,
+        inAppRecipientCount,
+      };
     } catch (err) {
       this.logger.error(
-        `Failed to prepare policy update email recipients for ${doc.type} v${doc.version}`,
+        `Failed to prepare policy update notifications for ${doc.type} v${doc.version}`,
         err instanceof Error ? err.stack : String(err),
       );
-      return { triggered: false, recipientCount: 0 };
+      return { triggered: false, recipientCount: 0, inAppRecipientCount: 0 };
     }
   }
 
@@ -827,19 +921,14 @@ export class LegalDocumentsService implements OnModuleInit {
 
     if (existing.status === LegalDocumentStatus.PUBLISHED) {
       throw new BadRequestException(
-        "Cannot delete the currently published version. Publish a replacement version first.",
+        "Cannot delete the currently published version.",
       );
     }
 
     if (existing.status === LegalDocumentStatus.ARCHIVED) {
-      const consentCount = await this.consentLogModel.countDocuments({
-        documentId: id,
-      });
-      if (consentCount > 0) {
-        throw new BadRequestException(
-          "Cannot delete an archived version that users have consented to (retained for DPDP audit compliance).",
-        );
-      }
+      throw new BadRequestException(
+        "Archived versions cannot be deleted as they are retained for audit compliance and version comparisons.",
+      );
     }
 
     await this.legalDocModel.updateOne(

@@ -1,6 +1,5 @@
 import {
   BadRequestException,
-  ConflictException,
   NotFoundException,
 } from "@nestjs/common";
 import { Test, TestingModule } from "@nestjs/testing";
@@ -9,6 +8,8 @@ import { Types } from "mongoose";
 import {
   LegalDocumentStatus,
   LegalDocumentType,
+  NotificationTriggerType,
+  NotificationType,
 } from "../../shared/classes/enums";
 import { LegalDocument } from "../../shared/database/mongodb/schemas/legal-document.schema";
 import { UserConsentLog } from "../../shared/database/mongodb/schemas/user-consent-log.schema";
@@ -56,6 +57,10 @@ describe("LegalDocumentsService", () => {
     sendSyncEmailToUser: jest.fn().mockResolvedValue(undefined),
   };
 
+  const notificationRepo = {
+    insertMany: jest.fn().mockImplementation((docs: unknown[]) => Promise.resolve(docs.length)),
+  };
+
   const mockSession = { id: "mock-session" };
   const mongoTransactionService = {
     runInTransaction: jest.fn((fn: (session: unknown) => Promise<unknown>) =>
@@ -101,6 +106,7 @@ describe("LegalDocumentsService", () => {
         { provide: REPOSITORY_TOKENS.User, useValue: userRepo },
         { provide: MongoTransactionService, useValue: mongoTransactionService },
         { provide: EmailService, useValue: emailService },
+        { provide: REPOSITORY_TOKENS.Notification, useValue: notificationRepo },
       ],
     }).compile();
 
@@ -108,8 +114,8 @@ describe("LegalDocumentsService", () => {
   });
 
   describe("create", () => {
-    it("creates a new draft document with normalized sections", async () => {
-      legalDocModel.findOne.mockReturnValueOnce(makeLeanQuery(null));
+    it("auto-increments version (1.0 -> 1.1), sets fixed title, and normalizes sections", async () => {
+      legalDocModel.find.mockReturnValueOnce(makeLeanQuery([{ version: "1.0" }]));
       const createdDoc = makeDoc({
         version: "1.1",
         sections: [
@@ -124,8 +130,6 @@ describe("LegalDocumentsService", () => {
       const res = await service.create(
         {
           type: LegalDocumentType.TERMS,
-          version: " 1.1 ",
-          title: " Terms of Service ",
           effectiveDate: "2026-07-01",
           summaryOfChanges: "Updated payout rules",
           sections: [
@@ -140,6 +144,8 @@ describe("LegalDocumentsService", () => {
         expect.objectContaining({
           type: LegalDocumentType.TERMS,
           version: "1.1",
+          title: "Terms of Service",
+          summaryOfChanges: "Updated payout rules",
           status: LegalDocumentStatus.DRAFT,
           requiresReconsent: true,
           sections: [
@@ -152,33 +158,61 @@ describe("LegalDocumentsService", () => {
       expect(res.status).toBe(LegalDocumentStatus.DRAFT);
     });
 
-    it("throws ConflictException when version already exists for the same type", async () => {
-      legalDocModel.findOne.mockReturnValueOnce(makeLeanQuery(makeDoc()));
+    it("rolls version over cleanly from 1.9 to 2.0", async () => {
+      legalDocModel.find.mockReturnValueOnce(
+        makeLeanQuery([{ version: "1.0" }, { version: "1.8" }, { version: "1.9" }]),
+      );
+      legalDocModel.create.mockResolvedValueOnce({
+        toObject: () =>
+          makeDoc({
+            type: LegalDocumentType.PRIVACY,
+            title: "Privacy Policy",
+            version: "2.0",
+          }),
+      });
 
+      const res = await service.create(
+        {
+          type: LegalDocumentType.PRIVACY,
+          effectiveDate: "2026-09-01",
+          summaryOfChanges: "Major DPDP update",
+          sections: [{ title: "Intro", body: "Updated" }],
+        },
+        "admin-1",
+      );
+
+      expect(legalDocModel.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          version: "2.0",
+          title: "Privacy Policy",
+        }),
+      );
+      expect(res.version).toBe("2.0");
+    });
+
+    it("rejects creating a draft without summaryOfChanges", async () => {
       await expect(
         service.create(
           {
             type: LegalDocumentType.TERMS,
-            version: "1.0",
-            title: "Terms of Service",
             effectiveDate: "2026-07-01",
+            summaryOfChanges: "   ",
           },
           "admin-1",
         ),
-      ).rejects.toThrow(ConflictException);
+      ).rejects.toThrow(BadRequestException);
     });
 
     it("clones sections from cloneFromId when sections are not supplied", async () => {
       const sourceSections = [
         { id: "1", title: "Cloned Clause", body: "Cloned body", order: 1 },
       ];
-      legalDocModel.findOne
-        .mockReturnValueOnce(makeLeanQuery(null))
-        .mockReturnValueOnce(
-          makeLeanQuery(
-            makeDoc({ _id: new Types.ObjectId(sourceId), sections: sourceSections }),
-          ),
-        );
+      legalDocModel.find.mockReturnValueOnce(makeLeanQuery([{ version: "1.9" }]));
+      legalDocModel.findOne.mockReturnValueOnce(
+        makeLeanQuery(
+          makeDoc({ _id: new Types.ObjectId(sourceId), sections: sourceSections }),
+        ),
+      );
       legalDocModel.create.mockResolvedValueOnce({
         toObject: () => makeDoc({ version: "2.0", sections: sourceSections }),
       });
@@ -186,9 +220,8 @@ describe("LegalDocumentsService", () => {
       const res = await service.create(
         {
           type: LegalDocumentType.TERMS,
-          version: "2.0",
-          title: "Terms of Service",
           effectiveDate: "2026-08-01",
+          summaryOfChanges: "Cloned draft update",
           cloneFromId: sourceId,
         },
         "admin-1",
@@ -215,7 +248,7 @@ describe("LegalDocumentsService", () => {
       const res = await service.update(
         sampleId,
         {
-          version: "1.1",
+          summaryOfChanges: "Updated draft summary",
           sections: [{ title: "Introduction", body: "Updated draft." }],
         },
         "admin-1",
@@ -245,7 +278,7 @@ describe("LegalDocumentsService", () => {
       );
 
       await expect(
-        service.update(sampleId, { title: "Edited" }, "admin-1"),
+        service.update(sampleId, { summaryOfChanges: "Edited" }, "admin-1"),
       ).rejects.toThrow(BadRequestException);
     });
   });
@@ -283,7 +316,11 @@ describe("LegalDocumentsService", () => {
       );
       expect(res.status).toBe(LegalDocumentStatus.PUBLISHED);
       expect(res.requiresReconsent).toBe(true);
-      expect(res.emailNotification).toEqual({ triggered: true, recipientCount: 0 });
+      expect(res.emailNotification).toEqual({
+        triggered: true,
+        recipientCount: 0,
+        inAppRecipientCount: 0,
+      });
       expect(userRepo.updateMany).toHaveBeenCalledWith(
         expect.objectContaining({
           role: "user",
@@ -297,12 +334,12 @@ describe("LegalDocumentsService", () => {
     it("does not reset users consentGiven when publishing with requiresReconsent = false", async () => {
       const draft = makeDoc({
         status: LegalDocumentStatus.DRAFT,
-        version: "1.0.1",
+        version: "1.2",
         requiresReconsent: false,
       });
       const published = makeDoc({
         status: LegalDocumentStatus.PUBLISHED,
-        version: "1.0.1",
+        version: "1.2",
         requiresReconsent: false,
       });
       legalDocModel.findOne.mockReturnValueOnce(makeLeanQuery(draft));
@@ -311,14 +348,13 @@ describe("LegalDocumentsService", () => {
 
       const res = await service.publish(sampleId, "admin-1", {
         requiresReconsent: false,
-        notifyUsersByEmail: false,
       });
 
       expect(res.requiresReconsent).toBe(false);
       expect(userRepo.updateMany).not.toHaveBeenCalled();
     });
 
-    it("emails active users with deduplicated linked emails when publishing a privacy policy", async () => {
+    it("always sends both in-app notifications and deduplicated emails when publishing a policy", async () => {
       const draft = makeDoc({
         type: LegalDocumentType.PRIVACY,
         title: "Privacy Policy",
@@ -339,10 +375,10 @@ describe("LegalDocumentsService", () => {
       legalDocModel.updateMany.mockResolvedValueOnce({ modifiedCount: 1 });
       legalDocModel.findByIdAndUpdate.mockReturnValueOnce(makeLeanQuery(published));
       userRepo.find.mockResolvedValueOnce([
-        { name: "Asha", email: "asha@example.com" },
-        { name: "Asha Dup", email: "ASHA@example.com" },
-        { name: "Ravi", email: "ravi@example.com" },
-        { name: "Invalid", email: "not-an-email" },
+        { id: "u1", name: "Asha", email: "asha@example.com" },
+        { id: "u2", name: "Asha Dup", email: "ASHA@example.com" },
+        { id: "u3", name: "Ravi", email: "ravi@example.com" },
+        { id: "u4", name: "No Email", email: null },
       ]);
 
       const res = await service.publish(sampleId, "admin-1", {
@@ -353,7 +389,26 @@ describe("LegalDocumentsService", () => {
       // Allow the fire-and-forget batch microtask to settle
       await new Promise((resolve) => setImmediate(resolve));
 
-      expect(res.emailNotification).toEqual({ triggered: true, recipientCount: 2 });
+      expect(res.emailNotification).toEqual({
+        triggered: true,
+        recipientCount: 2,
+        inAppRecipientCount: 4,
+      });
+      expect(notificationRepo.insertMany).toHaveBeenCalledWith(
+        expect.arrayContaining([
+          expect.objectContaining({
+            userId: "u1",
+            type: NotificationType.LEGAL_POLICY_UPDATED,
+            triggerType: NotificationTriggerType.SYSTEM,
+            title: "Privacy Policy Updated (v1.1)",
+            isRead: false,
+          }),
+          expect.objectContaining({
+            userId: "u4",
+            type: NotificationType.LEGAL_POLICY_UPDATED,
+          }),
+        ]),
+      );
       expect(emailService.sendSyncEmailToUser).toHaveBeenCalledTimes(2);
       expect(emailService.sendSyncEmailToUser).toHaveBeenCalledWith(
         "asha@example.com",
@@ -369,20 +424,16 @@ describe("LegalDocumentsService", () => {
       );
     });
 
-    it("skips email notifications when notifyUsersByEmail is false", async () => {
-      const draft = makeDoc({ status: LegalDocumentStatus.DRAFT, version: "1.2" });
-      const published = makeDoc({ status: LegalDocumentStatus.PUBLISHED, version: "1.2" });
-      legalDocModel.findOne.mockReturnValueOnce(makeLeanQuery(draft));
-      legalDocModel.updateMany.mockResolvedValueOnce({ modifiedCount: 1 });
-      legalDocModel.findByIdAndUpdate.mockReturnValueOnce(makeLeanQuery(published));
+    it("blocks publishing a draft without summaryOfChanges", async () => {
+      legalDocModel.findOne.mockReturnValueOnce(
+        makeLeanQuery(
+          makeDoc({ status: LegalDocumentStatus.DRAFT, summaryOfChanges: null }),
+        ),
+      );
 
-      const res = await service.publish(sampleId, "admin-1", {
-        notifyUsersByEmail: false,
-      });
-
-      expect(res.emailNotification).toEqual({ triggered: false, recipientCount: 0 });
-      expect(userRepo.find).not.toHaveBeenCalled();
-      expect(emailService.sendSyncEmailToUser).not.toHaveBeenCalled();
+      await expect(service.publish(sampleId, "admin-1")).rejects.toThrow(
+        BadRequestException,
+      );
     });
 
     it("blocks publishing a draft with no sections", async () => {
@@ -418,26 +469,14 @@ describe("LegalDocumentsService", () => {
       );
     });
 
-    it("blocks deleting an ARCHIVED document that users have consented to", async () => {
+    it("blocks deleting any ARCHIVED document (retained for comparisons)", async () => {
       legalDocModel.findOne.mockReturnValueOnce(
         makeLeanQuery(makeDoc({ status: LegalDocumentStatus.ARCHIVED })),
       );
-      consentLogModel.countDocuments.mockResolvedValueOnce(12);
 
       await expect(service.remove(sampleId, "admin-1")).rejects.toThrow(
         BadRequestException,
       );
-    });
-
-    it("allows deleting an ARCHIVED document with zero consent logs", async () => {
-      legalDocModel.findOne.mockReturnValueOnce(
-        makeLeanQuery(makeDoc({ status: LegalDocumentStatus.ARCHIVED })),
-      );
-      consentLogModel.countDocuments.mockResolvedValueOnce(0);
-      legalDocModel.updateOne.mockResolvedValueOnce({ modifiedCount: 1 });
-
-      const res = await service.remove(sampleId, "admin-1");
-      expect(res).toEqual({ deleted: true, id: sampleId });
     });
 
     it("throws NotFoundException for an invalid ObjectId", async () => {

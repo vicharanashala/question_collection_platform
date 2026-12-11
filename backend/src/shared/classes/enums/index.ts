@@ -170,6 +170,7 @@ export enum NotificationType {
   GENERAL = "general",
   REPORT_REPLY = "report_reply",
   REPORT_CLOSED = "report_closed",
+  LEGAL_POLICY_UPDATED = "legal_policy_updated",
 }
 
 export enum NotificationTriggerType {

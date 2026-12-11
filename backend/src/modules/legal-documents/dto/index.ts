@@ -44,23 +44,25 @@ export class CreateLegalDocumentDto {
   @IsEnum(LegalDocumentType)
   type: LegalDocumentType;
 
-  @IsNotEmpty()
+  /** Auto-assigned sequentially by the server (1.0 → 1.1 → ... → 1.9 → 2.0). */
+  @IsOptional()
   @IsString()
   @MaxLength(40)
-  version: string;
+  version?: string;
 
-  @IsNotEmpty()
+  /** Fixed by document type ("Terms of Service" or "Privacy Policy"). */
+  @IsOptional()
   @IsString()
   @MaxLength(200)
-  title: string;
+  title?: string;
 
   @IsDateString()
   effectiveDate: string;
 
-  @IsOptional()
+  @IsNotEmpty({ message: "Summary of changes is required" })
   @IsString()
   @MaxLength(2000)
-  summaryOfChanges?: string;
+  summaryOfChanges: string;
 
   @IsOptional()
   @IsBoolean()
@@ -80,23 +82,14 @@ export class CreateLegalDocumentDto {
 
 export class UpdateLegalDocumentDto {
   @IsOptional()
-  @IsString()
-  @MaxLength(40)
-  version?: string;
-
-  @IsOptional()
-  @IsString()
-  @MaxLength(200)
-  title?: string;
-
-  @IsOptional()
   @IsDateString()
   effectiveDate?: string;
 
   @IsOptional()
+  @IsNotEmpty({ message: "Summary of changes cannot be empty" })
   @IsString()
   @MaxLength(2000)
-  summaryOfChanges?: string | null;
+  summaryOfChanges?: string;
 
   @IsOptional()
   @IsBoolean()
@@ -123,11 +116,6 @@ export class PublishLegalDocumentDto {
   @IsString()
   @MaxLength(2000)
   summaryOfChanges?: string;
-
-  /** Defaults to true on publish so users with linked emails are notified of policy updates. */
-  @IsOptional()
-  @IsBoolean()
-  notifyUsersByEmail?: boolean;
 }
 
 export class ListLegalDocumentsQueryDto {

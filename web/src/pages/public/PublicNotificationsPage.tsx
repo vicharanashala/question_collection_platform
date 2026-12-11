@@ -13,7 +13,7 @@ import { Card, CardContent } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import {
   Bell, CheckCheck, CheckCircle2, XCircle, Clock, Info,
-  Banknote, Wallet, MessageCircle, AlertTriangle, ShieldOff, Loader2,
+  Banknote, Wallet, MessageCircle, AlertTriangle, ShieldOff, Loader2, FileText,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { toast } from 'sonner'
@@ -46,6 +46,7 @@ const TYPE_ICON: Record<string, { icon: typeof Bell; className: string; bg: stri
   report_closed:          { icon: CheckCircle2,   className: 'text-emerald-600 dark:text-emerald-400', bg: 'bg-emerald-50 dark:bg-emerald-950/40' },
   account_suspended:      { icon: AlertTriangle,  className: 'text-amber-600 dark:text-amber-400',     bg: 'bg-amber-50 dark:bg-amber-950/40' },
   account_banned:         { icon: ShieldOff,      className: 'text-red-600 dark:text-red-400',         bg: 'bg-red-50 dark:bg-red-950/40' },
+  legal_policy_updated:   { icon: FileText,       className: 'text-emerald-600 dark:text-emerald-400', bg: 'bg-emerald-50 dark:bg-emerald-950/40' },
 }
 
 function iconFor(type: string) {
@@ -54,6 +55,9 @@ function iconFor(type: string) {
 
 function targetFor(n: Notification): string | null {
   const data = n.data as Record<string, unknown> | null
+  if (n.type === 'legal_policy_updated') {
+    return data?.documentType === 'privacy' ? '/home/privacy' : '/home/terms'
+  }
   if (n.triggerType === 'question') return '/home/questions'
   if (n.triggerType === 'withdraw') return '/home/wallet'
   if (n.triggerType === 'report' && data?.reportId) return `/home/reports/${data.reportId}`

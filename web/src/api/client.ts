@@ -2159,6 +2159,7 @@ export interface LegalDocumentRecord {
   emailNotification?: {
     triggered: boolean;
     recipientCount: number;
+    inAppRecipientCount?: number;
   };
 }
 
@@ -2178,20 +2179,18 @@ export interface ConsentStatusResponse {
 
 export interface CreateLegalDocumentPayload {
   type: LegalDocumentType;
-  version: string;
-  title: string;
+  version?: string;
+  title?: string;
   effectiveDate: string;
-  summaryOfChanges?: string;
+  summaryOfChanges: string;
   requiresReconsent?: boolean;
   cloneFromId?: string;
   sections?: Array<{ id?: string; title: string; body: string; order?: number }>;
 }
 
 export interface UpdateLegalDocumentPayload {
-  version?: string;
-  title?: string;
   effectiveDate?: string;
-  summaryOfChanges?: string | null;
+  summaryOfChanges?: string;
   requiresReconsent?: boolean;
   sections?: Array<{ id?: string; title: string; body: string; order?: number }>;
 }
@@ -2200,7 +2199,6 @@ export interface PublishLegalDocumentPayload {
   requiresReconsent?: boolean;
   effectiveDate?: string;
   summaryOfChanges?: string;
-  notifyUsersByEmail?: boolean;
 }
 
 export const legalDocumentsApi = {

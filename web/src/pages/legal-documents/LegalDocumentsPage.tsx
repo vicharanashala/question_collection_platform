@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   ArrowDown,
   ArrowUp,
+  Bell,
   CheckCircle2,
   Copy,
   Eye,
@@ -54,12 +55,11 @@ interface EditorState {
   mode: "create" | "edit";
   editingId?: string;
   type: LegalDocumentType;
+  /** Auto-assigned version preview (server computes next sequential version on create). */
   version: string;
-  title: string;
   effectiveDate: string; // YYYY-MM-DD
   summaryOfChanges: string;
   requiresReconsent: boolean;
-  notifyUsersByEmail: boolean;
   sections: EditableSection[];
 }
 
@@ -70,20 +70,27 @@ function toDateInputValue(iso?: string | null): string {
   return d.toISOString().slice(0, 10);
 }
 
+/**
+ * Mirrors backend sequential versioning: 1.0 → 1.1 → ... → 1.9 → 2.0 → 2.1 ...
+ */
 function suggestNextVersion(existing: LegalDocumentRecord[]): string {
   if (existing.length === 0) return "1.0";
   let maxMajor = 1;
-  let maxMinor = 0;
+  let maxMinor = -1;
+  let found = false;
   for (const doc of existing) {
-    const match = /^v?(\d+)(?:\.(\d+))?/.exec(doc.version.trim());
+    const match = /^v?(\d+)(?:\.(\d+))?$/.exec(doc.version.trim());
     if (!match) continue;
     const maj = parseInt(match[1], 10);
-    const min = match[2] ? parseInt(match[2], 10) : 0;
-    if (maj > maxMajor || (maj === maxMajor && min > maxMinor)) {
+    const min = match[2] !== undefined ? parseInt(match[2], 10) : 0;
+    if (!found || maj > maxMajor || (maj === maxMajor && min > maxMinor)) {
       maxMajor = maj;
       maxMinor = min;
+      found = true;
     }
   }
+  if (!found) return "1.0";
+  if (maxMinor >= 9) return `${maxMajor + 1}.0`;
   return `${maxMajor}.${maxMinor + 1}`;
 }
 
@@ -128,7 +135,6 @@ export function LegalDocumentsPage() {
   const [previewDoc, setPreviewDoc] = useState<LegalDocumentRecord | null>(null);
   const [publishTarget, setPublishTarget] = useState<LegalDocumentRecord | null>(null);
   const [publishReconsent, setPublishReconsent] = useState(true);
-  const [publishNotifyEmail, setPublishNotifyEmail] = useState(true);
   const [publishSummary, setPublishSummary] = useState("");
   const [deleteTarget, setDeleteTarget] = useState<LegalDocumentRecord | null>(null);
 
@@ -161,9 +167,6 @@ export function LegalDocumentsPage() {
   function openCreateEditor(cloneFrom?: LegalDocumentRecord | null) {
     const type = cloneFrom?.type ?? activeTab;
     const sameTypeDocs = items.filter((d) => d.type === type);
-    const defaultTitle =
-      cloneFrom?.title ??
-      (type === "terms" ? "Terms of Service" : "Privacy Policy");
     const clonedSections: EditableSection[] =
       cloneFrom && cloneFrom.sections.length > 0
         ? cloneFrom.sections.map((s) => ({
@@ -177,11 +180,9 @@ export function LegalDocumentsPage() {
       mode: "create",
       type,
       version: suggestNextVersion(sameTypeDocs),
-      title: defaultTitle,
       effectiveDate: toDateInputValue(),
       summaryOfChanges: "",
       requiresReconsent: true,
-      notifyUsersByEmail: true,
       sections: clonedSections,
     });
   }
@@ -193,11 +194,9 @@ export function LegalDocumentsPage() {
       editingId: doc.id,
       type: doc.type,
       version: doc.version,
-      title: doc.title,
       effectiveDate: toDateInputValue(doc.effectiveDate),
       summaryOfChanges: doc.summaryOfChanges ?? "",
       requiresReconsent: doc.requiresReconsent,
-      notifyUsersByEmail: true,
       sections:
         doc.sections.length > 0
           ? doc.sections.map((s) => ({
@@ -263,27 +262,35 @@ export function LegalDocumentsPage() {
     });
   }
 
-  function formatEmailToastSuffix(doc?: LegalDocumentRecord | null): string {
+  function formatNotificationToastSuffix(doc?: LegalDocumentRecord | null): string {
     const info = doc?.emailNotification;
-    if (!info?.triggered) return "";
-    if (info.recipientCount > 0) {
-      return ` Sending email notifications to ${info.recipientCount} ${info.recipientCount === 1 ? "user" : "users"}.`;
+    if (!info) return "";
+    const parts: string[] = [];
+    if (info.inAppRecipientCount && info.inAppRecipientCount > 0) {
+      parts.push(
+        `${info.inAppRecipientCount} in-app ${info.inAppRecipientCount === 1 ? "notification" : "notifications"}`,
+      );
     }
-    return " No users with a linked email address to notify.";
+    if (info.recipientCount > 0) {
+      parts.push(
+        `${info.recipientCount} ${info.recipientCount === 1 ? "email" : "emails"}`,
+      );
+    }
+    if (parts.length > 0) {
+      return ` Sending ${parts.join(" and ")}.`;
+    }
+    return "";
   }
 
   async function handleSaveEditor(publishImmediately = false) {
     if (!editor) return;
-    if (!editor.version.trim()) {
-      toast.error("Version label is required (e.g. 1.1)");
-      return;
-    }
-    if (!editor.title.trim()) {
-      toast.error("Title is required");
-      return;
-    }
     if (!editor.effectiveDate) {
       toast.error("Effective date is required");
+      return;
+    }
+    const trimmedSummary = editor.summaryOfChanges.trim();
+    if (!trimmedSummary) {
+      toast.error("Summary of changes is required");
       return;
     }
     const cleanedSections = editor.sections.map((s, idx) => ({
@@ -302,31 +309,26 @@ export function LegalDocumentsPage() {
       if (editor.mode === "create") {
         const created = await legalDocumentsApi.adminCreate({
           type: editor.type,
-          version: editor.version.trim(),
-          title: editor.title.trim(),
           effectiveDate: new Date(`${editor.effectiveDate}T00:00:00.000Z`).toISOString(),
-          summaryOfChanges: editor.summaryOfChanges.trim() || undefined,
+          summaryOfChanges: trimmedSummary,
           requiresReconsent: editor.requiresReconsent,
           sections: cleanedSections,
         });
         if (publishImmediately) {
           const published = await legalDocumentsApi.adminPublish(created.id, {
             requiresReconsent: editor.requiresReconsent,
-            summaryOfChanges: editor.summaryOfChanges.trim() || undefined,
-            notifyUsersByEmail: editor.notifyUsersByEmail,
+            summaryOfChanges: trimmedSummary,
           });
           toast.success(
-            `${published.title} v${published.version} is now live.${formatEmailToastSuffix(published)}`,
+            `${published.title} v${published.version} is now live.${formatNotificationToastSuffix(published)}`,
           );
         } else {
-          toast.success(`Draft v${editor.version.trim()} saved`);
+          toast.success(`Draft v${created.version} saved`);
         }
       } else if (editor.editingId) {
         await legalDocumentsApi.adminUpdate(editor.editingId, {
-          version: editor.version.trim(),
-          title: editor.title.trim(),
           effectiveDate: new Date(`${editor.effectiveDate}T00:00:00.000Z`).toISOString(),
-          summaryOfChanges: editor.summaryOfChanges.trim() || null,
+          summaryOfChanges: trimmedSummary,
           requiresReconsent: editor.requiresReconsent,
           sections: cleanedSections,
         });
@@ -334,14 +336,13 @@ export function LegalDocumentsPage() {
         if (publishImmediately) {
           const published = await legalDocumentsApi.adminPublish(editor.editingId, {
             requiresReconsent: editor.requiresReconsent,
-            summaryOfChanges: editor.summaryOfChanges.trim() || undefined,
-            notifyUsersByEmail: editor.notifyUsersByEmail,
+            summaryOfChanges: trimmedSummary,
           });
           toast.success(
-            `${published.title} v${published.version} is now live.${formatEmailToastSuffix(published)}`,
+            `${published.title} v${published.version} is now live.${formatNotificationToastSuffix(published)}`,
           );
         } else {
-          toast.success(`Draft v${editor.version.trim()} updated`);
+          toast.success(`Draft v${editor.version} updated`);
         }
       }
       invalidateActiveLegalDocumentsCache();
@@ -357,22 +358,25 @@ export function LegalDocumentsPage() {
   function openPublishConfirm(doc: LegalDocumentRecord) {
     setPublishTarget(doc);
     setPublishReconsent(doc.requiresReconsent);
-    setPublishNotifyEmail(true);
     setPublishSummary(doc.summaryOfChanges ?? "");
   }
 
   async function handleConfirmPublish() {
     if (!publishTarget) return;
+    const trimmedSummary = publishSummary.trim();
+    if (!trimmedSummary) {
+      toast.error("Summary of changes is required before publishing");
+      return;
+    }
     setSaving(true);
     try {
       const published = await legalDocumentsApi.adminPublish(publishTarget.id, {
         requiresReconsent: publishReconsent,
-        summaryOfChanges: publishSummary.trim() || undefined,
-        notifyUsersByEmail: publishNotifyEmail,
+        summaryOfChanges: trimmedSummary,
       });
       invalidateActiveLegalDocumentsCache();
       toast.success(
-        `${publishTarget.title} v${publishTarget.version} is now live.${formatEmailToastSuffix(published)}`,
+        `${publishTarget.title} v${publishTarget.version} is now live.${formatNotificationToastSuffix(published)}`,
       );
       setPublishTarget(null);
       await loadDocuments();
@@ -580,7 +584,7 @@ export function LegalDocumentsPage() {
                       </Button>
                     )}
 
-                    {!isPublished && (
+                    {isDraft && (
                       <Button
                         variant="outline"
                         size="sm"
@@ -610,31 +614,25 @@ export function LegalDocumentsPage() {
           {editor && (
             <>
               <DialogHeader className="border-b border-border-subtle px-6 py-4">
-                <DialogTitle>
-                  {editor.mode === "create"
-                    ? `New ${editor.type === "terms" ? "Terms of Service" : "Privacy Policy"} Draft`
-                    : `Edit Draft ${editor.title} (v${editor.version})`}
-                </DialogTitle>
+                <div className="flex flex-wrap items-center gap-2">
+                  <DialogTitle>
+                    {editor.mode === "create"
+                      ? `New ${editor.type === "terms" ? "Terms of Service" : "Privacy Policy"} Draft`
+                      : `Edit ${editor.type === "terms" ? "Terms of Service" : "Privacy Policy"} Draft`}
+                  </DialogTitle>
+                  <span className="rounded-md bg-emerald-50 px-2 py-0.5 font-mono text-xs font-semibold text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300">
+                    v{editor.version}
+                  </span>
+                </div>
                 <DialogDescription>
-                  Edit metadata and sections below. Drafts remain hidden from
-                  users until published. Once published, a version is locked and
-                  future changes require publishing a new version.
+                  Version numbers are assigned automatically. Drafts stay hidden
+                  until published; once published, a version is locked and users
+                  are notified via email and in-app notification.
                 </DialogDescription>
               </DialogHeader>
 
               <div className="flex-1 space-y-5 overflow-y-auto px-6 py-5">
-                <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-                  <div className="space-y-1.5">
-                    <Label htmlFor="legal-version">Version *</Label>
-                    <Input
-                      id="legal-version"
-                      value={editor.version}
-                      onChange={(e) =>
-                        setEditor({ ...editor, version: e.target.value })
-                      }
-                      placeholder="e.g. 1.1 or 2.0"
-                    />
-                  </div>
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                   <div className="space-y-1.5">
                     <Label htmlFor="legal-effective-date">Effective Date *</Label>
                     <Input
@@ -646,26 +644,19 @@ export function LegalDocumentsPage() {
                       }
                     />
                   </div>
-                  <div className="space-y-1.5">
-                    <Label htmlFor="legal-title">Document Title *</Label>
-                    <Input
-                      id="legal-title"
-                      value={editor.title}
-                      onChange={(e) =>
-                        setEditor({ ...editor, title: e.target.value })
-                      }
-                      placeholder="Terms of Service"
-                    />
-                  </div>
                 </div>
 
                 <div className="space-y-1.5">
                   <Label htmlFor="legal-summary">
-                    Summary of Changes (shown to users on re-consent)
+                    Summary of Changes *{" "}
+                    <span className="font-normal text-text-secondary">
+                      (shown to users on re-consent, email, and in-app notification)
+                    </span>
                   </Label>
                   <Textarea
                     id="legal-summary"
                     rows={2}
+                    required
                     value={editor.summaryOfChanges}
                     onChange={(e) =>
                       setEditor({ ...editor, summaryOfChanges: e.target.value })
@@ -681,9 +672,8 @@ export function LegalDocumentsPage() {
                         Require existing users to re-accept
                       </p>
                       <p className="text-xs text-text-secondary">
-                        When published, existing users who have not accepted this
-                        version will be prompted to review and accept before
-                        continuing.
+                        When published, existing users must review and accept this
+                        version before continuing to use the app.
                       </p>
                     </div>
                     <Switch
@@ -694,23 +684,16 @@ export function LegalDocumentsPage() {
                     />
                   </div>
 
-                  <div className="flex items-center justify-between rounded-lg border border-border-subtle bg-surface-variant/30 px-4 py-3">
-                    <div className="pr-4">
-                      <p className="flex items-center gap-1.5 text-sm font-medium text-foreground">
-                        <Mail className="h-4 w-4 text-emerald-600" />
-                        Notify users via email
-                      </p>
-                      <p className="text-xs text-text-secondary">
-                        When published, automatically email all active users
-                        with a linked email address about the updated policy.
-                      </p>
+                  <div className="flex items-start gap-2.5 rounded-lg border border-emerald-200/70 bg-emerald-50/40 px-4 py-2.5 text-xs text-emerald-900 dark:border-emerald-900/50 dark:bg-emerald-950/25 dark:text-emerald-200">
+                    <div className="mt-0.5 flex shrink-0 items-center gap-1 text-emerald-600 dark:text-emerald-400">
+                      <Mail className="h-3.5 w-3.5" />
+                      <Bell className="h-3.5 w-3.5" />
                     </div>
-                    <Switch
-                      checked={editor.notifyUsersByEmail}
-                      onCheckedChange={(checked) =>
-                        setEditor({ ...editor, notifyUsersByEmail: checked })
-                      }
-                    />
+                    <p>
+                      Publishing automatically sends an <strong>email</strong>{" "}
+                      (to users with a linked email) and an{" "}
+                      <strong>in-app notification</strong> to all active users.
+                    </p>
                   </div>
                 </div>
 
@@ -943,30 +926,22 @@ export function LegalDocumentsPage() {
                   />
                 </div>
 
-                <div className="flex items-center justify-between rounded-lg border border-border-subtle p-3">
-                  <div className="pr-3">
-                    <p className="flex items-center gap-1.5 text-sm font-medium text-foreground">
-                      <Mail className="h-4 w-4 text-emerald-600" />
-                      Notify users via email
-                    </p>
-                    <p className="text-xs text-text-secondary">
-                      Email all active users who have a linked email address
-                      about this updated policy.
-                    </p>
-                  </div>
-                  <Switch
-                    checked={publishNotifyEmail}
-                    onCheckedChange={setPublishNotifyEmail}
-                  />
+                <div className="flex items-start gap-2 rounded-lg border border-emerald-200/70 bg-emerald-50/40 px-3 py-2.5 text-xs text-emerald-900 dark:border-emerald-900/50 dark:bg-emerald-950/25 dark:text-emerald-200">
+                  <Mail className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                  <p>
+                    Active users will automatically receive an email and in-app
+                    notification about this update.
+                  </p>
                 </div>
 
                 <div className="space-y-1.5">
                   <Label htmlFor="publish-summary">
-                    Summary of Changes (optional)
+                    Summary of Changes *
                   </Label>
                   <Textarea
                     id="publish-summary"
                     rows={2}
+                    required
                     value={publishSummary}
                     onChange={(e) => setPublishSummary(e.target.value)}
                     placeholder="Briefly describe what changed in this version..."
@@ -1011,9 +986,8 @@ export function LegalDocumentsPage() {
                   Delete {deleteTarget.title} v{deleteTarget.version}?
                 </DialogTitle>
                 <DialogDescription>
-                  This removes v{deleteTarget.version} ({deleteTarget.status})
-                  from the legal policies list. Archived versions that users
-                  have already consented to cannot be deleted.
+                  This permanently removes draft v{deleteTarget.version} from
+                  the legal policies list.
                 </DialogDescription>
               </DialogHeader>
               <DialogFooter>
