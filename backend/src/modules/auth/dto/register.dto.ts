@@ -4,6 +4,7 @@ import {
   IsEnum,
   IsBoolean,
   IsOptional,
+  IsEmail,
   MinLength,
   MaxLength,
   IsNumber,
@@ -75,6 +76,12 @@ export class RegisterDto {
   @MaxLength(15)
   mobileNumber!: string;
 
+  /** Verified email address (verified via /auth/register/verify-email-otp before submit). */
+  @IsOptional()
+  @IsEmail()
+  @MaxLength(254)
+  email?: string;
+
   @IsNotEmpty()
   @IsString()
   state?: string;
@@ -101,7 +108,7 @@ export class RegisterDto {
   /** Age — applicable to all categories. */
   @IsOptional()
   @IsInt()
-  @Min(1)
+  @Min(18)
   age?: number;
 
   /** Gender — applicable to all categories. */
@@ -222,7 +229,4 @@ export class RegisterDto {
   /** Must be explicitly `true` — validated again in the auth service. */
   @IsBoolean()
   consentGiven?: boolean;
-
-  @IsBoolean()
-  isUserCreatedBySuperAdmin?: boolean;
 }

@@ -24,6 +24,7 @@ import { SubmitQuestionDto, SubmitQuestionResponseDto, PreviewQuestionDto } from
 import { UpdateQuestionDto } from './dto/update-question.dto';
 import { AttachQuestionAudioDto } from './dto/attach-question-audio.dto';
 import { ListQuestionsDto } from './dto/list-questions.dto';
+import { ReviewReasonDto } from './dto/review-reason.dto';
 import { Request } from 'express';
 import { CacheInvalidate } from '../../shared/database/cache/decorators/cache-invalidate.decorator';
 import { Cacheable } from '../../shared/database/cache/decorators/cacheable.decorator';
@@ -67,7 +68,7 @@ export class QuestionController {
 
   // POST /questions/preview — Validate and enrich fields; no DB write
   @Post('preview')
-  @UseGuards(JwtAuthGuard, RolesGuard)
+  @UseGuards(JwtAuthGuard, AnveshanSubmissionsOpenGuard, RolesGuard)
   @Roles(UserRole.USER)
   @HttpCode(HttpStatus.OK)
   async preview(
@@ -120,6 +121,8 @@ export class QuestionController {
 
   // POST /questions/:id/audio — Attach recordings to a rejected duplicate saved by preview
   @Post(':id/audio')
+  @UseGuards(RolesGuard)
+  @Roles(UserRole.USER)
   @HttpCode(HttpStatus.OK)
   @CacheInvalidate('questions:u*')
   async attachAudio(
@@ -164,10 +167,11 @@ async getMyStats(@Req() req: AuthenticatedRequest) {
 @CacheInvalidate('leaderboard:top_users', 'hot:*', 'analytics:*', 'query:review_queue*')
 async approve(
   @Param('id') id: string,
-  @Body('reason') reason: string | undefined,
+  @Body() body: ReviewReasonDto,
   @Req() req: AuthenticatedRequest,
   @ReqMeta() meta: RequestMeta,
 ) {
+  const reason = body?.reason;
   const base: AuditLogDto = {
     actionType: AuditAction.QUESTION_APPROVED,
     actor: {
@@ -230,11 +234,11 @@ private async safeAudit(payload: AuditLogDto) {
   @CacheInvalidate('hot:*', 'analytics:*')
   async reject(
     @Param('id') id: string,
-    @Body('reason') reason: string,
+    @Body() body: ReviewReasonDto,
     @Req() req: AuthenticatedRequest,
     @ReqMeta() meta: RequestMeta,
   ) {
-    const finalReason = reason ?? 'Not provided';
+    const finalReason = body?.reason ?? 'Not provided';
     const base: AuditLogDto = {
       actionType: AuditAction.QUESTION_REJECTED,
       actor: {

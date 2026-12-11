@@ -1560,7 +1560,7 @@ export function UserDetailPage() {
 
       {/* Verify confirmation dialog */}
       <Dialog open={verifyModalOpen} onOpenChange={setVerifyModalOpen}>
-        <DialogContent className="max-h-[85vh] overflow-y-auto">
+        <DialogContent className="max-h-[85vh] overflow-y-auto p-2">
           <DialogHeader>
             <DialogTitle>{t('admin.verifyUser')}</DialogTitle>
             <DialogDescription>{t('userDetailPage.reviewThisUserAccount')}</DialogDescription>

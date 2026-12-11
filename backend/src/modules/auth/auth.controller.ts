@@ -23,6 +23,7 @@ import {
   RequestEmailOtpDto,
   VerifyEmailOtpDto,
   EmailLoginFallbackDto,
+  RefreshTokenDto,
 } from './dto';
 import { Public } from '../../shared/middleware/decorators/public.decorator';
 import { JwtAuthGuard } from '../../shared/middleware/guards/jwt-auth.guard';
@@ -61,6 +62,7 @@ export class AuthController {
    */
   @Public()
   @Post('verify-otp')
+  @Throttle(EMAIL_OTP_THROTTLE)
   @HttpCode(HttpStatus.OK)
   async verifyOtp(@Body() dto: VerifyOtpDto, @ReqMeta() meta?:RequestMeta) {
     return this.authService.verifyOtp(dto.mobileNumber, dto, meta);
@@ -85,17 +87,56 @@ async register(
 }
 
   /**
+   * POST /auth/register/request-email-otp
+   * Sends a 6-digit verification OTP to the email address entered during registration.
+   * Requires the registration temp token issued by verify-otp.
+   */
+  @Public()
+  @UseGuards(RegistrationAuthGuard)
+  @Post('register/request-email-otp')
+  @Throttle(EMAIL_OTP_THROTTLE)
+  @HttpCode(HttpStatus.OK)
+  async requestRegistrationEmailOtp(
+    @Req() req: { user: { id: string } },
+    @Body() dto: RequestEmailOtpDto,
+  ) {
+    return this.authService.requestRegistrationEmailOtp(req.user.id, dto.email);
+  }
+
+  /**
+   * POST /auth/register/verify-email-otp
+   * Verifies the email OTP during registration and stores the verified email on the user record.
+   * Requires the registration temp token issued by verify-otp.
+   */
+  @Public()
+  @UseGuards(RegistrationAuthGuard)
+  @Post('register/verify-email-otp')
+  @Throttle(EMAIL_OTP_THROTTLE)
+  @HttpCode(HttpStatus.OK)
+  async verifyRegistrationEmailOtp(
+    @Req() req: { user: { id: string } },
+    @Body() dto: VerifyEmailOtpDto,
+  ) {
+    return this.authService.verifyRegistrationEmailOtp(
+      req.user.id,
+      dto.email,
+      dto.otp,
+    );
+  }
+
+  /**
    * POST /auth/refresh
    * Exchange a valid refresh token for a new access token.
    */
   @Public()
   @Post('refresh')
+  @Throttle({ default: { limit: 30, ttl: 60_000 } })
   @HttpCode(HttpStatus.OK)
-  async refresh(@Body('refreshToken') refreshToken: string) {
-    if (!refreshToken) {
+  async refresh(@Body() dto: RefreshTokenDto) {
+    if (!dto?.refreshToken) {
       throw new BadRequestException('refreshToken is required');
     }
-    return this.authService.refreshTokens(refreshToken);
+    return this.authService.refreshTokens(dto.refreshToken);
   }
 
   /**

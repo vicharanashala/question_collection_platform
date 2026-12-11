@@ -20,6 +20,8 @@ const mockAuthService = () => ({
   requestOtp: jest.fn(),
   verifyOtp: jest.fn(),
   register: jest.fn(),
+  requestRegistrationEmailOtp: jest.fn(),
+  verifyRegistrationEmailOtp: jest.fn(),
   refreshTokens: jest.fn(),
   getProfile: jest.fn(),
   findUserByMobile: jest.fn(),
@@ -158,13 +160,58 @@ describe("AuthController", () => {
     });
   });
 
+  // ─── Registration Email OTP ─────────────────────────────────────────────────
+
+  describe("POST /auth/register/request-email-otp", () => {
+    it("should call authService.requestRegistrationEmailOtp with user id and email", async () => {
+      authService.requestRegistrationEmailOtp.mockResolvedValue({
+        message: "OTP sent successfully",
+      });
+
+      const result = await controller.requestRegistrationEmailOtp(
+        { user: { id: "user-reg-1" } },
+        { email: "ramesh@example.com" },
+      );
+
+      expect(authService.requestRegistrationEmailOtp).toHaveBeenCalledWith(
+        "user-reg-1",
+        "ramesh@example.com",
+      );
+      expect(result).toEqual({ message: "OTP sent successfully" });
+    });
+  });
+
+  describe("POST /auth/register/verify-email-otp", () => {
+    it("should call authService.verifyRegistrationEmailOtp with user id, email and otp", async () => {
+      authService.verifyRegistrationEmailOtp.mockResolvedValue({
+        message: "Email verified successfully",
+        email: "ramesh@example.com",
+      });
+
+      const result = await controller.verifyRegistrationEmailOtp(
+        { user: { id: "user-reg-1" } },
+        { email: "ramesh@example.com", otp: "123456" },
+      );
+
+      expect(authService.verifyRegistrationEmailOtp).toHaveBeenCalledWith(
+        "user-reg-1",
+        "ramesh@example.com",
+        "123456",
+      );
+      expect(result).toEqual({
+        message: "Email verified successfully",
+        email: "ramesh@example.com",
+      });
+    });
+  });
+
   // ─── POST /auth/refresh ─────────────────────────────────────────────────────
 
   describe("POST /auth/refresh", () => {
     it("should throw BadRequestException when refreshToken is missing", async () => {
-      await expect(controller.refresh("")).rejects.toThrow(BadRequestException);
+      await expect(controller.refresh({ refreshToken: "" })).rejects.toThrow(BadRequestException);
       await expect(
-        controller.refresh(null as unknown as string),
+        controller.refresh(null as unknown as { refreshToken: string }),
       ).rejects.toThrow(BadRequestException);
     });
 
@@ -175,7 +222,7 @@ describe("AuthController", () => {
         expiresIn: 900,
       });
 
-      const result = await controller.refresh("some-refresh-token");
+      const result = await controller.refresh({ refreshToken: "some-refresh-token" });
 
       expect(authService.refreshTokens).toHaveBeenCalledWith(
         "some-refresh-token",

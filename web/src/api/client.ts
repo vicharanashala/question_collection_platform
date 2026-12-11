@@ -452,6 +452,37 @@ export const authApi = {
       false,
     ),
 
+  requestRegistrationEmailOtp: (email: string, tempToken?: string) => {
+    const regToken = tempToken || getRegistrationToken();
+    return request<{ message: string }>(
+      "/auth/register/request-email-otp",
+      {
+        method: "POST",
+        headers: regToken ? { Authorization: `Bearer ${regToken}` } : {},
+        body: JSON.stringify({ email }),
+      },
+      false,
+      OTP_REQUEST_TIMEOUT_MS,
+    );
+  },
+
+  verifyRegistrationEmailOtp: (
+    email: string,
+    otp: string,
+    tempToken?: string,
+  ) => {
+    const regToken = tempToken || getRegistrationToken();
+    return request<{ message: string; email: string }>(
+      "/auth/register/verify-email-otp",
+      {
+        method: "POST",
+        headers: regToken ? { Authorization: `Bearer ${regToken}` } : {},
+        body: JSON.stringify({ email, otp }),
+      },
+      false,
+    );
+  },
+
   requestOtp: (mobileNumber: string, isWeb = false) => {
     return request<{ message: string; otp?: string }>(
       "/auth/request-otp",
@@ -541,6 +572,7 @@ export const authApi = {
    */
   register: (body: {
     mobileNumber: string;
+    email?: string;
     name: string;
     username: string;
     category: string;

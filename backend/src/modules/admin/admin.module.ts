@@ -18,6 +18,7 @@ import { GdbModule } from '../ai/gdb.module';
 import { AuditService } from '../audit-logs/audit.service';
 import { UserService } from '../user/user.service';
 import { SessionModule } from '../session/session.module';
+import { EmailService } from '../auth/email.service';
 
 @Module({
   imports: [
@@ -45,6 +46,7 @@ import { SessionModule } from '../session/session.module';
     AuditService,
     Logger,
     UserService,
+    EmailService,
   ],
   exports: [AdminService, AnveshanProgressService],
 })

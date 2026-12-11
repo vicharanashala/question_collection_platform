@@ -16,7 +16,7 @@ export const CACHE_TTL_SECONDS_KEY = 'cache_ttl_seconds';
  * async getUsers() { ... }
  */
 export const Cacheable = (
-  keyPrefix: string | ((args: unknown[]) => string),
+  keyPrefix: string | ((args: unknown[], userId?: string) => string),
   ttlSeconds = 60,
 ) => SetMetadata(CACHE_TTL_KEY, { keyPrefix, ttlSeconds });
 

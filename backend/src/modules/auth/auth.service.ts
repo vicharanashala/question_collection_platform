@@ -168,6 +168,7 @@ export class AuthService {
   private readonly otpExpiryMinutes = 5;
   private readonly otpMaxRequestsPerWindow = 10; // per 15-minute window
   private readonly otpRateLimitWindowSeconds = 15 * 60;
+  private readonly otpMaxAttempts = 5;
   private readonly emailOtpMaxAttempts = 5;
 
   constructor(
@@ -298,6 +299,7 @@ export class AuthService {
         consentGiven: false,
         otpHash,
         otpExpiresAt: expiresAt,
+        otpAttempts: 0,
       });
     } else {
       // Auto-reinstate: suspension period has expired
@@ -337,9 +339,14 @@ export class AuthService {
 
       user.otpHash = otpHash;
       user.otpExpiresAt = expiresAt;
+      user.otpAttempts = 0;
     }
 
-    await this.userRepo.update(user._id, { otpHash, otpExpiresAt: expiresAt });
+    await this.userRepo.update(user._id, {
+      otpHash,
+      otpExpiresAt: expiresAt,
+      otpAttempts: 0,
+    });
 
     // Increment rate-limit counter
     if (otpRateLimitEnabled) {
@@ -426,17 +433,27 @@ export class AuthService {
         );
       }
 
-      const isValidOtp = user.otpHash
-        ? await bcrypt.compare(dto.otp, user.otpHash)
-        : false;
-      if (!isValidOtp) {
-        throw new UnauthorizedException("Invalid OTP");
+      const attempt = await this.recordMobileOtpAttempt(user);
+      const isValidOtp =
+        attempt <= this.otpMaxAttempts &&
+        user.otpHash
+          ? await bcrypt.compare(dto.otp, user.otpHash)
+          : false;
+
+      if (isValidOtp || attempt >= this.otpMaxAttempts) {
+        user.otpHash = null;
+        user.otpExpiresAt = null;
+        user.otpAttempts = 0;
+        await this.userRepo.save(user);
       }
 
-      // Clear OTP after successful verification
-      user.otpHash = null;
-      user.otpExpiresAt = null;
-      await this.userRepo.save(user);
+      if (!isValidOtp) {
+        throw new UnauthorizedException(
+          attempt >= this.otpMaxAttempts
+            ? "Maximum OTP attempts reached. Please request a new OTP."
+            : "Invalid OTP",
+        );
+      }
     }
 
     // await this.logAudit(
@@ -630,6 +647,18 @@ export class AuthService {
       );
     }
 
+    const requestedEmail = dto.email?.trim().toLowerCase();
+    if (!user.email || !user.emailVerifiedAt) {
+      throw new BadRequestException(
+        "Please verify your email address before completing registration.",
+      );
+    }
+    if (requestedEmail && requestedEmail !== user.email.toLowerCase()) {
+      throw new BadRequestException(
+        "The submitted email does not match your verified email address. Please verify it first.",
+      );
+    }
+
     // Enforce max_users_per_state from system config
     const maxPerState = await this.adminService.getConfigValue(
       "max_users_per_state",
@@ -703,7 +732,10 @@ export class AuthService {
       languagePreference: dto.languagePreference,
       consentGiven: dto.consentGiven,
       consentTimestamp: dto.consentGiven ? new Date() : null,
-      verificationStatus: VerificationStatus.PENDING,
+      // Auto-verify new registrations in local development; staging and production require Super Admin review.
+      verificationStatus: isDevelopment()
+        ? VerificationStatus.VERIFIED
+        : VerificationStatus.PENDING,
       otpHash: null,
       otpExpiresAt: null,
       age: dto.age ?? null,
@@ -724,7 +756,7 @@ export class AuthService {
       organizationVillage: dto.organizationVillage ?? null,
       crops,
       lastLoginAt: new Date(),
-      isUserCreatedBySuperAdmin: dto.isUserCreatedBySuperAdmin,
+      isUserCreatedBySuperAdmin: false,
     };
 
     await this.userRepo.update(userId, updated);
@@ -1018,10 +1050,14 @@ async logout(userId: string, sid: string): Promise<void> {
       "season",
       "languagePreference",
       "consentGiven",
-      "profileCreatedByAdminCompleted",
     ];
     for (const f of fields) {
       if (dto[f] !== undefined) (user as any)[f] = dto[f];
+    }
+
+    // Only accounts created by a super admin may mark their initial profile setup complete.
+    if (dto.profileCreatedByAdminCompleted === true && user.isUserCreatedBySuperAdmin === true) {
+      user.profileCreatedByAdminCompleted = true;
     }
 
     if (dto.crops !== undefined) {
@@ -1149,6 +1185,62 @@ async logout(userId: string, sid: string): Promise<void> {
   // ─── Email OTP ──────────────────────────────────────────────────────────────
 
   /** Sends an OTP to an email address the signed-in user wants to link. */
+  /** Sends a 6-digit OTP to verify an email address during new-user registration. */
+  async requestRegistrationEmailOtp(
+    userId: string,
+    rawEmail: string,
+  ): Promise<{ message: string }> {
+    const email = rawEmail.trim().toLowerCase();
+    const user = await this.userRepo.findOne({ where: { _id: userId } });
+    if (!user) {
+      throw new UnauthorizedException("User not found");
+    }
+    if (user.name && user.name.trim().length > 0) {
+      throw new BadRequestException("User is already registered");
+    }
+    if (await this.isEmailTaken(email, userId)) {
+      throw new BadRequestException(EMAIL_TAKEN_MESSAGE);
+    }
+
+    await this.sendEmailOtp(user, email, EmailOtpPurpose.EMAIL_SYNC);
+    return { message: "OTP sent successfully" };
+  }
+
+  /** Confirms the email OTP during registration and marks the email verified on the stub user. */
+  async verifyRegistrationEmailOtp(
+    userId: string,
+    rawEmail: string,
+    otp: string,
+  ): Promise<{ message: string; email: string }> {
+    const email = rawEmail.trim().toLowerCase();
+    const user = await this.userRepo.findOne({ where: { _id: userId } });
+    if (!user) {
+      throw new UnauthorizedException("User not found");
+    }
+    if (user.name && user.name.trim().length > 0) {
+      throw new BadRequestException("User is already registered");
+    }
+
+    const rejection = await this.consumeEmailOtp(
+      user,
+      otp,
+      EmailOtpPurpose.EMAIL_SYNC,
+      email,
+    );
+    if (rejection) {
+      throw new BadRequestException(rejection);
+    }
+    if (await this.isEmailTaken(email, userId)) {
+      throw new BadRequestException(EMAIL_TAKEN_MESSAGE);
+    }
+
+    await this.userRepo.update(user._id, {
+      email,
+      emailVerifiedAt: new Date(),
+    });
+    return { message: "Email verified successfully", email };
+  }
+
   async requestEmailOtp(
     userId: string,
     rawEmail: string,
@@ -1474,6 +1566,20 @@ async logout(userId: string, sid: string): Promise<void> {
     );
     const counted = await this.userRepo.findOne({ where: { _id: user._id } });
     return counted?.emailOtpAttempts ?? Number.POSITIVE_INFINITY;
+  }
+
+  /**
+   * Counts one mobile OTP attempt atomically in the database before comparing,
+   * preventing parallel brute-force guesses past the limit.
+   */
+  private async recordMobileOtpAttempt(user: User): Promise<number> {
+    await this.userRepo.increment(
+      { id: user._id.toString() },
+      "otpAttempts",
+      1,
+    );
+    const counted = await this.userRepo.findOne({ where: { _id: user._id } });
+    return counted?.otpAttempts ?? Number.POSITIVE_INFINITY;
   }
 
   /**

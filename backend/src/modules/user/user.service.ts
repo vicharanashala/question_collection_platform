@@ -423,7 +423,22 @@ export class UserService {
   }
 
   async markAsRead(userId: string, notificationId: string): Promise<void> {
-    await this.notifRepo.update(notificationId, { isRead: true });
+    if (!Types.ObjectId.isValid(notificationId)) {
+      throw new NotFoundException("Notification not found");
+    }
+    const result = await this.notifRepo.updateMany(
+      { _id: new Types.ObjectId(notificationId), userId },
+      { isRead: true },
+    );
+    if (!result.affected) {
+      const owned = await this.notifRepo.findOne({
+        _id: new Types.ObjectId(notificationId),
+        userId,
+      });
+      if (!owned) {
+        throw new NotFoundException("Notification not found");
+      }
+    }
   }
 
   async markAllNotificationsRead(userId: string): Promise<void> {
