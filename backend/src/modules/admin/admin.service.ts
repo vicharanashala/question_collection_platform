@@ -3929,8 +3929,8 @@ async getUserStats(dto: ListUserStatsDto) {
 
   async getFraudStats(query: FraudQueryDto) {
     const { page = 1, limit = 20, state } = query;
-    const filter: Record<string, unknown> = { duplicateFlag: true };
-    if (state) filter.state = state;
+    const filter: Record<string, unknown> = { 'duplicate.isDuplicate': true };
+    if (state) filter['location.state'] = state;
 
     const [{ data: questions, total }, rejectedCount] = await Promise.all([
       this.questionRepo.findAndCount(filter, {
@@ -3949,7 +3949,7 @@ async getUserStats(dto: ListUserStatsDto) {
       return {
         id: q._id?.toString(),
         questionText: q.questionText,
-        state: q.state,
+        state: q.location?.state ?? '',
         submittedAt: q.submittedAt,
         userId: q.userId,
         userName: user?.name ?? null,

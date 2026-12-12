@@ -9,6 +9,7 @@ export const FLAT_TO_NESTED_USER_PATH: Record<string, string> = {
   // Auth
   otpHash: 'auth.smsOtp.hash',
   otpExpiresAt: 'auth.smsOtp.expiresAt',
+  otpAttempts: 'auth.smsOtp.attempts',
   emailOtpHash: 'auth.emailOtp.hash',
   emailOtpExpiresAt: 'auth.emailOtp.expiresAt',
   emailOtpTarget: 'auth.emailOtp.target',
@@ -56,6 +57,12 @@ export const FLAT_TO_NESTED_USER_PATH: Record<string, string> = {
   // Consent
   consentGiven: 'consent.given',
   consentTimestamp: 'consent.acceptedAt',
+  acceptedTermsVersion: 'consent.acceptedTermsVersion',
+  acceptedTermsDocId: 'consent.acceptedTermsDocId',
+  acceptedTermsAt: 'consent.acceptedTermsAt',
+  acceptedPrivacyVersion: 'consent.acceptedPrivacyVersion',
+  acceptedPrivacyDocId: 'consent.acceptedPrivacyDocId',
+  acceptedPrivacyAt: 'consent.acceptedPrivacyAt',
   // Integrations
   expoPushToken: 'integrations.expoPushToken',
   razorpayContactId: 'integrations.razorpayContactId',
@@ -161,6 +168,8 @@ export function toFlatPublicUser(user: User) {
     organizationBlock: user.organization?.location?.block ?? null,
     organizationVillage: user.organization?.location?.village ?? null,
     consentGiven: user.consent?.given ?? false,
+    acceptedTermsVersion: user.consent?.acceptedTermsVersion ?? null,
+    acceptedPrivacyVersion: user.consent?.acceptedPrivacyVersion ?? null,
     isUserCreatedBySuperAdmin: user.adminProvisioning?.createdBySuperAdmin ?? false,
     profileCreatedByAdminCompleted: user.adminProvisioning?.profileCompleted ?? false,
     isAnveshanUser: !!user.isAnveshanUser,

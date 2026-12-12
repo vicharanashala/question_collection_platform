@@ -29,6 +29,11 @@ import {
   UserConsentLogDoc,
 } from "../../shared/database/mongodb/schemas/user-consent-log.schema";
 import { MongoTransactionService } from "../../shared/database/mongodb/mongo-transaction.service";
+import { User } from "../../shared/database/mongodb/schemas/user.schema";
+import {
+  getUserField,
+  toUserDotUpdate,
+} from "../../shared/utils/user-fields.util";
 import {
   INotificationRepository,
   IUserRepository,
@@ -281,10 +286,16 @@ export class LegalDocumentsService implements OnModuleInit {
 
     const pendingDocuments: SerializedLegalDocument[] = [];
 
+    const acceptedTermsDocId = getUserField(user, "acceptedTermsDocId") as string | null | undefined;
+    const acceptedTermsVersion = getUserField(user, "acceptedTermsVersion") as string | null | undefined;
+    const acceptedPrivacyDocId = getUserField(user, "acceptedPrivacyDocId") as string | null | undefined;
+    const acceptedPrivacyVersion = getUserField(user, "acceptedPrivacyVersion") as string | null | undefined;
+    const consentGiven = Boolean(getUserField(user, "consentGiven"));
+
     if (active.terms && active.terms.requiresReconsent) {
       const hasAccepted =
-        user.acceptedTermsDocId === active.terms.id ||
-        user.acceptedTermsVersion === active.terms.version;
+        acceptedTermsDocId === active.terms.id ||
+        acceptedTermsVersion === active.terms.version;
       if (!hasAccepted) {
         pendingDocuments.push(active.terms);
       }
@@ -292,8 +303,8 @@ export class LegalDocumentsService implements OnModuleInit {
 
     if (active.privacy && active.privacy.requiresReconsent) {
       const hasAccepted =
-        user.acceptedPrivacyDocId === active.privacy.id ||
-        user.acceptedPrivacyVersion === active.privacy.version;
+        acceptedPrivacyDocId === active.privacy.id ||
+        acceptedPrivacyVersion === active.privacy.version;
       if (!hasAccepted) {
         pendingDocuments.push(active.privacy);
       }
@@ -301,16 +312,16 @@ export class LegalDocumentsService implements OnModuleInit {
 
     // Anti-deadlock safeguard: if ConsentGuard is blocking this user because
     // consentGiven is false, surface active published policies so they can accept.
-    if (user.consentGiven !== true && pendingDocuments.length === 0) {
+    if (!consentGiven && pendingDocuments.length === 0) {
       if (active.terms) pendingDocuments.push(active.terms);
       if (active.privacy) pendingDocuments.push(active.privacy);
     }
 
     return {
-      needsReconsent: pendingDocuments.length > 0 || user.consentGiven !== true,
+      needsReconsent: pendingDocuments.length > 0 || !consentGiven,
       pendingDocuments,
-      acceptedTermsVersion: user.acceptedTermsVersion ?? null,
-      acceptedPrivacyVersion: user.acceptedPrivacyVersion ?? null,
+      acceptedTermsVersion: acceptedTermsVersion ?? null,
+      acceptedPrivacyVersion: acceptedPrivacyVersion ?? null,
       activeTermsVersion: active.terms?.version ?? null,
       activePrivacyVersion: active.privacy?.version ?? null,
     };
@@ -342,10 +353,14 @@ export class LegalDocumentsService implements OnModuleInit {
       documentId: string;
     }> = [];
 
-    let nextTermsVersion = user.acceptedTermsVersion ?? null;
-    let nextTermsDocId = user.acceptedTermsDocId ?? null;
-    let nextPrivacyVersion = user.acceptedPrivacyVersion ?? null;
-    let nextPrivacyDocId = user.acceptedPrivacyDocId ?? null;
+    let nextTermsVersion =
+      (getUserField(user, "acceptedTermsVersion") as string | null | undefined) ?? null;
+    let nextTermsDocId =
+      (getUserField(user, "acceptedTermsDocId") as string | null | undefined) ?? null;
+    let nextPrivacyVersion =
+      (getUserField(user, "acceptedPrivacyVersion") as string | null | undefined) ?? null;
+    let nextPrivacyDocId =
+      (getUserField(user, "acceptedPrivacyDocId") as string | null | undefined) ?? null;
 
     for (const type of uniqueTypes) {
       const doc = type === LegalDocumentType.TERMS ? active.terms : active.privacy;
@@ -397,7 +412,10 @@ export class LegalDocumentsService implements OnModuleInit {
       userUpdate.consentGiven = true;
     }
 
-    await this.userRepo.update(user._id, userUpdate);
+    await this.userRepo.update(
+      user._id,
+      toUserDotUpdate(userUpdate) as Partial<User>,
+    );
     if (logsToInsert.length > 0) {
       await this.consentLogModel.insertMany(logsToInsert);
     }
@@ -722,9 +740,9 @@ export class LegalDocumentsService implements OnModuleInit {
             {
               role: UserRole.USER,
               isDeleted: { $ne: true },
-              consentGiven: true,
+              "consent.given": true,
             },
-            { $set: { consentGiven: false } } as Record<string, unknown>,
+            { $set: { "consent.given": false } } as Record<string, unknown>,
             session,
           );
         }
@@ -761,7 +779,7 @@ export class LegalDocumentsService implements OnModuleInit {
       const users = await this.userRepo.find({
         isDeleted: { $ne: true },
         role: UserRole.USER,
-        verificationStatus: {
+        "moderation.verificationStatus": {
           $nin: [VerificationStatus.BANNED, VerificationStatus.REJECTED],
         },
       });

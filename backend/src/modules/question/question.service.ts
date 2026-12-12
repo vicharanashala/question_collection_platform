@@ -903,7 +903,7 @@ export class QuestionService {
     const objectId = new Types.ObjectId(userId)
     const user = await this.userService.getProfile(objectId);
     if (!user) throw new NotFoundException('User not found');
-    if (user.verificationStatus !== VerificationStatus.VERIFIED) {
+    if (user.moderation?.verificationStatus !== VerificationStatus.VERIFIED) {
       throw new ForbiddenException(
         'Your account has not been verified by an admin yet. You can submit questions only after verification.',
       );

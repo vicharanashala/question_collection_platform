@@ -315,7 +315,7 @@ export class AuthService {
         location: { state: "", district: "" } as User["location"],
         moderation: { verificationStatus: VerificationStatus.PENDING } as User["moderation"],
         consent: { given: false } as User["consent"],
-        auth: { smsOtp: { hash: otpHash, expiresAt } } as User["auth"],
+        auth: { smsOtp: { hash: otpHash, expiresAt, attempts: 0 } } as User["auth"],
       });
     } else {
       // Auto-reinstate: suspension period has expired
@@ -359,11 +359,16 @@ export class AuthService {
 
       setUserField(user, "otpHash", otpHash);
       setUserField(user, "otpExpiresAt", expiresAt);
+      setUserField(user, "otpAttempts", 0);
     }
 
     await this.userRepo.update(
       user._id,
-      toUserDotUpdate({ otpHash, otpExpiresAt: expiresAt }) as Partial<User>,
+      toUserDotUpdate({
+        otpHash,
+        otpExpiresAt: expiresAt,
+        otpAttempts: 0,
+      }) as Partial<User>,
     );
 
     // Increment rate-limit counter
@@ -452,17 +457,27 @@ export class AuthService {
         );
       }
 
-      const isValidOtp = smsOtp?.hash
-        ? await bcrypt.compare(dto.otp, smsOtp.hash)
-        : false;
-      if (!isValidOtp) {
-        throw new UnauthorizedException("Invalid OTP");
+      const attempt = await this.recordMobileOtpAttempt(user);
+      const isValidOtp =
+        attempt <= this.otpMaxAttempts && smsOtp?.hash
+          ? await bcrypt.compare(dto.otp, smsOtp.hash)
+          : false;
+
+      if (isValidOtp || attempt >= this.otpMaxAttempts) {
+        // Clear OTP after successful verification or max failed attempts
+        setUserField(user, "otpHash", null);
+        setUserField(user, "otpExpiresAt", null);
+        setUserField(user, "otpAttempts", 0);
+        await this.userRepo.save(user);
       }
 
-      // Clear OTP after successful verification
-      setUserField(user, "otpHash", null);
-      setUserField(user, "otpExpiresAt", null);
-      await this.userRepo.save(user);
+      if (!isValidOtp) {
+        throw new UnauthorizedException(
+          attempt >= this.otpMaxAttempts
+            ? "Maximum OTP attempts reached. Please request a new OTP."
+            : "Invalid OTP",
+        );
+      }
     }
 
     // await this.logAudit(
@@ -776,7 +791,7 @@ export class AuthService {
       organizationVillage: dto.organizationVillage ?? null,
       crops,
       lastLoginAt: new Date(),
-      isUserCreatedBySuperAdmin: dto.isUserCreatedBySuperAdmin,
+      isUserCreatedBySuperAdmin: false,
     }) as Partial<User>;
 
     await this.userRepo.update(userId, updated);
@@ -1091,8 +1106,11 @@ async logout(userId: string, sid: string): Promise<void> {
     }
 
     // Only accounts created by a super admin may mark their initial profile setup complete.
-    if (dto.profileCreatedByAdminCompleted === true && user.isUserCreatedBySuperAdmin === true) {
-      user.profileCreatedByAdminCompleted = true;
+    if (
+      dto.profileCreatedByAdminCompleted === true &&
+      getUserField(user, "isUserCreatedBySuperAdmin") === true
+    ) {
+      setUserField(user, "profileCreatedByAdminCompleted", true);
     }
 
     if (dto.crops !== undefined) {
@@ -1632,11 +1650,11 @@ async logout(userId: string, sid: string): Promise<void> {
   private async recordMobileOtpAttempt(user: User): Promise<number> {
     await this.userRepo.increment(
       { id: user._id.toString() },
-      "otpAttempts",
+      "auth.smsOtp.attempts",
       1,
     );
     const counted = await this.userRepo.findOne({ where: { _id: user._id } });
-    return counted?.otpAttempts ?? Number.POSITIVE_INFINITY;
+    return counted?.auth?.smsOtp?.attempts ?? Number.POSITIVE_INFINITY;
   }
 
   /**

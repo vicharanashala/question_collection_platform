@@ -18,6 +18,9 @@ export class SmsOtp {
 
   @Prop({ type: Date, default: null })
   expiresAt: Date | null;
+
+  @Prop({ type: Number, default: 0 })
+  attempts?: number;
 }
 
 @Schema({ _id: false })
@@ -36,7 +39,7 @@ export class EmailOtp {
   purpose: EmailOtpPurpose | null;
 
   @Prop({ type: Number, default: 0 })
-  attempts: number;
+  attempts?: number;
 }
 
 @Schema({ _id: false })
@@ -206,6 +209,24 @@ export class UserConsent {
 
   @Prop({ type: Date, default: null })
   acceptedAt: Date | null;
+
+  @Prop({ type: String, default: null })
+  acceptedTermsVersion?: string | null;
+
+  @Prop({ type: String, default: null })
+  acceptedTermsDocId?: string | null;
+
+  @Prop({ type: Date, default: null })
+  acceptedTermsAt?: Date | null;
+
+  @Prop({ type: String, default: null })
+  acceptedPrivacyVersion?: string | null;
+
+  @Prop({ type: String, default: null })
+  acceptedPrivacyDocId?: string | null;
+
+  @Prop({ type: Date, default: null })
+  acceptedPrivacyAt?: Date | null;
 }
 
 @Schema({ _id: false })

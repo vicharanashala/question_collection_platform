@@ -67,6 +67,12 @@ const LEGACY_USER_FLAT_KEYS = [
   'organizationVillage',
   'consentGiven',
   'consentTimestamp',
+  'acceptedTermsVersion',
+  'acceptedTermsDocId',
+  'acceptedTermsAt',
+  'acceptedPrivacyVersion',
+  'acceptedPrivacyDocId',
+  'acceptedPrivacyAt',
   'expoPushToken',
   'razorpayContactId',
   'isUserCreatedBySuperAdmin',
@@ -192,6 +198,12 @@ function buildUserSetPayload(doc) {
       smsOtp: {
         hash: pickVal(smsOtp.hash, doc.otpHash, null),
         expiresAt: pickVal(smsOtp.expiresAt, doc.otpExpiresAt, null),
+        attempts:
+          typeof smsOtp.attempts === 'number'
+            ? smsOtp.attempts
+            : typeof doc.otpAttempts === 'number'
+              ? doc.otpAttempts
+              : 0,
       },
       emailOtp: {
         hash: pickVal(emailOtp.hash, doc.emailOtpHash, null),
@@ -267,6 +279,16 @@ function buildUserSetPayload(doc) {
     consent: {
       given: pickBool(consent.given, doc.consentGiven, false),
       acceptedAt: pickVal(consent.acceptedAt, doc.consentTimestamp, null),
+      acceptedTermsVersion: pickVal(consent.acceptedTermsVersion, doc.acceptedTermsVersion, null),
+      acceptedTermsDocId: pickVal(consent.acceptedTermsDocId, doc.acceptedTermsDocId, null),
+      acceptedTermsAt: pickVal(consent.acceptedTermsAt, doc.acceptedTermsAt, null),
+      acceptedPrivacyVersion: pickVal(
+        consent.acceptedPrivacyVersion,
+        doc.acceptedPrivacyVersion,
+        null,
+      ),
+      acceptedPrivacyDocId: pickVal(consent.acceptedPrivacyDocId, doc.acceptedPrivacyDocId, null),
+      acceptedPrivacyAt: pickVal(consent.acceptedPrivacyAt, doc.acceptedPrivacyAt, null),
     },
     integrations: {
       expoPushToken: pickVal(integrations.expoPushToken, doc.expoPushToken, null),
