@@ -13,7 +13,7 @@ import { installVmProxy } from './bootstrap/tailnetProxy.js';
 import { spaFallback } from './shared/middleware/spa-fallback.middleware';
 import { SignedUrlInterceptor } from './shared/middleware/interceptors/signed-url.interceptor';
 import { StorageService } from './modules/storage/storage.service';
-import { getAppEnvironment, isDevelopment, isProduction } from './config/environment';
+import { getAppEnvironment, isDeployed, isDevelopment, isProduction } from './config/environment';
 
 // Validate required env vars before attempting to start.
 // These are eagerly evaluated during ConfigModule.forRoot() and would throw
@@ -66,10 +66,13 @@ function validateRequiredEnv(): void {
     }
   }
 
-  if (isProduction()) {
+  if (isDeployed()) {
     if (process.env.OTP_DEV_BYPASS === 'true') {
-      throw new Error('OTP_DEV_BYPASS is enabled in production — refusing to start.');
+      throw new Error(`OTP_DEV_BYPASS is enabled in ${getAppEnvironment()} — refusing to start.`);
     }
+  }
+
+  if (isProduction()) {
     for (const key of ['PINELABS_MOCK_VERIFICATION', 'RAZORPAY_MOCK_VERIFICATION']) {
       if (process.env[key] === 'true') {
         throw new Error(`${key} is enabled in production — refusing to start.`);

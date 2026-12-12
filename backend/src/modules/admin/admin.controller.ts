@@ -24,6 +24,7 @@ import {
   UpdateConfigDto,
   CreateConfigDto,
   AnalyticsQueryDto,
+  FraudQueryDto,
   ExportQueryDto,
   ListWithdrawalsDto,
   ProcessWithdrawalDto,
@@ -37,6 +38,7 @@ import {
   ListUserTransactionsDto,
   ListUserWithdrawalsDto,
   AdjustWalletDto,
+  FlushCacheDto,
 } from "./dto";
 import { JwtAuthGuard } from "../../shared/middleware/guards/jwt-auth.guard";
 import { RolesGuard } from "../../shared/middleware/guards/roles.guard";
@@ -822,9 +824,7 @@ export class AdminController {
   @Roles(UserRole.ADMIN, UserRole.SUPER_ADMIN)
   @HttpCode(HttpStatus.OK)
   @Cacheable("fraud_stats", 60)
-  async getFraudStats(
-    @Query() dto: { page?: number; limit?: number; state?: string },
-  ) {
+  async getFraudStats(@Query() dto: FraudQueryDto) {
     return this.adminService.getFraudStats(dto);
   }
 
@@ -1052,13 +1052,10 @@ export class AdminController {
   @Roles(UserRole.SUPER_ADMIN)
   @HttpCode(HttpStatus.OK)
   async flushCache(
-    @Body() body: { keyPattern: string },
+    @Body() body: FlushCacheDto,
     @Req() req: AuthenticatedRequest,
     @ReqMeta() meta: RequestMeta,
   ) {
-    if (!body.keyPattern || !body.keyPattern.trim()) {
-      throw new BadRequestException("keyPattern is required");
-    }
     const keyPattern = body.keyPattern.trim();
     return this.withAudit(
       AuditAction.CACHE_FLUSHED,

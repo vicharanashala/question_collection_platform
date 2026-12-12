@@ -48,6 +48,7 @@ import { Candidate } from "@/shared/database/mongodb/schemas/anveshan.schema";
 import { SessionMeta, SessionService } from "../session/session.service";
 import { RequestMeta } from "@/shared/middleware/decorators/request-meta.decorator";
 import { EmailService } from "./email.service";
+import { LegalDocumentsService } from "../legal-documents/legal-documents.service";
 import { buildOtpEmail } from "./templates/otp-email.template";
 import {
   getUserField,
@@ -128,6 +129,8 @@ export interface PublicUser {
   organizationBlock: string | null;
   organizationVillage: string | null;
   consentGiven: boolean;
+  acceptedTermsVersion?: string | null;
+  acceptedPrivacyVersion?: string | null;
   isUserCreatedBySuperAdmin: boolean;
   profileCreatedByAdminCompleted: boolean;
   isAnveshanUser: boolean;
@@ -182,6 +185,7 @@ export class AuthService {
   private readonly otpExpiryMinutes = 5;
   private readonly otpMaxRequestsPerWindow = 10; // per 15-minute window
   private readonly otpRateLimitWindowSeconds = 15 * 60;
+  private readonly otpMaxAttempts = 5;
   private readonly emailOtpMaxAttempts = 5;
 
   constructor(
@@ -202,6 +206,8 @@ export class AuthService {
     private readonly anveshanProgressService: AnveshanProgressService,
     private readonly sessionService: SessionService,
     private readonly emailService: EmailService,
+    @Optional()
+    private readonly legalDocumentsService?: LegalDocumentsService,
   ) {}
 
   // ─── Helpers ─────────────────────────────────────────────────────────────────
@@ -790,6 +796,17 @@ export class AuthService {
     // Sync username → Redis for fast existence lookups
     await this.syncUsernameToRedis(normalizedUsername, userId);
 
+    // Record exact active Terms & Privacy versions accepted at registration
+    if (this.legalDocumentsService) {
+      await this.legalDocumentsService.recordInitialRegistrationConsent(
+        userId,
+        {
+          ipAddress: meta?.ipAddress ?? null,
+          userAgent: meta?.userAgent ?? null,
+        },
+      );
+    }
+
     // await this.logAudit(
     //   ActorType.USER,
     //   userId,
@@ -1068,10 +1085,14 @@ async logout(userId: string, sid: string): Promise<void> {
       "season",
       "languagePreference",
       "consentGiven",
-      "profileCreatedByAdminCompleted",
     ];
     for (const f of fields) {
       if (dto[f] !== undefined) setUserField(user, f, dto[f]);
+    }
+
+    // Only accounts created by a super admin may mark their initial profile setup complete.
+    if (dto.profileCreatedByAdminCompleted === true && user.isUserCreatedBySuperAdmin === true) {
+      user.profileCreatedByAdminCompleted = true;
     }
 
     if (dto.crops !== undefined) {
@@ -1099,7 +1120,18 @@ async logout(userId: string, sid: string): Promise<void> {
     }
 
     await this.userRepo.save(user);
-    return this.toPublicUser(user);
+
+    // When an onboarded user (e.g. Anveshan) grants consent via PATCH /auth/me,
+    // stamp the currently published Terms & Privacy versions as accepted.
+    if (dto.consentGiven === true && this.legalDocumentsService) {
+      await this.legalDocumentsService.recordInitialRegistrationConsent(userId);
+    }
+
+    const updatedUser =
+      dto.consentGiven === true
+        ? (await this.userRepo.findOne({ where: { id: userId } })) ?? user
+        : user;
+    return this.toPublicUser(updatedUser);
   }
 
   // Finds the active user for a mobile number, falling back to a deleted one.
@@ -1591,6 +1623,20 @@ async logout(userId: string, sid: string): Promise<void> {
     );
     const counted = await this.userRepo.findOne({ where: { _id: user._id } });
     return counted?.auth?.emailOtp?.attempts ?? Number.POSITIVE_INFINITY;
+  }
+
+  /**
+   * Counts one mobile OTP attempt atomically in the database before comparing,
+   * preventing parallel brute-force guesses past the limit.
+   */
+  private async recordMobileOtpAttempt(user: User): Promise<number> {
+    await this.userRepo.increment(
+      { id: user._id.toString() },
+      "otpAttempts",
+      1,
+    );
+    const counted = await this.userRepo.findOne({ where: { _id: user._id } });
+    return counted?.otpAttempts ?? Number.POSITIVE_INFINITY;
   }
 
   /**

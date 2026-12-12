@@ -1,12 +1,14 @@
 import {
   Injectable,
   BadRequestException,
+  ForbiddenException,
   NotFoundException,
   Inject,
   forwardRef,
   Logger,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { isProduction } from '../../config/environment';
 // import { Wallet, Transaction, WithdrawalRequest, User } from '../../shared/database/entities';
 // import { UserPaymentDetail } from '../../shared/database/entities/user-payment-detail.entity';
 import {
@@ -323,14 +325,20 @@ export class WalletsService {
             : null,
         };
 
-    // Re-check balance immediately before deducting to narrow the race window,
-    // then apply the debit atomically via $inc.
-    const fresh = await this.walletRepo.findOne({ where: { _id: wallet._id } });
-    if (!fresh || Number(fresh.balance) < dto.amount) {
-      throw new BadRequestException('Insufficient wallet balance.');
-    }
-
     return this.mongoTransactionService.runInTransaction(async (session) => {
+      // Re-check pending withdrawal inside the transaction so concurrent requests
+      // cannot create duplicate pending withdrawals.
+      const pendingInTx = await this.withdrawalRepo.findOne(
+        { where: { userId, status: WithdrawalStatus.PENDING } },
+        session,
+      );
+      if (pendingInTx) {
+        throw new BadRequestException(
+          'A withdrawal request is already pending. Please wait for it to be processed.',
+        );
+      }
+
+      // Atomic conditional debit (requires balance >= dto.amount inside MongoDB).
       const newBalance = await this.walletRepo.incrementBalance(wallet._id.toString(), -dto.amount, session);
 
       const saved = await this.withdrawalRepo.save({
@@ -365,35 +373,31 @@ export class WalletsService {
     userId: string,
     withdrawalId: string,
   ): Promise<WithdrawalRequest> {
-    const objectid = new Types.ObjectId(withdrawalId)
-    const withdrawal = await this.withdrawalRepo.findOne({
-      where: { _id: objectid },
-    });
-
-    if (!withdrawal) {
+    if (!Types.ObjectId.isValid(withdrawalId)) {
       throw new NotFoundException('Withdrawal request not found.');
     }
-    if (withdrawal.userId !== userId) {
-      throw new NotFoundException('Withdrawal request not found.');
-    }
-    if (withdrawal.status !== WithdrawalStatus.PENDING) {
-      throw new BadRequestException(
-        'Only a pending withdrawal can be cancelled.',
-      );
-    }
-
-    // Refund balance to wallet
-    const wallet = await this.walletRepo.findOne({ where: { id: withdrawal.walletId } });
-    if (!wallet) throw new NotFoundException('Wallet not found.');
+    const objectid = new Types.ObjectId(withdrawalId);
 
     await this.mongoTransactionService.runInTransaction(async (session) => {
-      // Mark withdrawal as cancelled
-      await this.withdrawalRepo.update(withdrawalId, {
-        status: WithdrawalStatus.CANCELLED,
-        cancelledAt: new Date(),
-      }, session);
+      // Atomic conditional claim: only one concurrent request can move PENDING -> CANCELLED.
+      const claimed = await this.withdrawalRepo.findOneAndUpdate(
+        { _id: objectid, userId, status: WithdrawalStatus.PENDING },
+        { status: WithdrawalStatus.CANCELLED, cancelledAt: new Date() },
+        session,
+      );
 
-      await this.walletRepo.incrementBalance(wallet._id.toString(), Number(withdrawal.amount), session);
+      if (!claimed) {
+        const existing = await this.withdrawalRepo.findOne({ where: { _id: objectid } }, session);
+        if (!existing || existing.userId !== userId) {
+          throw new NotFoundException('Withdrawal request not found.');
+        }
+        throw new BadRequestException('Only a pending withdrawal can be cancelled.');
+      }
+
+      const wallet = await this.walletRepo.findOne({ where: { id: claimed.walletId } }, session);
+      if (!wallet) throw new NotFoundException('Wallet not found.');
+
+      await this.walletRepo.incrementBalance(wallet._id.toString(), Number(claimed.amount), session);
 
       // Update the original debit transaction to reversed status
       await this.transactionRepo.updateMany(
@@ -405,7 +409,7 @@ export class WalletsService {
 
     // Reload to return updated entity
     const cancelled = await this.withdrawalRepo.findOne({
-      where: { _id: withdrawalId },
+      where: { _id: objectid },
     });
     if (!cancelled) throw new NotFoundException('Withdrawal request not found.');
     return cancelled;
@@ -633,6 +637,9 @@ export class WalletsService {
    * Marks the payment detail as verified without any ₹1 micro-transaction.
    */
   async autoVerifyPaymentDetail(userId: string, detailId: string): Promise<{ success: boolean; message: string }> {
+    if (isProduction()) {
+      throw new ForbiddenException('Auto-verify is not available in production.');
+    }
     await this.assertPaymentVerificationEnabled();
 
     const mockVerification = this.configService.get<boolean>('payment.pinelabs.mockVerification') ?? false;

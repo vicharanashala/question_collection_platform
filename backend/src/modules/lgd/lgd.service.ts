@@ -1,4 +1,4 @@
-import { Injectable, Logger, InternalServerErrorException } from '@nestjs/common';
+import { Injectable, Logger, InternalServerErrorException, BadRequestException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { AxiosError } from 'axios';
 import axios from 'axios';
@@ -273,13 +273,22 @@ export class LgdService {
     );
   }
 
+  private sanitizeLocationCode(code: string, paramName: string): string {
+    const trimmed = String(code ?? '').trim();
+    if (!/^[a-zA-Z0-9_-]{1,32}$/.test(trimmed)) {
+      throw new BadRequestException(`Invalid ${paramName}`);
+    }
+    return encodeURIComponent(trimmed);
+  }
+
   /** GET /lgd/districts?stateCode=… */
   async getDistricts(stateCode: string): Promise<LgdDistrict[]> {
     if (!this.reviewerUri) {
       throw new InternalServerErrorException('LGD_REVIEWER_URI is not configured');
     }
+    const safeCode = this.sanitizeLocationCode(stateCode, 'stateCode');
     return this.fetchThenCache<ReviewerDistrict, LgdDistrict>(
-      `${this.reviewerUri}/location/districts?stateCode=${stateCode}`,
+      `${this.reviewerUri}/location/districts?stateCode=${safeCode}`,
       this.districtsCache,
       stateCode,
       'districtNameEnglish',
@@ -296,8 +305,9 @@ export class LgdService {
     if (!this.reviewerUri) {
       throw new InternalServerErrorException('LGD_REVIEWER_URI is not configured');
     }
+    const safeCode = this.sanitizeLocationCode(districtCode, 'districtCode');
     return this.fetchThenCache<ReviewerBlock, LgdSubDistrict>(
-      `${this.reviewerUri}/location/blocks?districtCode=${districtCode}`,
+      `${this.reviewerUri}/location/blocks?districtCode=${safeCode}`,
       this.subdistrictsCache,
       districtCode,
       'blockNameEnglish',
@@ -314,8 +324,9 @@ export class LgdService {
     if (!this.reviewerUri) {
       throw new InternalServerErrorException('LGD_REVIEWER_URI is not configured');
     }
+    const safeCode = this.sanitizeLocationCode(blockCode, 'blockCode');
     return this.fetchThenCache<ReviewerVillage, LgdVillage>(
-      `${this.reviewerUri}/location/villages?blockCode=${blockCode}`,
+      `${this.reviewerUri}/location/villages?blockCode=${safeCode}`,
       this.villagesCache,
       blockCode,
       'villageNameEnglish',
@@ -333,8 +344,9 @@ export class LgdService {
     if (!this.reviewerUri) {
       throw new InternalServerErrorException('LGD_REVIEWER_URI is not configured');
     }
+    const safeCode = this.sanitizeLocationCode(districtCode, 'districtCode');
     return this.fetchThenCache<ReviewerKvk, LgdKvk>(
-      `${this.reviewerUri}/location/kvks?districtCode=${districtCode}`,
+      `${this.reviewerUri}/location/kvks?districtCode=${safeCode}`,
       this.kvksCache,
       districtCode,
       'kvkName',

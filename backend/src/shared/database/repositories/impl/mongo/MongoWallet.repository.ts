@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { BadRequestException, Injectable } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { ClientSession, Model, PipelineStage, Types } from 'mongoose';
 import { MongoRepository } from '../../../abstractions/mongo.repository';
@@ -163,17 +163,26 @@ export class MongoWalletRepository
 
   async incrementBalance(walletId: string, amount: number, session?: ClientSession): Promise<number> {
     const { Types } = await import('mongoose');
-    // Atomic conditional update: only increment if the resulting balance is >= 0
-    // This replaces the old find+set pattern and prevents race-condition overshoots
+    // Atomic conditional update: when debiting (amount < 0), require balance >= |amount|
+    // so concurrent requests can never drive the wallet balance negative.
+    const filter: Record<string, unknown> = { _id: new Types.ObjectId(walletId) };
+    if (amount < 0) {
+      filter.balance = { $gte: Math.abs(amount) };
+    }
     const updated = await this._model
       .findOneAndUpdate(
-        { _id: new Types.ObjectId(walletId) } as Record<string, unknown>,
+        filter,
         { $inc: { balance: amount } } as Record<string, unknown>,
         { returnDocument: 'after' } as Record<string, unknown>,
       )
       .session(session ?? null)
       .exec();
-    if (!updated) throw new Error(`Wallet ${walletId} not found`);
+    if (!updated) {
+      if (amount < 0) {
+        throw new BadRequestException('Insufficient wallet balance.');
+      }
+      throw new Error(`Wallet ${walletId} not found`);
+    }
     return Number((updated as unknown as Record<string, number>).balance);
   }
 

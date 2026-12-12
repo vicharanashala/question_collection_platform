@@ -17,7 +17,7 @@ import { ListQuestionsDto } from './dto/list-questions.dto';
 import { DOMAINS } from './constants/domains';
 import { UserService } from '../user/user.service';
 import { AdminService } from '../admin/admin.service';
-import { StorageService } from '../storage/storage.service';
+import { StorageService, isStorageUri } from '../storage/storage.service';
 import { GemmaService } from '../ai/gemma.service';
 import { GdbService, QuestionRejection } from '../ai/gdb.service';
 import { EmbedService } from '../ai/embed.service';
@@ -471,7 +471,7 @@ export class QuestionService {
       const dailyLimit = await this.adminService.getConfigValue('daily_question_limit');
       await this.checkDailyLimit(userId, dailyLimit);
     }
-    // 2. Validate image submission: when mediaType is 'image' exactly 1 URL is required
+    // 2. Validate image and audio attachments belong to the submitting user
     if (dto.mediaType === 'image') {
       if (!dto.mediaUrls || dto.mediaUrls.length === 0) {
         throw new BadRequestException(
@@ -481,14 +481,12 @@ export class QuestionService {
       if (dto.mediaUrls.length > 1) {
         throw new BadRequestException('At most 1 image is allowed per question');
       }
-      const url = dto.mediaUrls[0];
-      if (
-        !url.startsWith('gs://') &&
-        !url.startsWith('http://') &&
-        !url.startsWith('https://')
-      ) {
-        throw new BadRequestException('mediaUrls must be storage URIs or HTTP(S) URLs');
-      }
+      this.assertOwnedStorageMedia(dto.mediaUrls, userId);
+    } else if (dto.mediaUrls?.length) {
+      this.assertOwnedStorageMedia(dto.mediaUrls, userId);
+    }
+    if (dto.audioUrls?.length) {
+      this.assertOwnedStorageMedia(dto.audioUrls, userId, '/audios/');
     }
 
     const now = new Date();
@@ -717,10 +715,7 @@ export class QuestionService {
       throw new ForbiddenException('Audio can only be attached to a rejected duplicate without audio');
     }
 
-    const ownAudioPath = `/audios/${userId}/`;
-    if (!dto.audioUrls.every((url) => url.includes(ownAudioPath))) {
-      throw new BadRequestException('Audio must be uploaded by the question owner');
-    }
+    this.assertOwnedStorageMedia(dto.audioUrls, userId, '/audios/', 'Audio must be uploaded by the question owner');
 
     const updated = await this.questionRepo.update(
       questionId,
@@ -846,6 +841,19 @@ export class QuestionService {
 
   // ─── Private helpers ────────────────────────────────────────────────────────
 
+  private assertOwnedStorageMedia(
+    urls: string[],
+    userId: string,
+    requiredFolderPrefix = '/',
+    errorMessage = 'Media files must be uploaded through the storage upload endpoint by the question owner',
+  ): void {
+    const ownedSegment = `${requiredFolderPrefix}${userId}/`;
+    const invalid = urls.some((url) => !isStorageUri(url) || !url.includes(ownedSegment));
+    if (invalid) {
+      throw new BadRequestException(errorMessage);
+    }
+  }
+
   private async checkDailyLimit(userId: string, dailyLimit: number): Promise<void> {
     const startOfDay = new Date();
     startOfDay.setHours(0, 0, 0, 0);
@@ -891,10 +899,25 @@ export class QuestionService {
    * without needing a separate submit call.
    */
   async preview(userId: string, dto: PreviewQuestionDto) {
-    // 1. Load user profile for location
+    // 1. Load user profile and enforce verification & daily limit before AI / DB writes
     const objectId = new Types.ObjectId(userId)
     const user = await this.userService.getProfile(objectId);
     if (!user) throw new NotFoundException('User not found');
+    if (user.verificationStatus !== VerificationStatus.VERIFIED) {
+      throw new ForbiddenException(
+        'Your account has not been verified by an admin yet. You can submit questions only after verification.',
+      );
+    }
+    if (!user.isAnveshanUser) {
+      const dailyLimit = await this.adminService.getConfigValue('daily_question_limit');
+      await this.checkDailyLimit(userId, dailyLimit);
+    }
+    if (dto.mediaUrls?.length) {
+      this.assertOwnedStorageMedia(dto.mediaUrls, userId);
+    }
+    if (dto.audioUrls?.length) {
+      this.assertOwnedStorageMedia(dto.audioUrls, userId, '/audios/');
+    }
 
     const { state = '', district = '', block = null } = user.location ?? {};
 

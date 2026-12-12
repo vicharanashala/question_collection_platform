@@ -4,6 +4,7 @@ import { motion } from 'framer-motion'
 import { Home, MessageSquarePlus, Wallet, User, ListChecks, HelpCircle } from 'lucide-react'
 import { useAuth } from '@/context/AuthContext'
 import { canAccessPayments, PAYMENT_ROUTES } from '@/utils/paymentAccess'
+import { isPublicNavItemActive } from './publicNavActive'
 import { cn } from '@/lib/utils'
 import { useTranslation } from 'react-i18next'
 
@@ -39,6 +40,7 @@ export function PublicBottomNav() {
   const visibleTabs = canAccessPayments(user)
     ? tabs
     : tabs.map((tab) => (PAYMENT_ROUTES.includes(tab.to) ? helpTab : tab))
+  const hasDedicatedHelpTab = visibleTabs.some((tab) => tab.to === '/home/faqs')
 
   return (
     <nav
@@ -47,7 +49,10 @@ export function PublicBottomNav() {
     >
       <div className="mx-auto flex max-w-2xl items-stretch justify-around pb-[env(safe-area-inset-bottom)]">
         {visibleTabs.map(({ to, label, icon: Icon, end, primary }) => {
-          const isActive = end ? pathname === to : pathname.startsWith(to)
+          const isActive = isPublicNavItemActive(to, pathname, {
+            end,
+            hasDedicatedHelpTab,
+          })
 
           if (primary) {
             return (

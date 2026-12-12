@@ -1,8 +1,9 @@
 import { X, Home, MessageSquarePlus, ListChecks, Wallet, User, LogOut } from 'lucide-react'
 import { canAccessPayments, PAYMENT_ROUTES } from '@/utils/paymentAccess'
 import { BrandLogo } from '@/components/BrandLogo'
-import { NavLink } from 'react-router-dom'
+import { NavLink, useLocation } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
+import { isPublicNavItemActive } from './publicNavActive'
 import { useAuth } from '@/context/AuthContext'
 import { ANVESHAN_TAGLINE } from '@/constants/public'
 import { useState } from 'react'
@@ -23,6 +24,7 @@ const items = [
 ]
 
 export function PublicMobileNav({ open, onClose }: PublicMobileNavProps) {
+  const { pathname } = useLocation()
   const { t } = useTranslation()
   const { user } = useAuth()
   const visibleItems = canAccessPayments(user) ? items : items.filter((item) => !PAYMENT_ROUTES.includes(item.to))
@@ -61,7 +63,9 @@ export function PublicMobileNav({ open, onClose }: PublicMobileNavProps) {
           </div>
 
           <nav className="flex-1 space-y-1 p-3">
-            {visibleItems.map(({ to, labelKey, icon: Icon, end }) => (
+            {visibleItems.map(({ to, labelKey, icon: Icon, end }) => {
+              const isActive = isPublicNavItemActive(to, pathname, { end })
+              return (
               <NavLink
                 key={to}
                 to={to}
@@ -74,15 +78,13 @@ export function PublicMobileNav({ open, onClose }: PublicMobileNavProps) {
                     onClose()
                   }
                 }}
-                className={({ isActive }) =>
-                  cn(
-                    'flex items-center gap-3 rounded-md px-3 py-2 text-xs sm:text-xs sm:text-sm font-medium transition-colors',
-                    isActive
-                      ? 'bg-primary text-primary-foreground'
-                      : 'text-text-secondary hover:bg-surface-variant hover:text-foreground',
-                    to === '/home/wallet' && 'pointer-events-none opacity-50'
-                  )
-                }
+                className={cn(
+                  'flex items-center gap-3 rounded-md px-3 py-2 text-xs sm:text-xs sm:text-sm font-medium transition-colors',
+                  isActive
+                    ? 'bg-primary text-primary-foreground'
+                    : 'text-text-secondary hover:bg-surface-variant hover:text-foreground',
+                  to === '/home/wallet' && 'pointer-events-none opacity-50'
+                )}
               >
                 <Icon className="h-4 w-4 shrink-0" />
                 <span className="flex-1 flex items-center justify-between">
@@ -94,7 +96,8 @@ export function PublicMobileNav({ open, onClose }: PublicMobileNavProps) {
                   )}
                 </span>
               </NavLink>
-            ))}
+              )
+            })}
           </nav>
 
           <div className="absolute bottom-0 left-0 right-0 border-t border-border-subtle p-3 dark:border-border-subtle">

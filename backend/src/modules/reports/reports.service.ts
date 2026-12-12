@@ -1,5 +1,5 @@
 import { resolveUserIdScope } from '../../shared/utils/anveshan-mode.util';
-import { Injectable, Inject, NotFoundException } from '@nestjs/common';
+import { Injectable, Inject, NotFoundException, ForbiddenException } from '@nestjs/common';
 import {
   IReportRepository,
   IReportReplyRepository,
@@ -55,7 +55,7 @@ export class ReportsService {
     if (!Types.ObjectId.isValid(reportId)) return null;
     const oid = new Types.ObjectId(reportId);
     const user = await this.userRepo.findById(userId);
-    if(user?.isDeleted) throw new Error("Unable to show user report because it is deleted.")
+    if (user?.isDeleted) throw new ForbiddenException('Unable to show user report because it is deleted.');
     // Same aggregation pattern as getReport() below (with an added userId ownership
     // match) — a plain .where('a = :x AND b = :y', ...) compound condition isn't one
     // of the patterns the Mongo query builder's SQL-string translator recognizes, so
@@ -246,7 +246,7 @@ export class ReportsService {
   }
 
   async getReport(reportId: string): Promise<unknown | null> {
-    const { Types } = require('mongoose');
+    if (!Types.ObjectId.isValid(reportId)) return null;
     const oid = new Types.ObjectId(reportId);
 
     // NOTE: reports.userId is stored as a string while users._id is ObjectId.
@@ -367,8 +367,9 @@ export class ReportsService {
     reportId: string,
     status: ReportStatus,
   ): Promise<Report> {
+    if (!Types.ObjectId.isValid(reportId)) throw new NotFoundException('Report not found');
     const report = await this.reportRepo.findOne({ id: reportId } as never);
-    if (!report) throw new Error('Report not found');
+    if (!report) throw new NotFoundException('Report not found');
     const oldStatus = (report as { status: ReportStatus }).status;
     (report as { status: ReportStatus }).status = status;
     const saved = await this.reportRepo.save(report);
@@ -405,8 +406,9 @@ export class ReportsService {
     reportId: string,
     priority: ReportPriority,
   ): Promise<Report> {
+    if (!Types.ObjectId.isValid(reportId)) throw new NotFoundException('Report not found');
     const report = await this.reportRepo.findOne({ id: reportId } as never);
-    if (!report) throw new Error('Report not found');
+    if (!report) throw new NotFoundException('Report not found');
     const oldPriority = (report as { priority: ReportPriority }).priority;
     (report as { priority: ReportPriority }).priority = priority;
     const saved = await this.reportRepo.save(report);

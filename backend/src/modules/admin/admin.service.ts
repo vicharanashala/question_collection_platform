@@ -84,7 +84,7 @@ import {
 import { REPOSITORY_TOKENS } from "../../shared/database/repositories";
 import { MongoTransactionService } from "../../shared/database/mongodb/mongo-transaction.service";
 import { ClientSession, Types } from "mongoose";
-import { INCLUDE_DELETED } from "../../shared/database/abstractions/mongo-utils";
+import { INCLUDE_DELETED, mongoLike } from "../../shared/database/abstractions/mongo-utils";
 import { User } from "@/shared/database/mongodb/schemas/user.schema";
 import {
   resolveUserFieldPath,
@@ -453,7 +453,7 @@ async getUserStats(dto: ListUserStatsDto) {
     if (status) filter["moderation.verificationStatus"] = status;
     if (role) filter.role = role; // ← apply it
     if (search) {
-      const regex = { $regex: search, $options: "i" };
+      const regex = mongoLike(search);
       filter.$or = [
         { name: regex },
         { mobileNumber: regex },
@@ -691,10 +691,19 @@ async getUserStats(dto: ListUserStatsDto) {
   // Never send secrets to the browser (the old code returned whole entities)
   const paymentDetails = paymentRows
     .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
-    .map(({ accountNumberEncrypted, razorpayFundAccountId, ...safe }: any) => ({
-      ...safe,
-      id: String(safe._id),
-    }));
+    .map(
+      ({
+        accountNumberEncrypted,
+        ifscEncrypted,
+        accountHolderNameEncrypted,
+        razorpayFundAccountId,
+        razorpayValidationId,
+        ...safe
+      }: any) => ({
+        ...safe,
+        id: String(safe._id),
+      }),
+    );
 
   const flatUser = toFlatPublicUser(user);
   return {
@@ -728,7 +737,7 @@ async getUserStats(dto: ListUserStatsDto) {
     const user = await this.userRepo.findOne({ where: { id: userId } });
     if (!user) throw new NotFoundException("User not found");
     if (user.isDeleted)
-      throw new Error("Deleted users can not be Ban or Suspend");
+      throw new BadRequestException("Deleted users cannot be banned or suspended");
 
     const isSuperAdmin = await this.isSuperAdmin(adminId);
     if (!isSuperAdmin)
@@ -3920,31 +3929,32 @@ async getUserStats(dto: ListUserStatsDto) {
 
   async getFraudStats(query: FraudQueryDto) {
     const { page = 1, limit = 20, state } = query;
+    const filter: Record<string, unknown> = { duplicateFlag: true };
+    if (state) filter.state = state;
 
-    // Duplicate submissions (questions flagged as duplicates)
-    const duplicateQb = this.questionRepo
-      .createQueryBuilder("q")
-      .innerJoin("q.user", "u")
-      .where("q.duplicate.isDuplicate = :flag", { flag: true })
-      .select([
-        "q.id",
-        "q.questionText",
-        "q.location.state",
-        "q.submittedAt",
-        "u.id as userId",
-        "u.name as userName",
-        "u.mobileNumber",
-      ])
-      .orderBy("q.submittedAt", "DESC")
-      .skip((page - 1) * limit)
-      .take(limit);
+    const [{ data: questions, total }, rejectedCount] = await Promise.all([
+      this.questionRepo.findAndCount(filter, {
+        pagination: { page, limit, sort: { submittedAt: -1 } },
+      }),
+      this.questionRepo.count({
+        where: { status: QuestionStatus.REJECTED },
+      }),
+    ]);
 
-    if (state) duplicateQb.andWhere("q.location.state = :state", { state });
+    const users = await this.userRepo.findByIds(questions.map((q) => q.userId));
+    const userMap = new Map(users.map((u) => [u.id, u]));
 
-    const [items, total] = await duplicateQb.getManyAndCount();
-
-    const rejectedCount = await this.questionRepo.count({
-      where: { status: QuestionStatus.REJECTED },
+    const items = questions.map((q) => {
+      const user = q.userId ? userMap.get(String(q.userId)) : undefined;
+      return {
+        id: q._id?.toString(),
+        questionText: q.questionText,
+        state: q.state,
+        submittedAt: q.submittedAt,
+        userId: q.userId,
+        userName: user?.name ?? null,
+        username: user?.username ?? null,
+      };
     });
 
     return {
@@ -3953,7 +3963,7 @@ async getUserStats(dto: ListUserStatsDto) {
       totalRejected: rejectedCount,
       page,
       limit,
-      pages: Math.ceil(total / limit),
+      pages: limit > 0 ? Math.ceil(total / limit) : 0,
     };
   }
 
@@ -4495,6 +4505,10 @@ async getUserStats(dto: ListUserStatsDto) {
     };
   }
 
+  private sanitizeSpreadsheetCell(value: string): string {
+    return /^[=+\-@\t\r]/.test(value) ? `'${value}` : value;
+  }
+
   private toCSV(rows: Record<string, unknown>[], columns: string[]): string {
     const header = columns.join(",");
     const lines = rows.map((row) =>
@@ -4502,7 +4516,7 @@ async getUserStats(dto: ListUserStatsDto) {
         .map((col) => {
           const val = row[col];
           if (val === null || val === undefined) return "";
-          const str = String(val);
+          const str = typeof val === "number" ? String(val) : this.sanitizeSpreadsheetCell(String(val));
           return str.includes(",") || str.includes('"') || str.includes("\n")
             ? `"${str.replace(/"/g, '""')}"`
             : str;
@@ -4603,9 +4617,9 @@ async getUserStats(dto: ListUserStatsDto) {
           const v = row[col];
           if (v == null) return [col, ""];
           if (v instanceof Date) return [col, v.toISOString()];
-          if (Array.isArray(v)) return [col, v.join(", ")];
+          if (Array.isArray(v)) return [col, this.sanitizeSpreadsheetCell(v.join(", "))];
           if (typeof v === "number") return [col, v];
-          return [col, String(v)];
+          return [col, this.sanitizeSpreadsheetCell(String(v))];
         }),
       ),
     );
@@ -4682,8 +4696,7 @@ async getUserStats(dto: ListUserStatsDto) {
 
   async getUserWallet(userId: string) {
     const wallet = await this.walletRepo.findOne({ userId });
-    if (!wallet) throw new NotFoundException("Wallet not found for this user");
-    if (wallet.isDeleted) throw new Error("Wallet is deleted for this user.");
+    if (!wallet || wallet.isDeleted) throw new NotFoundException("Wallet not found for this user");
 
     const [user, { totalEarned, totalWithdrawn }] = await Promise.all([
       // replaces relations: ["user"]; there are no joins in Mongo
@@ -5033,48 +5046,22 @@ async getUserStats(dto: ListUserStatsDto) {
     if (amount === 0)
       throw new BadRequestException("Adjustment amount cannot be zero");
 
-    if (amount > 0) {
-      await this.walletRepo.increment(
-        { _id: new Types.ObjectId(walletId) },
-        "balance",
-        amount,
+    const newBalance = await this.mongoTransactionService.runInTransaction(async (session) => {
+      // Atomic conditional update: debits (amount < 0) fail if balance < |amount|.
+      const updatedBalance = await this.walletRepo.incrementBalance(walletId, amount, session);
+      await this.transactionRepo.save(
+        {
+          walletId,
+          amount: Math.abs(amount),
+          type: amount > 0 ? TransactionType.CREDIT : TransactionType.DEBIT,
+          source: TransactionSource.ADJUSTMENT,
+          status: TransactionStatus.COMPLETED,
+          description: dto.description ?? `Manual adjustment: ${dto.reason}`,
+          balanceAfter: updatedBalance,
+        },
+        session,
       );
-      currentBalance += amount;
-      await this.transactionRepo.save({
-        walletId,
-        amount,
-        type: TransactionType.CREDIT,
-        source: TransactionSource.ADJUSTMENT,
-        status: TransactionStatus.COMPLETED,
-        description: dto.description ?? `Manual adjustment: ${dto.reason}`,
-        balanceAfter: currentBalance,
-      });
-    } else {
-      const debit = Math.abs(amount);
-      if (currentBalance < debit) {
-        throw new BadRequestException(
-          "Insufficient balance for this debit adjustment",
-        );
-      }
-      await this.walletRepo.decrement(
-        { _id: new Types.ObjectId(walletId) },
-        "balance",
-        debit,
-      );
-      currentBalance -= debit;
-      await this.transactionRepo.save({
-        walletId,
-        amount: debit,
-        type: TransactionType.DEBIT,
-        source: TransactionSource.ADJUSTMENT,
-        status: TransactionStatus.COMPLETED,
-        description: dto.description ?? `Manual adjustment: ${dto.reason}`,
-        balanceAfter: currentBalance,
-      });
-    }
-
-    const updatedWallet = await this.walletRepo.findOne({
-      where: { id: walletId },
+      return updatedBalance;
     });
 
     return {
@@ -5082,7 +5069,7 @@ async getUserStats(dto: ListUserStatsDto) {
       userId: dto.userId,
       walletId,
       previousBalance: initialBalance,
-      newBalance: Number(updatedWallet!.balance),
+      newBalance,
       adjustment: amount,
       reason: dto.reason,
     };
@@ -5169,8 +5156,25 @@ async getUserStats(dto: ListUserStatsDto) {
   //   });
   // }
 
-  /** Flush cache keys matching a pattern. Super admin only. */
+  /** Flush cache keys matching an allowed cache prefix pattern. Super admin only. */
   async flushCache(keyPattern: string): Promise<{ flushed: number }> {
+    const allowedPrefixes = [
+      "http:",
+      "analytics:",
+      "hot:",
+      "query:",
+      "leaderboard:",
+      "meta:",
+      "user:",
+      "wallet:",
+      "withdrawal:",
+      "admin_",
+    ];
+    if (!allowedPrefixes.some((prefix) => keyPattern.startsWith(prefix))) {
+      throw new BadRequestException(
+        `keyPattern must start with an allowed cache prefix (${allowedPrefixes.join(", ")})`,
+      );
+    }
     const count = await this.redisService.delByPattern(keyPattern);
     this.logger.log(
       `Cache flush: ${count} keys deleted matching "${keyPattern}"`,

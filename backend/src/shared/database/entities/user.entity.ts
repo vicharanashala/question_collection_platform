@@ -175,6 +175,13 @@ export class User {
   @Column({ name: 'consent_timestamp', type: 'timestamp', nullable: true })
   consentTimestamp: Date | null;
 
+  acceptedTermsVersion?: string | null;
+  acceptedTermsDocId?: string | null;
+  acceptedTermsAt?: Date | null;
+  acceptedPrivacyVersion?: string | null;
+  acceptedPrivacyDocId?: string | null;
+  acceptedPrivacyAt?: Date | null;
+
   @CreateDateColumn({ name: 'created_at' })
   createdAt: Date;
 

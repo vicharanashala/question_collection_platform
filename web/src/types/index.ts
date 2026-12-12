@@ -203,6 +203,8 @@ export interface AuthUser {
   organizationBlock?:    string | null;
   organizationVillage?:  string | null;
   consentGiven?:         boolean;
+  acceptedTermsVersion?: string | null;
+  acceptedPrivacyVersion?: string | null;
   isUserCreatedBySuperAdmin?: boolean;
   profileCreatedByAdminCompleted?: boolean;
   organisationTypeOther?: string

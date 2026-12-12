@@ -21,6 +21,7 @@ import {
   Star,
   PanelLeftClose,
   PanelLeftOpen,
+  FileText,
 } from 'lucide-react'
 import { BrandLogo } from '@/components/BrandLogo'
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
@@ -42,6 +43,7 @@ const navItems = [
   { to: '/audit-logs',     labelKey: 'nav.auditLogs',      icon: ScrollText,      roles: ['super_admin', 'admin', 'finance', 'curator', 'distributor'] },
   { to: '/reports',        labelKey: 'nav.reports',        icon: Flag,            roles: ['admin', 'super_admin', 'curator'] },
   { to: '/admin/faqs',     labelKey: 'nav.faqManagement',  icon: HelpCircle,      roles: ['admin', 'super_admin'], newFeature: 'faqAdmin' as const },
+  { to: '/admin/legal-documents', labelKey: 'nav.legalPolicies', icon: FileText, roles: ['super_admin'], defaultLabel: 'Legal Policies' },
 ]
 
 const COLLAPSED_KEY = 'staff-sidebar-collapsed'
