@@ -1,5 +1,6 @@
 import { findTesterUserIds } from '../../shared/utils/tester.util';
 import { resolveUserIdScope } from '../../shared/utils/anveshan-mode.util';
+import { resolveQuestionFieldPath, toFlatQuestion } from '../../shared/utils/question-fields.util';
 import {
   Inject,
   Injectable,
@@ -10,11 +11,10 @@ import {
 import axios, { AxiosError } from 'axios';
 import { Types } from 'mongoose';
 
-import { UserRole, QuestionStatus, AuditAction, ActorType } from '../../shared/classes/enums';
+import { UserRole, QuestionStatus } from '../../shared/classes/enums';
 import {
   IFinalQuestionRepository,
   IQuestionRepository,
-  IAuditLogRepository,
   IUserRepository,
 } from '../../shared/database/repositories';
 import { REPOSITORY_TOKENS } from '../../shared/database/repositories';
@@ -114,8 +114,6 @@ export class DistributorService {
     private readonly finalQuestionRepo: IFinalQuestionRepository,
     @Inject(REPOSITORY_TOKENS.Question)
     private readonly questionRepo: IQuestionRepository,
-    @Inject(REPOSITORY_TOKENS.AuditLog)
-    private readonly auditRepo: IAuditLogRepository,
     @Inject(REPOSITORY_TOKENS.User)
     private readonly userRepo: IUserRepository,
     private readonly configService: ConfigService
@@ -129,7 +127,11 @@ export class DistributorService {
   async listApprovedQuestions(actorId: string, actorRole: UserRole, dto: ListApprovedQuestionsDto) {
     const page = dto.page ?? 1;
     const limit = dto.limit ?? 20;
-    const sortBy = dto.sortBy ?? 'approvedAt';
+    const rawSortBy = dto.sortBy ?? 'approvedAt';
+    const sortBy =
+      rawSortBy === 'approvedAt'
+        ? 'review.reviewedAt'
+        : resolveQuestionFieldPath(rawSortBy);
     const sortOrder = (dto.sortOrder ?? 'DESC') === 'ASC' ? 1 : -1;
 
     const filter: Record<string, unknown> = { status: QuestionStatus.APPROVED };
@@ -142,7 +144,7 @@ export class DistributorService {
     });
 
     return {
-      items: result.data,
+      items: result.data.map((q) => toFlatQuestion(q)),
       total: result.total,
       page: result.page,
       limit: result.limit,
@@ -163,7 +165,7 @@ export class DistributorService {
       );
     }
 
-    return question;
+    return toFlatQuestion(question);
   }
 
   // ── Distribution operations ──────────────────────────────────────────────
@@ -196,7 +198,8 @@ export class DistributorService {
     // Each row in `final_questions` is self-contained — readers do NOT need
     // to $lookup the source question. See final-question.schema.ts for the
     // full field-naming rules.
-    const snapshot = this.snapshotQuestion(question as unknown as Record<string, unknown>);
+    const flatQuestion = toFlatQuestion(question);
+    const snapshot = this.snapshotQuestion(flatQuestion as unknown as Record<string, unknown>);
 
     // ── Step 1: Find or create the canonical reference doc ──────────────────
     // The reference doc is the "original question" written to final_questions.
@@ -234,20 +237,6 @@ export class DistributorService {
           (created as unknown as { id: string }).id,
         );
         referenceDocCreated = true;
-
-        await this.auditRepo.create({
-          actorType: ActorType.DISTRIBUTOR,
-          actorId,
-          action: AuditAction.QUESTION_DISTRIBUTED,
-          entityType: 'final_question',
-          entityId: (created as unknown as { id?: string }).id ?? questionId,
-          metadata: {
-            referenceQuestionId: questionId,
-            isReference: true,
-            distributionState: null,
-            distributorRole: actorRole,
-          },
-        } as never);
       } catch (err) {
         // Race: a concurrent call already created the reference doc. The
         // unique index on (referenceQuestionId, distributionState: null)
@@ -297,37 +286,12 @@ export class DistributorService {
         ...snapshot,
       } as never);
       inserted.push(row);
-
-      await this.auditRepo.create({
-        actorType: ActorType.DISTRIBUTOR,
-        actorId,
-        action: AuditAction.QUESTION_DISTRIBUTED,
-        entityType: 'final_question',
-        entityId: (row as unknown as { id?: string }).id ?? questionId,
-        metadata: {
-          referenceQuestionId: questionId,
-          distributionState,
-          isReference: false,
-          parentReferenceId: referenceDocId.toHexString(),
-          distributorRole: actorRole,
-        },
-      } as never);
     }
 
     // Flip parent question status exactly once (idempotent).
     if (status === QuestionStatus.APPROVED) {
       await this.questionRepo.update(questionId, {
         status: QuestionStatus.MOVED_TO_FINAL,
-      } as never);
-
-      await this.auditRepo.create({
-        actorType: ActorType.DISTRIBUTOR,
-        actorId,
-        action: AuditAction.QUESTION_DISTRIBUTED,
-        entityType: 'question',
-        entityId: questionId,
-        oldValue: { status: QuestionStatus.APPROVED },
-        newValue: { status: QuestionStatus.MOVED_TO_FINAL, assignedStates: dto.states },
       } as never);
     }
 

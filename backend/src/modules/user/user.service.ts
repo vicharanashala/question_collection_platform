@@ -43,6 +43,7 @@ import { REPOSITORY_TOKENS } from "../../shared/database/repositories";
 import { User } from "@/shared/database/mongodb/schemas/user.schema";
 import { Notification } from "@/shared/database/mongodb/schemas/notification.schema";
 import { Types } from "mongoose";
+import { getUserField, setUserField, toUserDotUpdate } from "../../shared/utils/user-fields.util";
 @Injectable()
 export class UserService {
   constructor(
@@ -91,11 +92,12 @@ export class UserService {
       state: candidate.state,
       district: candidate.district,
     };
-    const updates: Partial<Pick<User, "name" | "state" | "district">> = {};
+    const updates: Record<string, string> = {};
     for (const [field, value] of Object.entries(incoming)) {
       const next = value?.trim();
-      if (next && next !== user[field as keyof typeof incoming]) {
-        updates[field as keyof typeof incoming] = next;
+      if (next && next !== getUserField(user, field)) {
+        updates[field] = next;
+        setUserField(user, field, next);
       }
     }
 
@@ -104,8 +106,8 @@ export class UserService {
       return { user, updatedFields };
     }
 
-    await this.userRepo.update(user._id, updates);
-    return { user: { ...user, ...updates } as User, updatedFields };
+    await this.userRepo.update(user._id, toUserDotUpdate(updates) as Partial<User>);
+    return { user, updatedFields };
   }
   async getProfile(userId: Types.ObjectId): Promise<User> {
     const user = await this.userRepo.findOne({ where: { _id: userId } });
@@ -235,12 +237,10 @@ export class UserService {
     const oldValue: Record<string, unknown> = {};
     const newValue: Record<string, unknown> = {};
 
-    // All DTO fields are now top-level columns — assign directly
-    const userRecord = user as unknown as Record<string, unknown>;
     for (const [key, newVal] of Object.entries(dto)) {
       if (newVal === undefined) continue;
-      oldValue[key] = userRecord[key];
-      userRecord[key] = newVal;
+      oldValue[key] = getUserField(user, key);
+      setUserField(user, key, newVal);
       newValue[key] = newVal;
     }
 
@@ -271,9 +271,10 @@ export class UserService {
     if (!user) {
       throw new NotFoundException("User not found");
     }
-    user.crops = dto.crops ?? [];
+    const crops = dto.crops ?? [];
+    setUserField(user, "crops", crops);
     await this.userRepo.save(user);
-    return user.crops;
+    return crops;
   }
 
   // ─── Notifications ───────────────────────────────────────────────────────

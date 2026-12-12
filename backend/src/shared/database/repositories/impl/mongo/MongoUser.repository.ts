@@ -97,7 +97,7 @@ export class MongoUserRepository
   async updateOtpHash(mobileNumber: string, hash: string): Promise<void> {
     await this._model
       .updateOne({ mobileNumber, isDeleted: { $ne: true } } as Record<string, unknown>, {
-        $set: { otpHash: hash },
+        $set: { 'auth.smsOtp.hash': hash },
       })
       .exec();
   }
@@ -105,7 +105,7 @@ export class MongoUserRepository
   async clearOtpHash(mobileNumber: string): Promise<void> {
     await this._model
       .updateOne({ mobileNumber, isDeleted: { $ne: true } } as Record<string, unknown>, {
-        $unset: { otpHash: 1 },
+        $unset: { 'auth.smsOtp.hash': 1 },
       })
       .exec();
   }
@@ -484,7 +484,7 @@ export class MongoUserRepository
   private eligibleUsersFilter(extra: Record<string, unknown> = {}) {
   return {
     role: UserRole.USER,
-    verificationStatus: VerificationStatus.VERIFIED,
+    'moderation.verificationStatus': VerificationStatus.VERIFIED,
     isDeleted: { $ne: true }, // deleted users never appear and never count
     ...extra,
   };
@@ -758,7 +758,7 @@ private approvedQuestionCountStages(): any[] {
   const { limit, offset, state, category } = opts;
 
   const userFilter = this.eligibleUsersFilter({
-    ...(state ? { state } : {}),
+    ...(state ? { 'location.state': state } : {}),
     ...(category ? { category } : {}),
   });
 
@@ -1290,7 +1290,7 @@ private approvedQuestionCountStages(): any[] {
 
   // Same eligibility rules as getLeaderboard(): deleted users are never ranked
   const eligible = this.eligibleUsersFilter({
-    ...(state ? { state } : {}),
+    ...(state ? { 'location.state': state } : {}),
     ...(category ? { category } : {}),
   });
 
@@ -1341,7 +1341,7 @@ private approvedQuestionCountStages(): any[] {
               $sum: {
                 $cond: [
                   {
-                    $eq: ["$verificationStatus", VerificationStatus.VERIFIED],
+                    $eq: ["$moderation.verificationStatus", VerificationStatus.VERIFIED],
                   },
                   1,
                   0,
@@ -1353,7 +1353,7 @@ private approvedQuestionCountStages(): any[] {
               $sum: {
                 $cond: [
                   {
-                    $eq: ["$verificationStatus", VerificationStatus.PENDING],
+                    $eq: ["$moderation.verificationStatus", VerificationStatus.PENDING],
                   },
                   1,
                   0,
@@ -1365,7 +1365,7 @@ private approvedQuestionCountStages(): any[] {
               $sum: {
                 $cond: [
                   {
-                    $eq: ["$verificationStatus", VerificationStatus.SUSPENDED],
+                    $eq: ["$moderation.verificationStatus", VerificationStatus.SUSPENDED],
                   },
                   1,
                   0,
@@ -1377,7 +1377,7 @@ private approvedQuestionCountStages(): any[] {
               $sum: {
                 $cond: [
                   {
-                    $eq: ["$verificationStatus", VerificationStatus.BANNED],
+                    $eq: ["$moderation.verificationStatus", VerificationStatus.BANNED],
                   },
                   1,
                   0,
@@ -1530,13 +1530,13 @@ private approvedQuestionCountStages(): any[] {
   }): Promise<UserActivityAnalytics> {
     const { from, to, mauFrom, todayStart, state, userFilter } = opts;
     const createdInRange = { createdAt: { $gte: from, $lte: to } };
-    const loggedInRange = { lastLoginAt: { $gte: from, $lte: to } };
+    const loggedInRange = { "auth.lastLoginAt": { $gte: from, $lte: to } };
     const count = [{ $count: "n" }];
 
     const [result] = await this._model
       .aggregate([
         ...(userFilter ? [{ $match: userFilter }] : []),
-        ...(state ? [{ $match: { state } }] : []),
+        ...(state ? [{ $match: { "location.state": state } }] : []),
         {
           $facet: {
             newUsers: [{ $match: createdInRange }, ...count],
@@ -1544,7 +1544,7 @@ private approvedQuestionCountStages(): any[] {
               {
                 $match: {
                   ...createdInRange,
-                  verificationStatus: VerificationStatus.VERIFIED,
+                  "moderation.verificationStatus": VerificationStatus.VERIFIED,
                 },
               },
               ...count,
@@ -1553,7 +1553,7 @@ private approvedQuestionCountStages(): any[] {
               {
                 $match: {
                   ...createdInRange,
-                  verificationStatus: {
+                  "moderation.verificationStatus": {
                     $in: [
                       VerificationStatus.PENDING,
                       VerificationStatus.MANUAL_REVIEW,
@@ -1564,8 +1564,8 @@ private approvedQuestionCountStages(): any[] {
               ...count,
             ],
             activeUsers: [{ $match: loggedInRange }, ...count],
-            mau: [{ $match: { lastLoginAt: { $gte: mauFrom } } }, ...count],
-            dau: [{ $match: { lastLoginAt: { $gte: todayStart } } }, ...count],
+            mau: [{ $match: { "auth.lastLoginAt": { $gte: mauFrom } } }, ...count],
+            dau: [{ $match: { "auth.lastLoginAt": { $gte: todayStart } } }, ...count],
             signupTrend: [
               { $match: createdInRange },
               {
@@ -1583,7 +1583,7 @@ private approvedQuestionCountStages(): any[] {
               {
                 $group: {
                   _id: {
-                    $dateToString: { format: "%Y-%m-%d", date: "$lastLoginAt" },
+                    $dateToString: { format: "%Y-%m-%d", date: "$auth.lastLoginAt" },
                   },
                   dau: { $sum: 1 },
                 },
@@ -1591,15 +1591,15 @@ private approvedQuestionCountStages(): any[] {
               { $sort: { _id: 1 } },
             ],
             stateBreakdown: [
-              { $match: { state: { $nin: [null, ""] } } },
-              { $group: { _id: "$state", count: { $sum: 1 } } },
+              { $match: { "location.state": { $nin: [null, ""] } } },
+              { $group: { _id: "$location.state", count: { $sum: 1 } } },
               { $sort: { count: -1 } },
             ],
             districtBreakdown: [
-              { $match: { district: { $nin: [null, ""] } } },
+              { $match: { "location.district": { $nin: [null, ""] } } },
               {
                 $group: {
-                  _id: { district: "$district", state: "$state" },
+                  _id: { district: "$location.district", state: "$location.state" },
                   count: { $sum: 1 },
                 },
               },
@@ -1656,7 +1656,7 @@ private approvedQuestionCountStages(): any[] {
         {
           $match: {
             createdAt: { $gte: from, $lte: to },
-            ...(state ? { state } : {}),
+            ...(state ? { "location.state": state } : {}),
           },
         },
         { $sort: { createdAt: -1 } },
@@ -1667,12 +1667,12 @@ private approvedQuestionCountStages(): any[] {
             mobileNumber: 1,
             name: 1,
             category: 1,
-            state: 1,
-            district: 1,
-            verificationStatus: 1,
+            state: "$location.state",
+            district: "$location.district",
+            verificationStatus: "$moderation.verificationStatus",
             role: 1,
             createdAt: 1,
-            lastLoginAt: 1,
+            lastLoginAt: "$auth.lastLoginAt",
           },
         },
       ])

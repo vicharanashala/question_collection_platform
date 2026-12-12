@@ -12,6 +12,7 @@ import { REPOSITORY_TOKENS } from "../../shared/database/repositories";
 import { IUserRepository } from "../../shared/database/repositories/IUser.repository";
 import { SessionService } from "../session/session.service";
 import { ASSIGNABLE_ROLES } from "./dto/change-user-role.dto";
+import { toUserDotUpdate } from "../../shared/utils/user-fields.util";
 
 export interface ChangeUserRoleResult {
   success: true;
@@ -78,11 +79,14 @@ export class UserRoleService {
 
     const previousRole = target.role as UserRole;
 
-    await this.userRepo.update(userId, {
-      role: newRole,
-      // Invalidates every token issued with the old role
-      tokenVersion: (target.tokenVersion ?? 0) + 1,
-    });
+    await this.userRepo.update(
+      userId,
+      toUserDotUpdate({
+        role: newRole,
+        // Invalidates every token issued with the old role
+        tokenVersion: (target.auth?.tokenVersion ?? 0) + 1,
+      }),
+    );
 
     // Force a fresh login so the new role is picked up. A failure here must not
     // turn a saved role change into an error, the token version bump above

@@ -94,31 +94,58 @@ describe('AuthService', () => {
 
   // Factory functions to avoid mutation across tests
   const makeMockUser = (): Partial<User> => ({
-    _id: new Types.ObjectId,
+    _id: new Types.ObjectId(),
     mobileNumber: '+919876543210',
     name: '',
     role: UserRole.USER,
     category: UserCategory.FARMER,
-    state: '',
-    district: '',
-    block: null,
+    location: {
+      state: '',
+      district: '',
+      block: null,
+      village: null,
+      kvk: null,
+    },
     languagePreference: 'en',
-    verificationStatus: VerificationStatus.PENDING,
-    consentGiven: false,
-    consentTimestamp: null,
-    otpHash: null,
-    otpExpiresAt: null,
+    moderation: {
+      verificationStatus: VerificationStatus.PENDING,
+      suspension: { at: null, until: null, reason: null },
+      ban: { at: null, reason: null },
+      rejection: { at: null, reason: null },
+    },
+    consent: { given: false, acceptedAt: null },
+    auth: {
+      smsOtp: { hash: null, expiresAt: null },
+      emailOtp: {
+        hash: null,
+        expiresAt: null,
+        target: null,
+        purpose: null,
+        attempts: 0,
+      },
+      emailVerifiedAt: null,
+      tokenVersion: 0,
+      lastLoginAt: null,
+    },
     createdAt: new Date(),
   });
 
   const makeMockRegisteredUser = (): Partial<User> => ({
     ...makeMockUser(),
     name: 'Ramesh Kumar',
-    state: 'Maharashtra',
-    district: 'Pune',
-    block: 'Haveli',
-    village: 'Hadapsar',
-    verificationStatus: VerificationStatus.VERIFIED,
+    location: {
+      state: 'Maharashtra',
+      district: 'Pune',
+      block: 'Haveli',
+      village: 'Hadapsar',
+      kvk: null,
+    },
+    moderation: {
+      verificationStatus: VerificationStatus.VERIFIED,
+      suspension: { at: null, until: null, reason: null },
+      ban: { at: null, reason: null },
+      rejection: { at: null, reason: null },
+    },
   });
 
   beforeEach(async () => {
@@ -243,7 +270,7 @@ describe('AuthService', () => {
     });
 
     it('should throw UnauthorizedException when no OTP was requested', async () => {
-      userRepo.findOne.mockResolvedValue({ ...makeMockUser(), otpHash: null, otpExpiresAt: null });
+      userRepo.findOne.mockResolvedValue(makeMockUser());
 
       await expect(
         service.verifyOtp('+919876543210', { mobileNumber: '+919876543210', otp: '123456' }),
@@ -251,10 +278,16 @@ describe('AuthService', () => {
     });
 
     it('should throw UnauthorizedException when OTP is expired', async () => {
+      const base = makeMockUser();
       const expiredUser = {
-        ...makeMockUser(),
-        otpHash: 'hash',
-        otpExpiresAt: new Date(Date.now() - 60_000), // 1 min ago
+        ...base,
+        auth: {
+          ...base.auth,
+          smsOtp: {
+            hash: 'hash',
+            expiresAt: new Date(Date.now() - 60_000), // 1 min ago
+          },
+        },
       };
       userRepo.findOne.mockResolvedValue(expiredUser);
 
@@ -264,10 +297,16 @@ describe('AuthService', () => {
     });
 
     it('should throw UnauthorizedException for invalid OTP', async () => {
+      const base = makeMockUser();
       const futureUser = {
-        ...makeMockUser(),
-        otpHash: await bcrypt.hash('正确的OTP', 12),
-        otpExpiresAt: new Date(Date.now() + 5 * 60_000),
+        ...base,
+        auth: {
+          ...base.auth,
+          smsOtp: {
+            hash: await bcrypt.hash('正确的OTP', 12),
+            expiresAt: new Date(Date.now() + 5 * 60_000),
+          },
+        },
       };
       userRepo.findOne.mockResolvedValue(futureUser);
 
@@ -279,14 +318,20 @@ describe('AuthService', () => {
     it('should return requiresRegistration=true for a new user with valid OTP', async () => {
       const otp = '123456';
       const otpHash = await bcrypt.hash(otp, 12);
+      const base = makeMockUser();
       const newUser = {
-        ...makeMockUser(),
+        ...base,
         name: '',
-        otpHash,
-        otpExpiresAt: new Date(Date.now() + 5 * 60_000),
+        auth: {
+          ...base.auth,
+          smsOtp: {
+            hash: otpHash,
+            expiresAt: new Date(Date.now() + 5 * 60_000),
+          },
+        },
       };
       userRepo.findOne.mockResolvedValue(newUser);
-      userRepo.save.mockResolvedValue({ ...newUser, otpHash: null, otpExpiresAt: null });
+      userRepo.save.mockResolvedValue(newUser);
       jwtService.sign.mockReturnValue('temp-registration-token');
 
       const result = await service.verifyOtp('+919876543210', {
@@ -305,13 +350,19 @@ describe('AuthService', () => {
     it('should return tokens for a registered user with valid OTP', async () => {
       const otp = '654321';
       const otpHash = await bcrypt.hash(otp, 12);
+      const base = makeMockRegisteredUser();
       const registeredUser = {
-        ...makeMockRegisteredUser(),
-        otpHash,
-        otpExpiresAt: new Date(Date.now() + 5 * 60_000),
+        ...base,
+        auth: {
+          ...base.auth,
+          smsOtp: {
+            hash: otpHash,
+            expiresAt: new Date(Date.now() + 5 * 60_000),
+          },
+        },
       };
       userRepo.findOne.mockResolvedValue(registeredUser);
-      userRepo.save.mockResolvedValue({ ...registeredUser, otpHash: null, otpExpiresAt: null });
+      userRepo.save.mockResolvedValue(registeredUser);
       jwtService.sign
         .mockReturnValueOnce('access-token')
         .mockReturnValueOnce('refresh-token');
@@ -330,13 +381,19 @@ describe('AuthService', () => {
     it('should clear OTP hash and expiry after successful verification', async () => {
       const otp = '111111';
       const otpHash = await bcrypt.hash(otp, 12);
+      const base = makeMockRegisteredUser();
       const user = {
-        ...makeMockRegisteredUser(),
-        otpHash,
-        otpExpiresAt: new Date(Date.now() + 5 * 60_000),
+        ...base,
+        auth: {
+          ...base.auth,
+          smsOtp: {
+            hash: otpHash,
+            expiresAt: new Date(Date.now() + 5 * 60_000),
+          },
+        },
       };
       userRepo.findOne.mockResolvedValue(user);
-      userRepo.save.mockResolvedValue({ ...user, otpHash: null, otpExpiresAt: null });
+      userRepo.save.mockResolvedValue(user);
       jwtService.sign.mockReturnValue('token');
 
       await service.verifyOtp('+919876543210', {
@@ -345,7 +402,11 @@ describe('AuthService', () => {
       });
 
       expect(userRepo.save).toHaveBeenCalledWith(
-        expect.objectContaining({ otpHash: null, otpExpiresAt: null }),
+        expect.objectContaining({
+          auth: expect.objectContaining({
+            smsOtp: { hash: null, expiresAt: null },
+          }),
+        }),
       );
     });
   });
@@ -623,16 +684,29 @@ describe('AuthService email OTP', () => {
       mobileNumber: '9876543210',
       name: 'Ramesh Kumar',
       role: UserRole.USER,
-      verificationStatus: VerificationStatus.VERIFIED,
       isDeleted: false,
       email: purpose === EmailOtpPurpose.EMAIL_LOGIN ? email : null,
-      emailVerifiedAt:
-        purpose === EmailOtpPurpose.EMAIL_LOGIN ? new Date() : null,
-      emailOtpHash: bcrypt.hashSync(otp, 4),
-      emailOtpExpiresAt: new Date(Date.now() + 5 * 60 * 1000),
-      emailOtpTarget: email,
-      emailOtpPurpose: purpose,
-      emailOtpAttempts: 0,
+      moderation: {
+        verificationStatus: VerificationStatus.VERIFIED,
+        suspension: { at: null, until: null, reason: null },
+        ban: { at: null, reason: null },
+        ...overrides.moderation,
+      },
+      auth: {
+        smsOtp: { hash: null, expiresAt: null },
+        emailVerifiedAt:
+          purpose === EmailOtpPurpose.EMAIL_LOGIN ? new Date() : null,
+        tokenVersion: 0,
+        lastLoginAt: null,
+        emailOtp: {
+          hash: bcrypt.hashSync(otp, 4),
+          expiresAt: new Date(Date.now() + 5 * 60 * 1000),
+          target: email,
+          purpose,
+          attempts: 0,
+        },
+        ...overrides.auth,
+      },
       ...overrides,
     }) as User;
 
@@ -644,7 +718,13 @@ describe('AuthService email OTP', () => {
   ) => {
     userRepo.findOne
       .mockResolvedValueOnce(user)
-      .mockResolvedValueOnce({ ...user, emailOtpAttempts: attempt });
+      .mockResolvedValueOnce({
+        ...user,
+        auth: {
+          ...user.auth,
+          emailOtp: { ...user.auth.emailOtp, attempts: attempt },
+        },
+      });
     for (const value of rest) userRepo.findOne.mockResolvedValueOnce(value);
   };
 
@@ -710,14 +790,14 @@ describe('AuthService email OTP', () => {
       expect(userRepo.update).toHaveBeenCalledWith(
         user._id,
         expect.objectContaining({
-          emailOtpHash: null,
-          emailOtpTarget: null,
-          emailOtpPurpose: null,
+          'auth.emailOtp.hash': null,
+          'auth.emailOtp.target': null,
+          'auth.emailOtp.purpose': null,
         }),
       );
       // The login time is written on its own, so it cannot restore the used OTP.
       expect(userRepo.update).toHaveBeenCalledWith(user._id, {
-        lastLoginAt: expect.any(Date),
+        'auth.lastLoginAt': expect.any(Date),
       });
       expect(userRepo.save).not.toHaveBeenCalled();
     });
@@ -725,7 +805,12 @@ describe('AuthService email OTP', () => {
     it('rejects a banned account before checking the OTP', async () => {
       userRepo.findOne.mockResolvedValueOnce(
         makeUserWithEmailOtp(EmailOtpPurpose.EMAIL_LOGIN, {
-          verificationStatus: VerificationStatus.BANNED,
+          moderation: {
+            verificationStatus: VerificationStatus.BANNED,
+            suspension: { at: null, until: null, reason: null },
+            ban: { at: null, reason: null },
+            rejection: { at: null, reason: null },
+          },
         }),
       );
 
@@ -754,7 +839,7 @@ describe('AuthService email OTP', () => {
       ).rejects.toThrow('Maximum OTP attempts reached');
       expect(userRepo.update).toHaveBeenCalledWith(
         user._id,
-        expect.objectContaining({ emailOtpHash: null }),
+        expect.objectContaining({ 'auth.emailOtp.hash': null }),
       );
     });
   });
@@ -764,7 +849,7 @@ describe('AuthService email OTP', () => {
       userRepo.findOne.mockResolvedValueOnce(
         makeUserWithEmailOtp(EmailOtpPurpose.EMAIL_LOGIN, {
           email: null,
-          emailVerifiedAt: null,
+          auth: { emailVerifiedAt: null } as User['auth'],
         }),
       );
 
@@ -777,7 +862,7 @@ describe('AuthService email OTP', () => {
     it('uses the Anveshan email when the first SMS failed before it was copied', async () => {
       const user = makeUserWithEmailOtp(EmailOtpPurpose.EMAIL_LOGIN, {
         email: null,
-        emailVerifiedAt: null,
+        auth: { emailVerifiedAt: null } as User['auth'],
       });
       userRepo.findOne.mockResolvedValueOnce(user).mockResolvedValueOnce(null);
       anveshanRepo.findByPhone.mockResolvedValue({
@@ -789,7 +874,7 @@ describe('AuthService email OTP', () => {
 
       expect(userRepo.update).toHaveBeenCalledWith(user._id, {
         email,
-        emailVerifiedAt: expect.any(Date),
+        'auth.emailVerifiedAt': expect.any(Date),
       });
       expect(emailService.sendSyncEmailToUser).toHaveBeenCalledWith(
         email,
@@ -802,7 +887,7 @@ describe('AuthService email OTP', () => {
     it('previews the masked email without linking it or sending a code', async () => {
       const user = makeUserWithEmailOtp(EmailOtpPurpose.EMAIL_LOGIN, {
         email: null,
-        emailVerifiedAt: null,
+        auth: { emailVerifiedAt: null } as User['auth'],
       });
       userRepo.findOne.mockResolvedValueOnce(user).mockResolvedValueOnce(null);
       anveshanRepo.findByPhone.mockResolvedValue({
@@ -821,7 +906,7 @@ describe('AuthService email OTP', () => {
       userRepo.findOne.mockResolvedValueOnce(
         makeUserWithEmailOtp(EmailOtpPurpose.EMAIL_LOGIN, {
           email: null,
-          emailVerifiedAt: null,
+          auth: { emailVerifiedAt: null } as User['auth'],
         }),
       );
       anveshanRepo.findByPhone.mockResolvedValue({
@@ -850,8 +935,8 @@ describe('AuthService email OTP', () => {
       expect(userRepo.update).toHaveBeenCalledWith(
         expect.anything(),
         expect.objectContaining({
-          emailOtpTarget: email,
-          emailOtpPurpose: EmailOtpPurpose.EMAIL_LOGIN,
+          'auth.emailOtp.target': email,
+          'auth.emailOtp.purpose': EmailOtpPurpose.EMAIL_LOGIN,
         }),
       );
       expect(emailService.sendSyncEmailToUser).toHaveBeenCalledWith(
@@ -895,7 +980,7 @@ describe('AuthService email OTP', () => {
 
       expect(userRepo.update).toHaveBeenLastCalledWith(user._id, {
         email,
-        emailVerifiedAt: expect.any(Date),
+        'auth.emailVerifiedAt': expect.any(Date),
       });
     });
   });
@@ -903,9 +988,12 @@ describe('AuthService email OTP', () => {
   describe('rejected profile resubmission', () => {
     it('resets verificationStatus to PENDING and clears rejection fields when a rejected user updates profile', async () => {
       const rejectedUser = makeUserWithEmailOtp(EmailOtpPurpose.EMAIL_LOGIN, {
-        verificationStatus: VerificationStatus.REJECTED,
-        rejectionReason: 'District mismatch',
-        rejectedAt: new Date(),
+        moderation: {
+          verificationStatus: VerificationStatus.REJECTED,
+          suspension: { at: null, until: null, reason: null },
+          ban: { at: null, reason: null },
+          rejection: { at: new Date(), reason: 'District mismatch' },
+        },
       });
       userRepo.findOne.mockResolvedValueOnce(rejectedUser);
       userRepo.save.mockImplementation(async (u) => u);
@@ -922,7 +1010,12 @@ describe('AuthService email OTP', () => {
 
     it('keeps non-rejected statuses unchanged when updating profile', async () => {
       const verifiedUser = makeUserWithEmailOtp(EmailOtpPurpose.EMAIL_LOGIN, {
-        verificationStatus: VerificationStatus.VERIFIED,
+        moderation: {
+          verificationStatus: VerificationStatus.VERIFIED,
+          suspension: { at: null, until: null, reason: null },
+          ban: { at: null, reason: null },
+          rejection: { at: null, reason: null },
+        },
       });
       userRepo.findOne.mockResolvedValueOnce(verifiedUser);
       userRepo.save.mockImplementation(async (u) => u);

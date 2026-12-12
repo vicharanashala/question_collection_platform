@@ -33,7 +33,7 @@ describe('walletScopeStages()', () => {
     expect(stages[0]).toEqual({ $match: { isDeleted: { $ne: true }, userId: 'u-1' } });
     expect(ownerMatchOf(stages)).toEqual({
       'owner.isDeleted': { $ne: true },
-      'owner.state': 'Kerala',
+      'owner.location.state': 'Kerala',
       $or: [
         { 'owner.name': { $regex: 'ravi\\.k', $options: 'i' } },
         { 'owner.mobileNumber': { $regex: 'ravi\\.k', $options: 'i' } },
@@ -80,11 +80,10 @@ describe('MongoWalletRepository admin queries', () => {
                 _id: ownerId,
                 name: 'Ravi',
                 mobileNumber: '9999999999',
-                state: 'Kerala',
-                district: 'Kollam',
+                location: { state: 'Kerala', district: 'Kollam' },
                 category: 'farmer',
                 role: 'user',
-                verificationStatus: 'verified',
+                moderation: { verificationStatus: 'verified' },
                 createdAt,
                 is_tester: true,
               },
