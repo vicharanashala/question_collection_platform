@@ -28,6 +28,7 @@ import { ANVESHAN_TAGLINE } from "@/constants/public";
 
 import { useQuestionDraft } from "@/hooks/useQuestionDraft";
 import { canAccessPayments, PAYMENT_ROUTES } from "@/utils/paymentAccess";
+import { isPublicNavItemActive } from "./publicNavActive";
 
 const navItems = [
   { to: "/home", labelKey: "nav.home", icon: Home, end: true },
@@ -70,6 +71,7 @@ export function PublicSidebar() {
   const isSubmitTab = to === '/home/ask'
   const isOnSubmitPage =
     pathname === '/home/ask' || pathname.startsWith('/home/ask/')
+  const isActive = isPublicNavItemActive(to, pathname, { end })
 
   return (
     <NavLink
@@ -80,18 +82,14 @@ export function PublicSidebar() {
       onClick={(e) => {
         if (to === '/home/wallet') e.preventDefault()
       }}
-      className={({ isActive }) =>
-        cn(
-          'relative isolate flex items-center gap-3 rounded-md px-3 py-2 text-xs font-medium transition-colors sm:text-sm',
-          isActive
-            ? 'text-primary-foreground'
-            : 'text-text-secondary hover:bg-surface-variant hover:text-foreground',
-          to === '/home/wallet' && 'pointer-events-none opacity-50'
-        )
-      }
+      className={cn(
+        'relative isolate flex items-center gap-3 rounded-md px-3 py-2 text-xs font-medium transition-colors sm:text-sm',
+        isActive
+          ? 'text-primary-foreground'
+          : 'text-text-secondary hover:bg-surface-variant hover:text-foreground',
+        to === '/home/wallet' && 'pointer-events-none opacity-50'
+      )}
     >
-      {({ isActive }) => (
-      <>
       {isActive && (
         <motion.span
           layoutId="public-sidebar-active"
@@ -116,8 +114,6 @@ export function PublicSidebar() {
           aria-label={t('nav.draftQuestion')}
           className="h-4 w-4 shrink-0 text-orange-500"
         />
-      )}
-      </>
       )}
     </NavLink>
   )

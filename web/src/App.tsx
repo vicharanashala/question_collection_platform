@@ -29,6 +29,7 @@ const FaqsPage      = lazyRoute(() => import('@/pages/faqs/FaqsPage').then(m => 
 const DistributionsPage = lazyRoute(() => import('@/pages/distributions/DistributionsPage').then(m => ({ default: m.DistributionsPage })))
 const FeedbacksPage = lazyRoute(() => import('@/pages/feedbacks/FeedbacksPage').then(m => ({ default: m.FeedbacksPage })))
 const AgriEntitiesPage = lazyRoute(() => import('@/pages/agri-entities/AgriEntitiesPage').then(m => ({ default: m.AgriEntitiesPage })))
+const LegalDocumentsPage = lazyRoute(() => import('@/pages/legal-documents/LegalDocumentsPage').then(m => ({ default: m.LegalDocumentsPage })))
 
 // ── Public-user pages (role="user") ────────────────────────────────────────
 
@@ -69,6 +70,7 @@ const PAGE_ROLES: Record<string, UserRole[]> = {
   distributions: ['distributor', 'admin', 'super_admin'],
   agriEntities: ['curator', 'admin', 'super_admin'],
   feedbacks:   ['admin', 'super_admin'],
+  legalDocuments: ['super_admin'],
 }
 
 /** If unauthenticated, send to /login. */
@@ -220,6 +222,7 @@ export default function App() {
           <Route path="distributions"  element={<><RoleRoute pageKey="distributions" /><DistributionsPage /></>} />
           <Route path="agri-entities"  element={<><RoleRoute pageKey="agriEntities" /><AgriEntitiesPage /></>} />
           <Route path="feedbacks"      element={<><RoleRoute pageKey="feedbacks" /><FeedbacksPage /></>} />
+          <Route path="admin/legal-documents" element={<><RoleRoute pageKey="legalDocuments" /><LegalDocumentsPage /></>} />
         </Route>
 
         {/* ── Public user shell (role="user" only) ───────────────────────── */}

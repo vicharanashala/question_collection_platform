@@ -38,6 +38,7 @@ import { AgriEntitiesModule } from './modules/agri-entities/agri-entities.module
 import { FeedbacksModule } from './modules/feedbacks/feedbacks.module';
 import { DistributorModule } from './modules/distributor/distributor.module';
 import { JwtAuthGuard } from './shared/middleware/guards/jwt-auth.guard';
+import { ConsentGuard } from './shared/middleware/guards/consent.guard';
 import { HealthController } from './modules/health/health.controller';
 import { CacheModule } from './shared/database/cache/cache.module';
 import { CacheInterceptor } from './shared/database/cache/interceptors/cache.interceptor';
@@ -48,6 +49,7 @@ import { DbModule } from './shared/database/db.module';
 import { AuditLogsModule } from './modules/audit-logs/audit-logs.module';
 import { RequestIdMiddleware } from './shared/middleware/request-id.middleware';
 import { SessionModule } from './modules/session/session.module';
+import { LegalDocumentsModule } from './modules/legal-documents/legal-documents.module';
 
 
 @Module({
@@ -102,7 +104,8 @@ import { SessionModule } from './modules/session/session.module';
     FeedbacksModule,
     DistributorModule,
     AuditLogsModule,
-    SessionModule
+    SessionModule,
+    LegalDocumentsModule,
   ],
   controllers: [HealthController],
   providers: [
@@ -119,6 +122,11 @@ import { SessionModule } from './modules/session/session.module';
     {
       provide: APP_GUARD,
       useClass: JwtAuthGuard,
+    },
+    // Global consent guard (blocks public users with consentGiven !== true; opt out via @SkipConsentCheck())
+    {
+      provide: APP_GUARD,
+      useClass: ConsentGuard,
     },
     // Global cache interceptors
     { provide: APP_INTERCEPTOR, useClass: CacheInterceptor },

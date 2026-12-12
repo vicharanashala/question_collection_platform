@@ -29,7 +29,9 @@ import {
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { authApi, getErrorMessage } from "@/api/client";
-import { TERMS_SECTIONS, PRIVACY_POLICY_SECTIONS } from "@/constants/legal";
+import { TERMS_SECTIONS, PRIVACY_POLICY_SECTIONS, type LegalSection } from "@/constants/legal";
+import { useActiveLegalDocuments, formatEffectiveDate } from "@/hooks/useLegalDocuments";
+import { LegalRichBody } from "@/components/legal/LegalDocumentReader";
 import { categoryLabel } from "@/constants/public";
 import type { AuthUser } from "@/types";
 
@@ -54,11 +56,6 @@ interface DetailItem {
   label: string;
   value: string;
 }
-
-const LEGAL_SECTIONS: Record<LegalTab, typeof TERMS_SECTIONS> = {
-  terms: TERMS_SECTIONS,
-  privacy: PRIVACY_POLICY_SECTIONS,
-};
 
 const stepMotion = {
   initial: { opacity: 0, x: 16 },
@@ -122,15 +119,26 @@ function StepIndicator({ current, t }: { current: 1 | 2; t: TranslateFn }) {
 interface LegalReaderProps {
   tab: LegalTab;
   label: string;
+  sections: LegalSection[];
+  version?: string | null;
+  effectiveDateLabel?: string | null;
   intro?: ReactNode;
   endContent: ReactNode;
   onProgress: (tab: LegalTab, ratio: number) => void;
 }
 
 // Renders a full legal document and reports how far the user has scrolled through it.
-function LegalReader({ tab, label, intro, endContent, onProgress }: LegalReaderProps) {
+function LegalReader({
+  tab,
+  label,
+  sections,
+  version,
+  effectiveDateLabel,
+  intro,
+  endContent,
+  onProgress,
+}: LegalReaderProps) {
   const scrollRef = useRef<HTMLDivElement>(null);
-  const sections = LEGAL_SECTIONS[tab];
 
   const reportProgress = useCallback(() => {
     const el = scrollRef.current;
@@ -143,7 +151,7 @@ function LegalReader({ tab, label, intro, endContent, onProgress }: LegalReaderP
   // Short documents that fit without scrolling count as read immediately.
   useEffect(() => {
     reportProgress();
-  }, [reportProgress]);
+  }, [reportProgress, sections]);
 
   return (
     <div
@@ -156,15 +164,25 @@ function LegalReader({ tab, label, intro, endContent, onProgress }: LegalReaderP
     >
       <div className="mx-auto max-w-2xl px-4 py-5 sm:px-10 sm:py-8">
         {intro}
-        <ol className="space-y-5 sm:space-y-7">
-          {sections.map(({ id, title, body }) => (
-            <li key={id} className="flex gap-3 sm:gap-4">
-              <span className="mt-0.5 flex size-6 shrink-0 items-center justify-center rounded-full bg-primary/10 text-[11px] font-bold text-primary sm:size-7 sm:text-xs">
-                {id}
+        {(version || effectiveDateLabel) && (
+          <div className="mb-4 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+            {version && (
+              <span className="rounded-full bg-primary/10 px-2.5 py-0.5 font-semibold text-primary">
+                v{version}
               </span>
-              <div className="min-w-0">
-                <h4 className="text-sm font-semibold text-foreground sm:text-base">{title}</h4>
-                <p className="mt-1 text-sm leading-6 text-muted-foreground sm:mt-1.5 sm:leading-7">{body}</p>
+            )}
+            {effectiveDateLabel && <span>Effective {effectiveDateLabel}</span>}
+          </div>
+        )}
+        <ol className="divide-y divide-border-subtle">
+          {sections.map(({ id, title, body }, idx) => (
+            <li key={id} className="flex gap-3 py-5 first:pt-0 sm:gap-4">
+              <span className="mt-0.5 flex h-6 min-w-[2rem] shrink-0 items-center justify-center rounded-md bg-primary/10 px-1.5 font-mono text-xs font-bold text-primary">
+                {String(idx + 1).padStart(2, "0")}
+              </span>
+              <div className="min-w-0 flex-1">
+                <h4 className="mb-2 text-sm font-bold text-foreground sm:text-base">{title}</h4>
+                <LegalRichBody body={body} />
               </div>
             </li>
           ))}
@@ -240,12 +258,23 @@ function ConsentCheckbox({ checked, enabled, label, onToggle }: ConsentCheckboxP
 // Two-step onboarding for users imported from Anveshan: review imported details, then read and accept the Terms and Privacy Policy.
 export function AnveshanWelcomeModal({ open, user, onConsentGiven }: AnveshanWelcomeModalProps) {
   const { t } = useTranslation();
+  const { data: activeLegal } = useActiveLegalDocuments();
   const [step, setStep] = useState<Step>("welcome");
   const [activeTab, setActiveTab] = useState<LegalTab>("terms");
   const [readProgress, setReadProgress] = useState<Record<LegalTab, number>>({ terms: 0, privacy: 0 });
   const [accepted, setAccepted] = useState<Record<LegalTab, boolean>>({ terms: false, privacy: false });
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  const liveSections: Record<LegalTab, LegalSection[]> = {
+    terms: activeLegal?.terms?.sections?.length
+      ? activeLegal.terms.sections.map((s, idx) => ({ id: s.id || String(idx + 1), title: s.title, body: s.body }))
+      : TERMS_SECTIONS,
+    privacy: activeLegal?.privacy?.sections?.length
+      ? activeLegal.privacy.sections.map((s, idx) => ({ id: s.id || String(idx + 1), title: s.title, body: s.body }))
+      : PRIVACY_POLICY_SECTIONS,
+  };
+  const activeDoc = activeTab === "terms" ? activeLegal?.terms : activeLegal?.privacy;
 
   const details = buildDetails(user, t);
   const name = user?.name;
@@ -282,7 +311,7 @@ export function AnveshanWelcomeModal({ open, user, onConsentGiven }: AnveshanWel
       {/* Consent is mandatory, so the only way out is the flow's own buttons. */}
       <DialogContent
         className={cn(
-          "[&>button]:hidden flex w-[calc(100vw-1rem)] focus:outline-none flex-col gap-0 overflow-hidden p-0 shadow-2xl sm:max-w-2xl sm:rounded-2xl lg:max-w-3xl",
+          "[&>button]:hidden flex w-[calc(100vw-1rem)] focus:outline-none flex-col gap-0 overflow-hidden p-0 shadow-2xl sm:max-w-3xl sm:rounded-2xl lg:max-w-4xl",
           step === "legal"
             ? "h-[min(94dvh,860px)] max-sm:h-dvh max-sm:w-screen max-sm:max-w-none max-sm:rounded-none max-sm:border-0"
             : "max-h-[94dvh]",
@@ -425,6 +454,9 @@ export function AnveshanWelcomeModal({ open, user, onConsentGiven }: AnveshanWel
                 key={activeTab}
                 tab={activeTab}
                 label={legalTitle(activeTab, t)}
+                sections={liveSections[activeTab]}
+                version={activeDoc?.version ?? null}
+                effectiveDateLabel={activeDoc?.effectiveDate ? formatEffectiveDate(activeDoc.effectiveDate) : null}
                 intro={activeTab === "terms" ? <CandidateWelcomeNote t={t} /> : undefined}
                 onProgress={handleProgress}
                 endContent={

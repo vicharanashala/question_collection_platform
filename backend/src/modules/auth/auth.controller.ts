@@ -26,6 +26,7 @@ import {
   RefreshTokenDto,
 } from './dto';
 import { Public } from '../../shared/middleware/decorators/public.decorator';
+import { SkipConsentCheck } from '../../shared/middleware/decorators/skip-consent-check.decorator';
 import { JwtAuthGuard } from '../../shared/middleware/guards/jwt-auth.guard';
 import { Request } from 'express';
 import axios from "axios";
@@ -143,6 +144,7 @@ async register(
    * GET /auth/me
    * Return the authenticated user's public profile.
    */
+  @SkipConsentCheck()
   @UseGuards(JwtAuthGuard)
   @Get('me')
   @HttpCode(HttpStatus.OK)
@@ -155,6 +157,7 @@ async register(
    * PATCH /auth/me
    * Update the authenticated user's own profile (name, languagePreference).
    */
+  @SkipConsentCheck()
   @UseGuards(JwtAuthGuard)
   @Patch('me')
   @HttpCode(HttpStatus.OK)
@@ -171,6 +174,7 @@ async register(
    * Invalidates the current session by incrementing tokenVersion.
    * All previously issued tokens become invalid instantly.
    */
+  @SkipConsentCheck()
   @UseGuards(JwtAuthGuard)
 @Post('logout')
 @HttpCode(HttpStatus.OK)

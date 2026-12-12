@@ -27,4 +27,10 @@ export class MongoNotificationRepository
   async getUnreadCount(userId: string): Promise<number> {
     return this._model.countDocuments({ userId, isRead: false }).exec();
   }
+
+  async insertMany(docs: Array<Partial<Notification>>): Promise<number> {
+    if (docs.length === 0) return 0;
+    const inserted = await this._model.insertMany(docs, { ordered: false });
+    return inserted.length;
+  }
 }

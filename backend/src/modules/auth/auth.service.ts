@@ -48,6 +48,7 @@ import { Candidate } from "@/shared/database/mongodb/schemas/anveshan.schema";
 import { SessionMeta, SessionService } from "../session/session.service";
 import { RequestMeta } from "@/shared/middleware/decorators/request-meta.decorator";
 import { EmailService } from "./email.service";
+import { LegalDocumentsService } from "../legal-documents/legal-documents.service";
 import { buildOtpEmail } from "./templates/otp-email.template";
 export interface AuthTokens {
   accessToken: string;
@@ -122,6 +123,8 @@ export interface PublicUser {
   organizationBlock: string | null;
   organizationVillage: string | null;
   consentGiven: boolean;
+  acceptedTermsVersion?: string | null;
+  acceptedPrivacyVersion?: string | null;
   isUserCreatedBySuperAdmin: boolean;
   profileCreatedByAdminCompleted: boolean;
   isAnveshanUser: boolean;
@@ -189,6 +192,8 @@ export class AuthService {
     private readonly anveshanProgressService: AnveshanProgressService,
     private readonly sessionService: SessionService,
     private readonly emailService: EmailService,
+    @Optional()
+    private readonly legalDocumentsService?: LegalDocumentsService,
   ) {}
 
   // ─── Helpers ─────────────────────────────────────────────────────────────────
@@ -774,6 +779,17 @@ export class AuthService {
     // Sync username → Redis for fast existence lookups
     await this.syncUsernameToRedis(normalizedUsername, userId);
 
+    // Record exact active Terms & Privacy versions accepted at registration
+    if (this.legalDocumentsService) {
+      await this.legalDocumentsService.recordInitialRegistrationConsent(
+        userId,
+        {
+          ipAddress: meta?.ipAddress ?? null,
+          userAgent: meta?.userAgent ?? null,
+        },
+      );
+    }
+
     // await this.logAudit(
     //   ActorType.USER,
     //   userId,
@@ -1082,7 +1098,18 @@ async logout(userId: string, sid: string): Promise<void> {
     }
 
     await this.userRepo.save(user);
-    return this.toPublicUser(user);
+
+    // When an onboarded user (e.g. Anveshan) grants consent via PATCH /auth/me,
+    // stamp the currently published Terms & Privacy versions as accepted.
+    if (dto.consentGiven === true && this.legalDocumentsService) {
+      await this.legalDocumentsService.recordInitialRegistrationConsent(userId);
+    }
+
+    const updatedUser =
+      dto.consentGiven === true
+        ? (await this.userRepo.findOne({ where: { id: userId } })) ?? user
+        : user;
+    return this.toPublicUser(updatedUser);
   }
 
   // Finds the active user for a mobile number, falling back to a deleted one.
@@ -1625,6 +1652,8 @@ async logout(userId: string, sid: string): Promise<void> {
       organizationBlock: user.organizationBlock,
       organizationVillage: user.organizationVillage,
       consentGiven: user.consentGiven,
+      acceptedTermsVersion: user.acceptedTermsVersion ?? null,
+      acceptedPrivacyVersion: user.acceptedPrivacyVersion ?? null,
       isUserCreatedBySuperAdmin: user.isUserCreatedBySuperAdmin,
       profileCreatedByAdminCompleted: user.profileCreatedByAdminCompleted,
       isAnveshanUser: user.isAnveshanUser,
