@@ -4,6 +4,8 @@ import { Loader2, Mic, MicOff, Square, CheckCircle2 } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { speechApi, toSarvamLang } from '@/api/speech'
+import { VoiceAiDisclaimerModal } from '@/components/VoiceAiDisclaimerModal'
+import { useAuth } from '@/context/AuthContext'
 
 import { cn } from '@/lib/utils'
 
@@ -19,6 +21,8 @@ export const SILENCE_TIMEOUT_MS = 60_000
 // RMS level (0 to 1) above which input counts as speech. Browser noise
 // suppression keeps a quiet room well below this.
 const SPEECH_RMS_THRESHOLD = 0.015
+
+const VOICE_DISCLAIMER_STORAGE_PREFIX = 'annadatha:voice-ai-disclaimer:'
 
 // Returns the RMS level of the analyser's current audio frame.
 function readInputLevel(analyser: AnalyserNode, samples: Float32Array<ArrayBuffer>): number {
@@ -116,6 +120,9 @@ export function MicButton({
   const onTranscribedRef = useRef(onTranscribed)
   const onRecordingStartRef = useRef(onRecordingStart)
 
+   const { user } = useAuth()
+  const [disclaimerOpen, setDisclaimerOpen] = useState(false)
+
   // Keep the refs current — done in an effect, not during render (lint rule).
   useEffect(() => {
     onTranscribedRef.current = onTranscribed
@@ -172,6 +179,16 @@ export function MicButton({
     }
     lastSpeechAtRef.current = Date.now()
   }, [])
+
+
+
+  const disclaimerModal = (
+    <VoiceAiDisclaimerModal
+      open={disclaimerOpen}
+      onCancel={() => setDisclaimerOpen(false)}
+      onAccept={handleDisclaimerAccept}
+    />
+  )
 
   // Returns true when no speech has been detected for SILENCE_TIMEOUT_MS.
   const hasBeenSilentTooLong = useCallback((now: number) => {
@@ -330,13 +347,39 @@ export function MicButton({
     }
   }, [cleanupStream, stopRecording, supported, maxDurationMs, startSilenceMonitor, hasBeenSilentTooLong])
 
+  const disclaimerStorageKey = `${VOICE_DISCLAIMER_STORAGE_PREFIX}${user?.id ?? 'guest'}`
+
+  function hasAcknowledgedDisclaimer(): boolean {
+    try {
+      return localStorage.getItem(disclaimerStorageKey) === '1'
+    } catch {
+      return false
+    }
+  }
+
   function handleClick() {
     if (isDisabled) return
     if (state === 'idle' || isFinal) {
-      void startRecording()
+      if (hasAcknowledgedDisclaimer()) {
+        void startRecording()
+      } else {
+        setDisclaimerOpen(true)
+      }
     } else if (isRecording) {
       stopRecording()
     }
+  }
+
+      function handleDisclaimerAccept(dontShowAgain: boolean) {
+    if (dontShowAgain) {
+      try {
+        localStorage.setItem(disclaimerStorageKey, '1')
+      } catch {
+        // Ignore storage errors (e.g. private mode).
+      }
+    }
+    setDisclaimerOpen(false)
+    void startRecording()
   }
 
   // Reset back to idle a few seconds after `done`/`error` so the user can
@@ -381,43 +424,47 @@ export function MicButton({
             : t('audio.speakShort')
 
     return (
-      <Button
-        type="button"
-        size="sm"
-        variant="outline"
-        onClick={handleClick}
-        disabled={isDisabled}
-        aria-label={isRecording ? t('audio.stopRecordingAria') : t('audio.startRecordingAria')}
-        aria-pressed={isRecording}
-        className={cn(
-          'h-8 gap-1.5 rounded-full px-3 text-xs font-semibold',
-          isRecording && 'border-destructive/50 bg-destructive/10 text-destructive hover:bg-destructive/15 hover:text-destructive',
-          isFinal && 'border-success/40 bg-success/10 text-success hover:bg-success/15 hover:text-success',
-          !isRecording && !isFinal && supported &&
-            'border-primary/30 text-primary hover:bg-primary/10 hover:text-primary dark:border-emerald-700 dark:text-emerald-400 dark:hover:text-emerald-300',
-        )}
-      >
-        {isUploading ? (
-          <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
-        ) : isFinal ? (
-          <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
-        ) : isRecording ? (
-          <span className="relative flex h-2.5 w-2.5" aria-hidden="true">
-            <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-destructive/60" />
-            <span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-destructive" />
-          </span>
-        ) : !supported ? (
-          <MicOff className="h-3.5 w-3.5" aria-hidden="true" />
-        ) : (
-          <Mic className="h-3.5 w-3.5" aria-hidden="true" />
-        )}
-        <span aria-live="polite">{compactLabel}</span>
-      </Button>
+     <>
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          onClick={handleClick}
+          disabled={isDisabled}
+          aria-label={isRecording ? t('audio.stopRecordingAria') : t('audio.startRecordingAria')}
+          aria-pressed={isRecording}
+          className={cn(
+            'h-8 gap-1.5 rounded-full px-3 text-xs font-semibold',
+            isRecording && 'border-destructive/50 bg-destructive/10 text-destructive hover:bg-destructive/15 hover:text-destructive',
+            isFinal && 'border-success/40 bg-success/10 text-success hover:bg-success/15 hover:text-success',
+            !isRecording && !isFinal && supported &&
+              'border-primary/30 text-primary hover:bg-primary/10 hover:text-primary dark:border-emerald-700 dark:text-emerald-400 dark:hover:text-emerald-300',
+          )}
+        >
+          {isUploading ? (
+            <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+          ) : isFinal ? (
+            <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
+          ) : isRecording ? (
+            <span className="relative flex h-2.5 w-2.5" aria-hidden="true">
+              <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-destructive/60" />
+              <span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-destructive" />
+            </span>
+          ) : !supported ? (
+            <MicOff className="h-3.5 w-3.5" aria-hidden="true" />
+          ) : (
+            <Mic className="h-3.5 w-3.5" aria-hidden="true" />
+          )}
+          <span aria-live="polite">{compactLabel}</span>
+        </Button>
+        {disclaimerModal}
+      </>
     )
   }
 
   return (
     <div className="flex flex-col items-center gap-3">
+            {disclaimerModal}
       <div className="relative flex items-center justify-center">
         {/* Pulse ring (visible while recording) */}
         {isRecording && (
