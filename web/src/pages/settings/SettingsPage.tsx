@@ -1,17 +1,41 @@
 import { useState, useEffect } from 'react'
-import { adminApi, getErrorMessage } from '@/api/client'
+import {
+  adminApi,
+  dataRetentionApi,
+  getErrorMessage,
+  type RetentionSummaryResponse,
+  type RetentionPurgeResponse,
+} from '@/api/client'
 import { useAuth } from '@/context/AuthContext'
 import { Card, CardContent } from '@/components/ui/card'
 import { SettingsSkeleton } from '@/components/ui/skeleton'
 import { Button } from '@/components/ui/button'
+import { Badge } from '@/components/ui/badge'
 import {
-  Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter,
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogDescription,
+  DialogFooter,
 } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Switch } from '@/components/ui/switch'
+import { formatDateTime } from '@/lib/utils'
 import { toast } from 'sonner'
-import { Settings2, RefreshCw, Lock } from 'lucide-react'
+import {
+  Settings2,
+  RefreshCw,
+  Lock,
+  ShieldCheck,
+  Clock,
+  Eye,
+  Play,
+  Loader2,
+  CheckCircle2,
+  AlertTriangle,
+} from 'lucide-react'
 import type { ConfigItem } from '@/types'
 import { useTranslation } from 'react-i18next'
 
@@ -65,6 +89,13 @@ export function SettingsPage() {
   const [saving, setSaving] = useState(false)
   const [togglingKey, setTogglingKey] = useState<string | null>(null)
 
+  // Data Retention & DPDP Purge state (Super Admin only)
+  const [retentionSummary, setRetentionSummary] = useState<RetentionSummaryResponse | null>(null)
+  const [retentionLoading, setRetentionLoading] = useState(false)
+  const [purgeRunning, setPurgeRunning] = useState<'dry' | 'live' | null>(null)
+  const [purgeConfirmOpen, setPurgeConfirmOpen] = useState(false)
+  const [lastPurgeResult, setLastPurgeResult] = useState<RetentionPurgeResponse | null>(null)
+
   async function loadConfigs() {
     try {
       const res = await adminApi.getConfig()
@@ -77,11 +108,51 @@ export function SettingsPage() {
     }
   }
 
-  useEffect(() => { void loadConfigs() }, [])
+  async function loadRetentionSummary() {
+    if (!isSuperAdmin) return
+    setRetentionLoading(true)
+    try {
+      const res = await dataRetentionApi.getSummary()
+      setRetentionSummary(res)
+    } catch (e) {
+      toast.error(getErrorMessage(e, 'Failed to load data retention summary'))
+    } finally {
+      setRetentionLoading(false)
+    }
+  }
+
+  useEffect(() => {
+    void loadConfigs()
+  }, [])
+
+  useEffect(() => {
+    if (isSuperAdmin) {
+      void loadRetentionSummary()
+    }
+  }, [isSuperAdmin])
 
   async function onRefresh() {
     setRefreshing(true)
-    await loadConfigs()
+    await Promise.all([loadConfigs(), isSuperAdmin ? loadRetentionSummary() : Promise.resolve()])
+  }
+
+  async function handleRunPurge(dryRun: boolean) {
+    setPurgeRunning(dryRun ? 'dry' : 'live')
+    try {
+      const result = await dataRetentionApi.runPurge(dryRun)
+      setLastPurgeResult(result)
+      if (dryRun) {
+        toast.info('Dry-run preview completed (no records modified)')
+      } else {
+        toast.success('180-day retention purge completed')
+        setPurgeConfirmOpen(false)
+        await loadRetentionSummary()
+      }
+    } catch (e) {
+      toast.error(getErrorMessage(e, dryRun ? 'Dry-run preview failed' : 'Retention purge failed'))
+    } finally {
+      setPurgeRunning(null)
+    }
   }
 
   function openEdit(cfg: ConfigItem) {
@@ -214,6 +285,207 @@ export function SettingsPage() {
       {configs.length === 0 && !loading && (
         <p className="text-center text-xs sm:text-xs sm:text-sm text-text-secondary py-12">{t('settingsPage.noConfigurationItemsFound')}</p>
       )}
+
+      {/* Data Retention & DPDP Purge (Super Admin only) */}
+      {isSuperAdmin && (
+        <Card className="shadow-xs border-border-default">
+          <CardContent className="p-5 space-y-5">
+            <div className="flex flex-wrap items-start justify-between gap-4">
+              <div className="space-y-1">
+                <div className="flex items-center gap-2">
+                  <ShieldCheck className="h-5 w-5 text-emerald-600 dark:text-emerald-400" />
+                  <h3 className="text-base sm:text-lg font-bold text-text">
+                    Data Retention &amp; DPDP Purge
+                  </h3>
+                </div>
+                <p className="text-xs sm:text-sm text-text-tertiary">
+                  Automated 180-day lifecycle under the DPDP Act 2023, IT Rules 2021, and CERT-In directions. Runs daily at 02:00 AM IST.
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => handleRunPurge(true)}
+                  disabled={purgeRunning !== null || retentionLoading}
+                  className="gap-1.5"
+                >
+                  {purgeRunning === 'dry' ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : (
+                    <Eye className="h-4 w-4" />
+                  )}
+                  Preview Purge (Dry Run)
+                </Button>
+                <Button
+                  size="sm"
+                  onClick={() => setPurgeConfirmOpen(true)}
+                  disabled={purgeRunning !== null || retentionLoading}
+                  className="gap-1.5 bg-red-600 hover:bg-red-700 text-white"
+                >
+                  {purgeRunning === 'live' ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : (
+                    <Play className="h-4 w-4" />
+                  )}
+                  Run 180-Day Purge Now
+                </Button>
+              </div>
+            </div>
+
+            {retentionLoading && !retentionSummary ? (
+              <div className="flex items-center gap-2 text-xs text-text-secondary py-4">
+                <Loader2 className="h-4 w-4 animate-spin" />
+                Loading retention metrics...
+              </div>
+            ) : retentionSummary ? (
+              <>
+                {/* Policy badges */}
+                <div className="flex flex-wrap items-center gap-2 text-xs">
+                  <Badge variant="secondary">
+                    IT Rules Hold: {retentionSummary.retentionDays} days
+                  </Badge>
+                  <Badge variant="secondary">
+                    CERT-In Audit Logs: {retentionSummary.auditLogRetentionDays} days
+                  </Badge>
+                  <Badge variant="outline">
+                    Voice Audio on Erasure:{' '}
+                    {retentionSummary.deleteAudioOnErasure
+                      ? 'Deleted from Storage'
+                      : 'Retained De-linked for AI Training'}
+                  </Badge>
+                  <span className="inline-flex items-center gap-1.5 text-text-tertiary ml-auto">
+                    <Clock className="h-3.5 w-3.5" />
+                    Next scheduled run:{' '}
+                    <strong className="text-text-secondary font-medium">
+                      {retentionSummary.nextScheduledRunAt
+                        ? formatDateTime(retentionSummary.nextScheduledRunAt)
+                        : 'Manual / External Cron'}
+                    </strong>
+                  </span>
+                </div>
+
+                {/* Metrics grid */}
+                <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+                  <div className="rounded-lg border border-border-default bg-surface-alt/40 p-3.5">
+                    <p className="text-[11px] font-medium text-text-tertiary uppercase tracking-wide">
+                      Active 180d Legal Holds
+                    </p>
+                    <p className="mt-1 text-2xl font-extrabold text-text tabular-nums">
+                      {retentionSummary.activeLegalHolds}
+                    </p>
+                  </div>
+                  <div className="rounded-lg border border-border-default bg-surface-alt/40 p-3.5">
+                    <p className="text-[11px] font-medium text-text-tertiary uppercase tracking-wide">
+                      Total Anonymised Users
+                    </p>
+                    <p className="mt-1 text-2xl font-extrabold text-text tabular-nums">
+                      {retentionSummary.anonymizedUsersTotal}
+                    </p>
+                  </div>
+                  <div className="rounded-lg border border-border-default bg-surface-alt/40 p-3.5">
+                    <p className="text-[11px] font-medium text-text-tertiary uppercase tracking-wide">
+                      Legacy Soft-Deleted Due
+                    </p>
+                    <p className="mt-1 text-2xl font-extrabold text-text tabular-nums">
+                      {retentionSummary.pendingLegacyPurgeCount}
+                    </p>
+                  </div>
+                  <div className="rounded-lg border border-border-default bg-surface-alt/40 p-3.5">
+                    <p className="text-[11px] font-medium text-text-tertiary uppercase tracking-wide">
+                      Audit Logs Due (&gt;{retentionSummary.auditLogRetentionDays}d)
+                    </p>
+                    <p className="mt-1 text-2xl font-extrabold text-text tabular-nums">
+                      {retentionSummary.auditLogsEligibleForPurge}
+                    </p>
+                  </div>
+                  <div className="rounded-lg border border-border-default bg-surface-alt/40 p-3.5">
+                    <p className="text-[11px] font-medium text-text-tertiary uppercase tracking-wide">
+                      Consent Logs Due IP Scrub
+                    </p>
+                    <p className="mt-1 text-2xl font-extrabold text-text tabular-nums">
+                      {retentionSummary.consentLogsEligibleForScrub}
+                    </p>
+                  </div>
+                </div>
+              </>
+            ) : null}
+
+            {/* Last dry-run or live purge report */}
+            {lastPurgeResult && (
+              <div
+                className={`rounded-lg border p-4 text-xs space-y-2 ${
+                  lastPurgeResult.dryRun
+                    ? 'border-amber-300/60 bg-amber-50/60 dark:border-amber-800/60 dark:bg-amber-950/20'
+                    : 'border-emerald-300/60 bg-emerald-50/60 dark:border-emerald-800/60 dark:bg-emerald-950/20'
+                }`}
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5 font-semibold text-text">
+                    {lastPurgeResult.dryRun ? (
+                      <AlertTriangle className="h-4 w-4 text-amber-600 dark:text-amber-400" />
+                    ) : (
+                      <CheckCircle2 className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
+                    )}
+                    {lastPurgeResult.dryRun
+                      ? 'Dry-Run Preview (No Changes Applied)'
+                      : 'Retention Purge Completed'}
+                  </div>
+                  <span className="text-text-tertiary">
+                    {formatDateTime(lastPurgeResult.executedAt)} &middot; {lastPurgeResult.durationMs}ms
+                  </span>
+                </div>
+                <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2 pt-1 text-text-secondary">
+                  <div>Legacy users: <strong className="text-text">{lastPurgeResult.usersAnonymized}</strong></div>
+                  <div>Empty wallets: <strong className="text-text">{lastPurgeResult.emptyWalletsPurged}</strong></div>
+                  <div>Consent IPs scrubbed: <strong className="text-text">{lastPurgeResult.consentLogsScrubbed}</strong></div>
+                  <div>Audit logs purged: <strong className="text-text">{lastPurgeResult.auditLogsPurged}</strong></div>
+                  <div>Old reports purged: <strong className="text-text">{lastPurgeResult.reportsPurged}</strong></div>
+                  <div>Expired holds purged: <strong className="text-text">{lastPurgeResult.expiredHoldsPurged}</strong></div>
+                </div>
+              </div>
+            )}
+          </CardContent>
+        </Card>
+      )}
+
+      {/* Confirm live retention purge dialog */}
+      <Dialog open={purgeConfirmOpen} onOpenChange={setPurgeConfirmOpen}>
+        <DialogContent className="p-4">
+          <DialogHeader>
+            <DialogTitle>Run 180-Day Data Retention Purge?</DialogTitle>
+            <DialogDescription asChild>
+              <div className="space-y-2 text-sm text-text-secondary">
+                <p>
+                  This will immediately execute the scheduled DPDP / IT Rules / CERT-In 180-day purge job:
+                </p>
+                <ul className="list-disc pl-5 space-y-1 text-xs">
+                  <li>Anonymise any legacy soft-deleted users older than {retentionSummary?.retentionDays ?? 180} days (preserving non-personal agricultural knowledge).</li>
+                  <li>Remove zero-balance, zero-transaction wallets belonging to anonymised users.</li>
+                  <li>Scrub IP address and User-Agent from consent logs older than {retentionSummary?.retentionDays ?? 180} days (keeping legal acceptance proof).</li>
+                  <li>Purge audit logs and soft-deleted support reports older than {retentionSummary?.auditLogRetentionDays ?? 180} days, plus expired legal holds.</li>
+                </ul>
+              </div>
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter className="mt-3 gap-2">
+            <Button
+              variant="outline"
+              onClick={() => setPurgeConfirmOpen(false)}
+              disabled={purgeRunning === 'live'}
+            >
+              {t('common.cancel')}
+            </Button>
+            <Button
+              className="bg-red-600 hover:bg-red-700 text-white"
+              onClick={() => handleRunPurge(false)}
+              disabled={purgeRunning === 'live'}
+            >
+              {purgeRunning === 'live' ? 'Running Purge...' : 'Confirm & Run Purge'}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       {/* Edit dialog */}
       <Dialog open={!!editKey} onOpenChange={(o) => !o && setEditKey(null)}>

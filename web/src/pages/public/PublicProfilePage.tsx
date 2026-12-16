@@ -22,6 +22,7 @@ import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog'
 import { LinkEmailDialog } from '@/components/profile/LinkEmailDialog'
 import { LinkEmailButton } from '@/components/profile/LinkEmailButton'
 import { VerifiedEmail } from '@/components/profile/VerifiedEmail'
+import { DeleteAccountModal } from '@/components/profile/DeleteAccountModal'
 import {
   Phone, Leaf, Wallet, Calendar, Trophy, Medal, Mail,
   CheckCircle2, Clock, Eye, AlertCircle, XCircle,
@@ -29,7 +30,7 @@ import {
   ChevronRight, LogOut, Flag, ShieldCheck, X,
   FileText, MessageSquarePlus, BookOpen, GraduationCap, Briefcase,
   CalendarDays, Sprout, Ruler, Loader2, HelpCircle,
-  Languages, Moon, Sun, SlidersHorizontal, LifeBuoy, RefreshCw,
+  Languages, Moon, Sun, SlidersHorizontal, LifeBuoy, RefreshCw, Trash2,
 } from 'lucide-react'
 import { useTheme } from '@/context/ThemeContext'
 import { LanguageSwitcher } from '@/components/LanguageSwitcher'
@@ -228,6 +229,7 @@ export function PublicProfilePage() {
   const [refreshingAnveshan, setRefreshingAnveshan] = useState(false)
   const [languageOpen, setLanguageOpen] = useState(false)
   const [linkEmailOpen, setLinkEmailOpen] = useState(false)
+  const [deleteAccountOpen, setDeleteAccountOpen] = useState(false)
   const { theme, toggleTheme } = useTheme()
 
   const fetchStats = useCallback(async () => {
@@ -621,15 +623,26 @@ export function PublicProfilePage() {
         </Card>
       </section>
 
-      {/* ── 6. Sign Out ── */}
-      <button
-        type="button"
-        onClick={() => setLogoutOpen(true)}
-        className="flex w-full items-center justify-center gap-2 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm font-bold text-rose-700 transition-colors hover:bg-rose-100 dark:border-rose-900/50 dark:bg-rose-950/30 dark:text-rose-300 dark:hover:bg-rose-950/50"
-      >
-        <LogOut className="h-4 w-4" />
-        {t('profile.signOut')}
-      </button>
+      {/* ── 6. Sign Out & Account Deletion ── */}
+      <div className="space-y-2.5">
+        <button
+          type="button"
+          onClick={() => setLogoutOpen(true)}
+          className="flex w-full items-center justify-center gap-2 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm font-bold text-rose-700 transition-colors hover:bg-rose-100 dark:border-rose-900/50 dark:bg-rose-950/30 dark:text-rose-300 dark:hover:bg-rose-950/50"
+        >
+          <LogOut className="h-4 w-4" />
+          {t('profile.signOut')}
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setDeleteAccountOpen(true)}
+          className="flex w-full items-center justify-center gap-2 rounded-xl border border-border-subtle bg-surface px-4 py-2.5 text-xs font-semibold text-rose-600 transition-colors hover:border-rose-300 hover:bg-rose-50/70 dark:text-rose-400 dark:hover:border-rose-900 dark:hover:bg-rose-950/25"
+        >
+          <Trash2 className="h-3.5 w-3.5" />
+          Delete Account
+        </button>
+      </div>
 
       {/* Footer */}
       <div className="flex items-center justify-center gap-2 pt-2">
@@ -667,6 +680,15 @@ export function PublicProfilePage() {
       </Dialog>
 
       <LinkEmailDialog open={linkEmailOpen} onOpenChange={setLinkEmailOpen} onLinked={(email) => updateUser({ email })} />
+
+      <DeleteAccountModal
+        open={deleteAccountOpen}
+        onOpenChange={setDeleteAccountOpen}
+        onDeleted={() => {
+          logout()
+          navigate('/login', { replace: true })
+        }}
+      />
     </div>
   )
 }

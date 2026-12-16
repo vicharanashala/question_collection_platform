@@ -1085,7 +1085,7 @@ async deleteUser(
     meta,
     { userId: id },
     async () => {
-      const result = await this.adminService.deleteUser(id);
+      const result = await this.adminService.deleteUser(id, req.user.id);
       // Only runs if the delete succeeded. A failed delete (for example pending
       // withdrawals) throws above and the user keeps their session.
       await this.revokeSessionQuietly(id);

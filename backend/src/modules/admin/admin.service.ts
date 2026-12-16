@@ -7,6 +7,7 @@ import {
   ForbiddenException,
   OnModuleInit,
   Inject,
+  Optional,
   forwardRef,
   Logger,
 } from "@nestjs/common";
@@ -95,6 +96,7 @@ import { WithdrawalRequest } from "@/shared/database/mongodb/schemas/withdrawal-
 import { ExceptionMessages } from "node_modules/@google-cloud/storage/build/cjs/src/storage";
 import { EmailService } from "../auth/email.service";
 import { buildAccountVerifiedEmail } from "../auth/templates/account-verified-email.template";
+import { DataRetentionService } from "../data-retention/data-retention.service";
 // Config key constants — mirrors database.md defaults
 const DEFAULT_CONFIG: Record<string, { value: number; description: string }> = {
   max_users_per_state: {
@@ -281,6 +283,7 @@ export class AdminService implements OnModuleInit {
     private readonly mongoTransactionService: MongoTransactionService,
     private readonly anveshanProgressService: AnveshanProgressService,
     private readonly emailService: EmailService,
+    @Optional() private readonly dataRetentionService?: DataRetentionService,
   ) {}
 
   private readonly logger = new Logger(AdminService.name);
@@ -5178,7 +5181,14 @@ async getUserStats(dto: ListUserStatsDto) {
 
   async deleteUser(
     userId: string,
-  ): Promise<{ message: string; userId: string; deleted: any }> {
+    actorId?: string,
+  ): Promise<{ message: string; userId: string; deleted?: any; [key: string]: unknown }> {
+    if (this.dataRetentionService) {
+      return this.dataRetentionService.eraseUserAccount(userId, {
+        deletedBy: "admin",
+        actorId: actorId ?? null,
+      }) as unknown as { message: string; userId: string; [key: string]: unknown };
+    }
     if (!Types.ObjectId.isValid(userId)) {
       throw new NotFoundException("User not found");
     }
@@ -5307,88 +5317,12 @@ async getUserStats(dto: ListUserStatsDto) {
     };
   }
 
-  // Restores a soft deleted user and every record that was deleted together with them, in one transaction.
-  async restoreUser(userId: string) {
-    if (!Types.ObjectId.isValid(userId)) {
-      throw new NotFoundException("User not found");
-    }
-
-    // Explicit isDeleted key bypasses the default "hide deleted" filter
-    const user = await this.userRepo.findOne({ _id: userId, isDeleted: true });
-    if (!user) throw new NotFoundException("Deleted user not found");
-
-    // Users deleted before deletedAt existed have no stamp. Their cascade left deletedAt
-    // empty, so matching null skips records that were deleted separately with a timestamp.
-    const deletedWithUser = (extra: Record<string, unknown>) => ({
-      ...extra,
-      isDeleted: true,
-      deletedAt: user.deletedAt ?? null,
-    });
-    const unmark = { isDeleted: false, deletedAt: null };
-
-    await this.mongoTransactionService.runInTransaction(async (session) => {
-      // Inside the transaction so a concurrent sign up with the same value is caught
-      // by the unique index and rolls everything back.
-      await this.assertNoActiveUserWith("mobileNumber", user.mobileNumber, session);
-      await this.assertNoActiveUserWith("username", user.username, session);
-
-      const [wallets, withdrawals] = await Promise.all([
-        this.walletRepo.findAll(deletedWithUser({ userId })),
-        this.withdrawalRepo.findAll(deletedWithUser({ userId })),
-      ]);
-      const walletIds = wallets.map((w) => String(w._id));
-      const withdrawalIds = withdrawals.map((w) => String(w._id));
-
-      // Sequential on purpose: a transaction session must not run operations in parallel.
-      const operations: Array<() => Promise<unknown>> = [
-        () => this.questionRepo.updateMany(deletedWithUser({ userId }), unmark, session),
-        () => this.walletRepo.updateMany(deletedWithUser({ userId }), unmark, session),
-        () => this.withdrawalRepo.updateMany(deletedWithUser({ userId }), unmark, session),
-        () => this.paymentDetailRepo.updateMany(deletedWithUser({ userId }), unmark, session),
-        () => this.notificationRepo.updateMany(deletedWithUser({ userId }), unmark, session),
-        () => this.finalQuestionRepo.updateMany(deletedWithUser({ userId }), unmark, session),
-        () => this.agriEntityRepo.updateMany(deletedWithUser({ userId }), unmark, session),
-        () => this.reportRepo.updateMany(deletedWithUser({ userId }), unmark, session),
-        () => this.feedbackRepo.updateMany(deletedWithUser({ userId }), unmark, session),
-        () => this.anveshanAnswerRepo.updateMany(deletedWithUser({ userId }), unmark, session),
-        () =>
-          walletIds.length
-            ? this.transactionRepo.updateMany(
-                deletedWithUser({ walletId: { $in: walletIds } }),
-                unmark,
-                session,
-              )
-            : Promise.resolve(),
-        () =>
-          withdrawalIds.length
-            ? this.paymentLogRepo.updateMany(
-                deletedWithUser({ withdrawalRequestId: { $in: withdrawalIds } }),
-                unmark,
-                session,
-              )
-            : Promise.resolve(),
-        // update() only touches active records, so the user is restored with an explicit filter.
-        () => this.userRepo.updateMany({ _id: userId, isDeleted: true }, unmark, session),
-      ];
-      for (const run of operations) await run();
-    });
-
-    if (user.username) await this.cacheUsername(user.username, String(user._id));
-
-    return { message: "User restored successfully.", userId };
-  }
-
-  // Rejects a restore when an active user already holds the deleted user's mobile number or username.
-  private async assertNoActiveUserWith(
-    field: "mobileNumber" | "username",
-    value: string | null | undefined,
-    session: ClientSession,
-  ): Promise<void> {
-    if (!value) return;
-    const activeUser = await this.userRepo.findOne({ [field]: value }, session);
-    if (!activeUser) return;
-    const label = field === "mobileNumber" ? "mobile number" : "username";
-    throw new BadRequestException(`Another active user already uses this ${label}.`);
+  // Account restoration is disabled: deleted accounts are permanently anonymised
+  // under Section 12(3) of the DPDP Act, 2023.
+  async restoreUser(_userId: string): Promise<never> {
+    throw new BadRequestException(
+      "Account restoration is disabled: deleted accounts are permanently anonymised under the DPDP Act, 2023.",
+    );
   }
 
   // Marks a username as taken in the availability cache. A cache failure must not undo a committed restore.
