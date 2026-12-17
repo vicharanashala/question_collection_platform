@@ -1110,27 +1110,6 @@ private async revokeSessionQuietly(userId: string) {
   }
 }
 
-  @Post("restore-user/:id")
-  @Roles(UserRole.SUPER_ADMIN)
-  @HttpCode(HttpStatus.OK)
-  async restoreUser(
-    @Param("id") id: string,
-    @Req() req: AuthenticatedRequest,
-    @ReqMeta() meta: RequestMeta,
-  ) {
-    return this.withAudit(
-      AuditAction.USER_RESTORED,
-      req,
-      meta,
-      { userId: id },
-      () => this.adminService.restoreUser(id),
-      {
-        before: () => this.adminService.getUserAuditSnapshot(id),
-        after: () => this.adminService.getUserAuditSnapshot(id),
-      },
-    );
-  }
-
   @Post("users/:id/revoke-session")
   @Roles(UserRole.SUPER_ADMIN)
   @HttpCode(HttpStatus.OK)

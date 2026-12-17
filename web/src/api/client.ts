@@ -840,17 +840,10 @@ export const adminApi = {
     request<{
       message: string;
       userId?: string;
-      deleted?: Record<string, number | null>;
+      referenceId?: string;
     }>(`/admin/delete-user/${userId}`, { method: "POST" }, false).finally(() =>
       invalidateCache("/api/admin"),
     ),
-
-  restoreUser: (userId: string) =>
-    request<{ message: string; userId?: string }>(
-      `/admin/restore-user/${userId}`,
-      { method: "POST" },
-      false,
-    ).finally(() => invalidateCache("/api/admin")),
 
   getUserSession: (userId: string) =>
     request<import("@/types").UserSession>(

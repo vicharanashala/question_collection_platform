@@ -7,13 +7,11 @@ import {
   ForbiddenException,
   OnModuleInit,
   Inject,
-  Optional,
   forwardRef,
   Logger,
 } from "@nestjs/common";
 import { SelectQueryBuilder, ILike, Between, In } from "typeorm";
 import { RedisService } from "../../shared/database/cache/redis.service";
-import { usernameKey } from "../../shared/database/cache/cache.keys";
 import { HotDataService } from "../../shared/database/cache/hot-data.service";
 import { AnalyticsCacheService } from "../../shared/database/cache/analytics-cache.service";
 import {
@@ -75,11 +73,6 @@ import {
   INotificationRepository,
   IPaymentLogRepository,
   IUserPaymentDetailRepository,
-  IFinalQuestionRepository,
-  IAgriEntityRepository,
-  IReportRepository,
-  IAppFeedbackRepository,
-  IAnveshanAnswerRepository,
   AdminWalletScope,
 } from "../../shared/database/repositories";
 import { REPOSITORY_TOKENS } from "../../shared/database/repositories";
@@ -260,16 +253,6 @@ export class AdminService implements OnModuleInit {
     private readonly paymentLogRepo: IPaymentLogRepository,
     @Inject(REPOSITORY_TOKENS.UserPaymentDetail)
     private readonly paymentDetailRepo: IUserPaymentDetailRepository,
-    @Inject(REPOSITORY_TOKENS.FinalQuestion)
-    private readonly finalQuestionRepo: IFinalQuestionRepository,
-    @Inject(REPOSITORY_TOKENS.AgriEntity)
-    private readonly agriEntityRepo: IAgriEntityRepository,
-    @Inject(REPOSITORY_TOKENS.Report)
-    private readonly reportRepo: IReportRepository,
-    @Inject(REPOSITORY_TOKENS.AppFeedback)
-    private readonly feedbackRepo: IAppFeedbackRepository,
-    @Inject(REPOSITORY_TOKENS.AnveshanAnswer)
-    private readonly anveshanAnswerRepo: IAnveshanAnswerRepository,
     private readonly configService: ConfigService,
     @Inject(forwardRef(() => WalletsService))
     private readonly walletsService: WalletsService,
@@ -283,7 +266,7 @@ export class AdminService implements OnModuleInit {
     private readonly mongoTransactionService: MongoTransactionService,
     private readonly anveshanProgressService: AnveshanProgressService,
     private readonly emailService: EmailService,
-    @Optional() private readonly dataRetentionService?: DataRetentionService,
+    private readonly dataRetentionService: DataRetentionService,
   ) {}
 
   private readonly logger = new Logger(AdminService.name);
@@ -5182,169 +5165,11 @@ async getUserStats(dto: ListUserStatsDto) {
   async deleteUser(
     userId: string,
     actorId?: string,
-  ): Promise<{ message: string; userId: string; deleted?: any; [key: string]: unknown }> {
-    if (this.dataRetentionService) {
-      return this.dataRetentionService.eraseUserAccount(userId, {
-        deletedBy: "admin",
-        actorId: actorId ?? null,
-      }) as unknown as { message: string; userId: string; [key: string]: unknown };
-    }
-    if (!Types.ObjectId.isValid(userId)) {
-      throw new NotFoundException("User not found");
-    }
-    const user = await this.userRepo.findById(userId);
-    if (!user || user.isDeleted) throw new NotFoundException("User not found");
-    if (user.role === UserRole.SUPER_ADMIN) {
-      throw new ForbiddenException("A super admin cannot be deleted");
-    }
-
-    const [wallets, withdrawals] = await Promise.all([
-      this.walletRepo.findAll({ userId }),
-      this.withdrawalRepo.findAll({ userId }),
-    ]);
-    const walletIds = wallets.map((w) => String(w._id));
-    const withdrawalIds = withdrawals.map((w) => String(w._id));
-
-    const mark = { isDeleted: true, deletedAt: new Date() };
-    const notDeleted = { isDeleted: { $ne: true } };
-
-    const count = (r: unknown): number | null => {
-      const x = r as
-        | { modifiedCount?: number; affected?: number }
-        | null
-        | undefined;
-      return x?.modifiedCount ?? x?.affected ?? null;
-    };
-
-    const none = Promise.resolve(null);
-
-    const [
-      questions,
-      wallets_,
-      withdrawals_,
-      paymentDetails,
-      notifications,
-      finalQuestions,
-      agriEntities,
-      reports,
-      feedback,
-      anveshanAnswers,
-      transactions,
-      paymentLogs,
-    ] = await this.mongoTransactionService.runInTransaction(async (session) => {
-      // Checked inside the transaction so a withdrawal that touches the wallet at the same
-      // time causes a write conflict, and the retry sees it.
-      const openWithdrawal = await this.withdrawalRepo.findOne(
-        {
-          userId,
-          status: { $in: [WithdrawalStatus.PENDING, WithdrawalStatus.PROCESSING] },
-        },
-        session,
-      );
-      if (openWithdrawal) {
-        throw new BadRequestException(
-          "User has pending or processing withdrawals. Settle them before deleting.",
-        );
-      }
-
-      // Sequential on purpose: a transaction session must not run operations in parallel.
-      const operations: Array<() => Promise<unknown>> = [
-      () => this.questionRepo.updateMany({ userId, ...notDeleted }, mark, session),
-      () => this.walletRepo.updateMany({ userId, ...notDeleted }, mark, session),
-      () => this.withdrawalRepo.updateMany({ userId, ...notDeleted }, mark, session),
-      () => this.paymentDetailRepo.updateMany({ userId, ...notDeleted }, mark, session),
-      () => this.notificationRepo.updateMany({ userId, ...notDeleted }, mark, session),
-      () => this.finalQuestionRepo.updateMany({ userId, ...notDeleted }, mark, session),
-      () => this.agriEntityRepo.updateMany({ userId, ...notDeleted }, mark, session),
-      () => this.reportRepo.updateMany({ userId, ...notDeleted }, mark, session),
-      () => this.feedbackRepo.updateMany({ userId, ...notDeleted }, mark, session),
-      () => this.anveshanAnswerRepo.updateMany({ userId, ...notDeleted }, mark, session),
-      () =>
-        walletIds.length
-        ? this.transactionRepo.updateMany(
-            { walletId: { $in: walletIds }, ...notDeleted },
-            mark,
-            session,
-          )
-        : none,
-      () =>
-        withdrawalIds.length
-        ? this.paymentLogRepo.updateMany(
-            { withdrawalRequestId: { $in: withdrawalIds }, ...notDeleted },
-            mark,
-            session,
-          )
-        : none,
-      ];
-      const results: unknown[] = [];
-      for (const run of operations) results.push(await run());
-
-      await this.userRepo.update(
-        userId,
-        {
-          ...mark,
-          tokenVersion: (user.tokenVersion ?? 0) + 1,
-          otpHash: null,
-          otpExpiresAt: null,
-          expoPushToken: null,
-        },
-        session,
-      );
-      return results;
-    });
-
-    // The username is free again, so the cached "taken" entry must go.
-    if (user.username) await this.clearUsernameCache(user.username);
-
-    return {
-      message: "User deleted successfully.",
-      userId,
-      deleted: {
-        user: 1,
-        questions: count(questions),
-        wallets: count(wallets_),
-        withdrawals: count(withdrawals_),
-        paymentDetails: count(paymentDetails),
-        notifications: count(notifications),
-        finalQuestions: count(finalQuestions),
-        agriEntities: count(agriEntities),
-        reports: count(reports),
-        feedback: count(feedback),
-        anveshanAnswers: count(anveshanAnswers),
-        transactions: count(transactions),
-        paymentLogs: count(paymentLogs),
-      },
-    };
-  }
-
-  // Account restoration is disabled: deleted accounts are permanently anonymised
-  // under Section 12(3) of the DPDP Act, 2023.
-  async restoreUser(_userId: string): Promise<never> {
-    throw new BadRequestException(
-      "Account restoration is disabled: deleted accounts are permanently anonymised under the DPDP Act, 2023.",
-    );
-  }
-
-  // Marks a username as taken in the availability cache. A cache failure must not undo a committed restore.
-  private async cacheUsername(username: string, userId: string): Promise<void> {
-    try {
-      await this.redisService.set(usernameKey(username), userId);
-    } catch (error) {
-      this.logger.warn(
-        `Could not cache username "${username}": ${(error as Error).message}`,
-      );
-    }
-  }
-
-  // Removes a username from the availability cache. A cache failure must not undo a committed delete.
-  private async clearUsernameCache(username: string): Promise<void> {
-    try {
-      await this.redisService.del(usernameKey(username));
-    } catch (error) {
-      this.logger.warn(
-        `Could not clear username cache for "${username}": ${(error as Error).message}`,
-      );
-    }
+  ): Promise<{ message: string; userId: string; [key: string]: unknown }> {
+    return this.dataRetentionService.eraseUserAccount(userId, {
+      deletedBy: "admin",
+      actorId: actorId ?? null,
+    }) as unknown as { message: string; userId: string; [key: string]: unknown };
   }
 
 async getUserAuditSnapshot(userId: string) {
