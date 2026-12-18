@@ -109,6 +109,7 @@ describe("DataRetentionService", () => {
     consentLogModel = {
       countDocuments: jest.fn().mockResolvedValue(0),
       updateMany: jest.fn().mockResolvedValue({ modifiedCount: 0 }),
+      deleteMany: jest.fn().mockResolvedValue({ deletedCount: 0 }),
     };
     mongoTransactionService = {
       runInTransaction: jest.fn(async (cb: (session: any) => Promise<void>) => {
@@ -282,10 +283,15 @@ describe("DataRetentionService", () => {
       expect(userUpdate.$set.isDeleted).toBe(true);
       expect(userUpdate.$set.anonymizedAt).toBeInstanceOf(Date);
 
-      // 3. Payment details scrubbed & notifications hard-deleted
+      // 3. Payment details scrubbed, notifications hard-deleted, consent logs stamped with +180d TTL
       expect(paymentDetailModel.updateMany).toHaveBeenCalledTimes(1);
       expect(notificationModel.deleteMany).toHaveBeenCalledWith(
         { userId },
+        expect.any(Object),
+      );
+      expect(consentLogModel.updateMany).toHaveBeenCalledWith(
+        { userId, expiresAt: null },
+        { $set: { expiresAt: holdDocs[0].expiresAt } },
         expect.any(Object),
       );
 
@@ -379,7 +385,7 @@ describe("DataRetentionService", () => {
       expect(result.dryRun).toBe(true);
       expect(result.usersAnonymized).toBe(4);
       expect(result.emptyWalletsPurged).toBe(1);
-      expect(result.consentLogsScrubbed).toBe(7);
+      expect(result.consentLogsPurged).toBe(7);
       expect(result.auditLogsPurged).toBe(42);
       expect(result.reportsPurged).toBe(3);
       expect(result.expiredHoldsPurged).toBe(2);
@@ -387,7 +393,7 @@ describe("DataRetentionService", () => {
       // Assert zero destructive writes
       expect(userModel.updateOne).not.toHaveBeenCalled();
       expect(walletModel.deleteMany).not.toHaveBeenCalled();
-      expect(consentLogModel.updateMany).not.toHaveBeenCalled();
+      expect(consentLogModel.deleteMany).not.toHaveBeenCalled();
       expect(auditLogModel.deleteMany).not.toHaveBeenCalled();
       expect(reportModel.deleteMany).not.toHaveBeenCalled();
       expect(holdModel.deleteMany).not.toHaveBeenCalled();
@@ -417,7 +423,7 @@ describe("DataRetentionService", () => {
       transactionModel.countDocuments.mockResolvedValue(0);
       withdrawalModel.countDocuments.mockResolvedValue(0);
       walletModel.deleteMany.mockResolvedValue({ deletedCount: 1 });
-      consentLogModel.updateMany.mockResolvedValue({ modifiedCount: 5 });
+      consentLogModel.deleteMany.mockResolvedValue({ deletedCount: 5 });
       auditLogModel.deleteMany.mockResolvedValue({ deletedCount: 18 });
       reportModel.find.mockReturnValue(mockQuery([{ _id: oldReportId }]));
       reportModel.deleteMany.mockResolvedValue({ deletedCount: 1 });
@@ -428,15 +434,14 @@ describe("DataRetentionService", () => {
       expect(result.dryRun).toBe(false);
       expect(result.usersAnonymized).toBe(1);
       expect(result.emptyWalletsPurged).toBe(1);
-      expect(result.consentLogsScrubbed).toBe(5);
+      expect(result.consentLogsPurged).toBe(5);
       expect(result.auditLogsPurged).toBe(18);
       expect(result.reportsPurged).toBe(1);
       expect(result.expiredHoldsPurged).toBe(3);
 
-      expect(consentLogModel.updateMany).toHaveBeenCalledWith(
-        expect.any(Object),
-        { $set: { ipAddress: null, userAgent: null } },
-      );
+      expect(consentLogModel.deleteMany).toHaveBeenCalledWith({
+        expiresAt: { $lte: expect.any(Date) },
+      });
       expect(reportReplyModel.deleteMany).toHaveBeenCalledWith({
         reportId: { $in: [String(oldReportId)] },
       });

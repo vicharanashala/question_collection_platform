@@ -108,7 +108,7 @@ export interface RetentionPurgeResult {
   auditLogRetentionDays: number;
   usersAnonymized: number;
   emptyWalletsPurged: number;
-  consentLogsScrubbed: number;
+  consentLogsPurged: number;
   auditLogsPurged: number;
   reportsPurged: number;
   expiredHoldsPurged: number;
@@ -124,7 +124,7 @@ export interface RetentionSummaryResponse {
   pendingLegacyPurgeCount: number;
   anonymizedUsersTotal: number;
   auditLogsEligibleForPurge: number;
-  consentLogsEligibleForScrub: number;
+  consentLogsEligibleForPurge: number;
   oldestAuditLogAt: string | null;
 }
 
@@ -552,6 +552,14 @@ export class DataRetentionService {
       { session },
     );
 
+    // H. Schedule deleted user's `user_consent_logs` for TTL hard-deletion on Day 180.
+    //    Active users keep `expiresAt: null`, which MongoDB's TTL index ignores.
+    await this.consentLogModel.updateMany(
+      { userId, expiresAt: null },
+      { $set: { expiresAt: opts.legalHoldExpiresAt } },
+      { session },
+    );
+
     return {
       questionsDeidentified: qRes.modifiedCount ?? 0,
       finalQuestionsDeidentified: fqRes.modifiedCount ?? 0,
@@ -638,7 +646,7 @@ export class DataRetentionService {
    * Enforces AnnaDatha's 180-day statutory retention schedule across MongoDB:
    *  1. Anonymises any legacy soft-deleted users older than 180 days.
    *  2. Hard-deletes empty zero-activity wallets of anonymised users > 180 days.
-   *  3. Scrubs IP & User-Agent from `user_consent_logs` > 180 days (keeping DPDP proof).
+   *  3. Purges expired deleted-user `user_consent_logs` (belt-and-suspenders alongside TTL index; active users have `expiresAt: null`).
    *  4. Purges `audit_logs` > 180 days (CERT-In rolling 180-day window).
    *  5. Hard-deletes soft-deleted `reports` (+ `report_replies`) > 180 days.
    *  6. Purges any expired `deleted_user_holds` (belt-and-suspenders alongside TTL index).
@@ -759,20 +767,16 @@ export class DataRetentionService {
       }
     }
 
-    // 3. Scrub IP address and User-Agent from user_consent_logs > 180 days
-    const consentScrubFilter = {
-      timestamp: { $lte: retentionCutoff },
-      $or: [{ ipAddress: { $ne: null } }, { userAgent: { $ne: null } }],
-    };
-    let consentLogsScrubbed = 0;
+    // 3. Expired deleted-user consent logs (belt-and-suspenders alongside TTL index;
+    //    `$lte: Date` only matches actual Date values, never active users' `null` / missing fields).
+    const expiredConsentsFilter = { expiresAt: { $lte: now } };
+    let consentLogsPurged = 0;
     if (dryRun) {
-      consentLogsScrubbed =
-        await this.consentLogModel.countDocuments(consentScrubFilter);
+      consentLogsPurged =
+        await this.consentLogModel.countDocuments(expiredConsentsFilter);
     } else {
-      const res = await this.consentLogModel.updateMany(consentScrubFilter, {
-        $set: { ipAddress: null, userAgent: null },
-      });
-      consentLogsScrubbed = res.modifiedCount ?? 0;
+      const res = await this.consentLogModel.deleteMany(expiredConsentsFilter);
+      consentLogsPurged = res.deletedCount ?? 0;
     }
 
     // 4. CERT-In rolling 180-day purge on audit_logs
@@ -828,7 +832,7 @@ export class DataRetentionService {
       auditLogRetentionDays,
       usersAnonymized,
       emptyWalletsPurged,
-      consentLogsScrubbed,
+      consentLogsPurged,
       auditLogsPurged,
       reportsPurged,
       expiredHoldsPurged,
@@ -857,7 +861,7 @@ export class DataRetentionService {
       pendingLegacyPurgeCount,
       anonymizedUsersTotal,
       auditLogsEligibleForPurge,
-      consentLogsEligibleForScrub,
+      consentLogsEligibleForPurge,
       oldestAudit,
     ] = await Promise.all([
       this.holdModel.countDocuments({ expiresAt: { $gt: now } }),
@@ -871,10 +875,7 @@ export class DataRetentionService {
       }),
       this.userModel.countDocuments({ anonymizedAt: { $ne: null } }),
       this.auditLogModel.countDocuments({ createdAt: { $lte: auditCutoff } }),
-      this.consentLogModel.countDocuments({
-        timestamp: { $lte: retentionCutoff },
-        $or: [{ ipAddress: { $ne: null } }, { userAgent: { $ne: null } }],
-      }),
+      this.consentLogModel.countDocuments({ expiresAt: { $lte: now } }),
       this.auditLogModel
         .findOne({}, { createdAt: 1 })
         .sort({ createdAt: 1 })
@@ -889,7 +890,7 @@ export class DataRetentionService {
       pendingLegacyPurgeCount,
       anonymizedUsersTotal,
       auditLogsEligibleForPurge,
-      consentLogsEligibleForScrub,
+      consentLogsEligibleForPurge,
       oldestAuditLogAt: oldestAudit?.createdAt
         ? new Date(oldestAudit.createdAt).toISOString()
         : null,

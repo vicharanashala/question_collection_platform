@@ -2304,7 +2304,7 @@ export interface RetentionSummaryResponse {
   pendingLegacyPurgeCount: number;
   anonymizedUsersTotal: number;
   auditLogsEligibleForPurge: number;
-  consentLogsEligibleForScrub: number;
+  consentLogsEligibleForPurge: number;
   oldestAuditLogAt: string | null;
   nextScheduledRunAt: string | null;
 }
@@ -2316,7 +2316,7 @@ export interface RetentionPurgeResponse {
   auditLogRetentionDays: number;
   usersAnonymized: number;
   emptyWalletsPurged: number;
-  consentLogsScrubbed: number;
+  consentLogsPurged: number;
   auditLogsPurged: number;
   reportsPurged: number;
   expiredHoldsPurged: number;

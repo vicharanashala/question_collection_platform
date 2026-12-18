@@ -401,10 +401,10 @@ export function SettingsPage() {
                   </div>
                   <div className="rounded-lg border border-border-default bg-surface-alt/40 p-3.5">
                     <p className="text-[11px] font-medium text-text-tertiary uppercase tracking-wide">
-                      Consent Logs Due IP Scrub
+                      Expired Consent Logs Due
                     </p>
                     <p className="mt-1 text-2xl font-extrabold text-text tabular-nums">
-                      {retentionSummary.consentLogsEligibleForScrub}
+                      {retentionSummary.consentLogsEligibleForPurge}
                     </p>
                   </div>
                 </div>
@@ -438,7 +438,7 @@ export function SettingsPage() {
                 <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2 pt-1 text-text-secondary">
                   <div>Legacy users: <strong className="text-text">{lastPurgeResult.usersAnonymized}</strong></div>
                   <div>Empty wallets: <strong className="text-text">{lastPurgeResult.emptyWalletsPurged}</strong></div>
-                  <div>Consent IPs scrubbed: <strong className="text-text">{lastPurgeResult.consentLogsScrubbed}</strong></div>
+                  <div>Consent logs purged: <strong className="text-text">{lastPurgeResult.consentLogsPurged}</strong></div>
                   <div>Audit logs purged: <strong className="text-text">{lastPurgeResult.auditLogsPurged}</strong></div>
                   <div>Old reports purged: <strong className="text-text">{lastPurgeResult.reportsPurged}</strong></div>
                   <div>Expired holds purged: <strong className="text-text">{lastPurgeResult.expiredHoldsPurged}</strong></div>
@@ -462,7 +462,7 @@ export function SettingsPage() {
                 <ul className="list-disc pl-5 space-y-1 text-xs">
                   <li>Anonymise any legacy soft-deleted users older than {retentionSummary?.retentionDays ?? 180} days (preserving non-personal agricultural knowledge).</li>
                   <li>Remove zero-balance, zero-transaction wallets belonging to anonymised users.</li>
-                  <li>Scrub IP address and User-Agent from consent logs older than {retentionSummary?.retentionDays ?? 180} days (keeping legal acceptance proof).</li>
+                  <li>Purge expired consent logs of deleted users (180 days post-deletion; active users&apos; consent logs remain preserved).</li>
                   <li>Purge audit logs and soft-deleted support reports older than {retentionSummary?.auditLogRetentionDays ?? 180} days, plus expired legal holds.</li>
                 </ul>
               </div>
