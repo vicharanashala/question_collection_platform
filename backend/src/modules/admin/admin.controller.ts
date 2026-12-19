@@ -1085,7 +1085,7 @@ async deleteUser(
     meta,
     { userId: id },
     async () => {
-      const result = await this.adminService.deleteUser(id);
+      const result = await this.adminService.deleteUser(id, req.user.id);
       // Only runs if the delete succeeded. A failed delete (for example pending
       // withdrawals) throws above and the user keeps their session.
       await this.revokeSessionQuietly(id);
@@ -1109,27 +1109,6 @@ private async revokeSessionQuietly(userId: string) {
     );
   }
 }
-
-  @Post("restore-user/:id")
-  @Roles(UserRole.SUPER_ADMIN)
-  @HttpCode(HttpStatus.OK)
-  async restoreUser(
-    @Param("id") id: string,
-    @Req() req: AuthenticatedRequest,
-    @ReqMeta() meta: RequestMeta,
-  ) {
-    return this.withAudit(
-      AuditAction.USER_RESTORED,
-      req,
-      meta,
-      { userId: id },
-      () => this.adminService.restoreUser(id),
-      {
-        before: () => this.adminService.getUserAuditSnapshot(id),
-        after: () => this.adminService.getUserAuditSnapshot(id),
-      },
-    );
-  }
 
   @Post("users/:id/revoke-session")
   @Roles(UserRole.SUPER_ADMIN)

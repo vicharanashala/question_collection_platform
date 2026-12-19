@@ -19,6 +19,7 @@ import { AuditService } from '../audit-logs/audit.service';
 import { UserService } from '../user/user.service';
 import { SessionModule } from '../session/session.module';
 import { EmailService } from '../auth/email.service';
+import { DataRetentionModule } from '../data-retention/data-retention.module';
 
 @Module({
   imports: [
@@ -28,6 +29,7 @@ import { EmailService } from '../auth/email.service';
     PaymentModule,
     forwardRef(() => GdbModule),
     SessionModule,
+    forwardRef(() => DataRetentionModule),
   ],
   controllers: [
     AdminController,

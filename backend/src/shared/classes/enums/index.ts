@@ -221,6 +221,9 @@ export enum AuditAction {
   LEGAL_DOC_UPDATED = "legal_doc_updated",
   LEGAL_DOC_DELETED = "legal_doc_deleted",
   LEGAL_DOC_PUBLISHED = "legal_doc_published",
+  USER_SELF_DELETED = "user_self_deleted",
+  USER_DATA_ANONYMIZED = "user_data_anonymized",
+  RETENTION_PURGE_RUN = "retention_purge_run",
 }
 
 export enum ActorType {
