@@ -3,12 +3,12 @@ import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import { useAuth } from '@/context/AuthContext'
 import { useTheme } from '@/context/ThemeContext'
-import { LogOut, User, Sun, Moon, Bell, Trophy, Languages, Menu } from 'lucide-react'
-import { getInitials } from '@/lib/utils'
+import { LogOut, User, Sun, Moon, Bell, Trophy, Globe, ChevronDown, Menu } from 'lucide-react'
+import { cn, getInitials } from '@/lib/utils'
 import { BrandLogo } from '@/components/BrandLogo'
+import { useUnreadNotifications } from '@/hooks/useUnreadNotifications'
 import { useLanguage } from '@/hooks/useLanguage'
 import { LanguageSwitcher } from '@/components/LanguageSwitcher'
-import { notificationApi } from '@/api/client'
 import { SignOutDialog } from '@/components/SignOutDialog'
 import { ANVESHAN_TAGLINE } from '@/constants/public'
 
@@ -26,8 +26,7 @@ export function PublicHeader({ onOpenMobileNav }: PublicHeaderProps = {}) {
   const [profileOpen, setProfileOpen] = useState(false)
   const [logoutConfirmOpen, setLogoutConfirmOpen] = useState(false)
   const [languageOpen, setLanguageOpen] = useState(false)
-  useLanguage()
-  const [unreadCount, setUnreadCount] = useState(0)
+  const { nativeName } = useLanguage()
   const menuRef = useRef<HTMLDivElement>(null)
 
   const titles: Record<string, string> = {
@@ -43,10 +42,11 @@ export function PublicHeader({ onOpenMobileNav }: PublicHeaderProps = {}) {
     '/home/notifications': t('notifications.title'),
     '/home/leaderboard': t('leaderboard.title'),
   }
-  titles[pathname]
+  const pageTitle = titles[pathname]
   const initials = user ? getInitials(user.name || '', user.mobileNumber) : '?'
   // Anveshan users do not use notifications or the leaderboard, so the header shows the theme toggle instead.
   const isAnveshanUser = !!user?.isAnveshanUser
+  const unreadCount = useUnreadNotifications(pathname, !isAnveshanUser)
 
   useEffect(() => {
     function handleClick(e: MouseEvent) {
@@ -56,22 +56,13 @@ export function PublicHeader({ onOpenMobileNav }: PublicHeaderProps = {}) {
     return () => document.removeEventListener('mousedown', handleClick)
   }, [])
 
-  // Refresh the unread badge on mount and whenever the user navigates away
-  // from the notifications page (covers "just read some notifications").
-  useEffect(() => {
-    if (isAnveshanUser || pathname === '/home/notifications') return
-    notificationApi.getNotifications({ page: 1, limit: 1 })
-      .then((res) => setUnreadCount(res.unread))
-      .catch(() => {})
-  }, [pathname, isAnveshanUser])
-
   function handleLogout() {
     setProfileOpen(false)
     setLogoutConfirmOpen(true)
   }
 
   return (
-    <header className="relative z-30 flex h-14 items-center justify-between border-b border-border-subtle bg-white/80 backdrop-blur px-4 sm:px-6 dark:border-border-subtle dark:bg-surface/80">
+    <header className="relative z-30 flex h-14 items-center justify-between border-b border-border-subtle bg-white/80 backdrop-blur px-4 sm:px-6 md:h-[76px] md:bg-background/80 md:px-8 dark:border-border-subtle dark:bg-surface/80">
       <div className="flex min-w-0 items-center gap-1.5 sm:gap-2">
         {/* Hamburger — opens the mobile drawer. Hidden on `md` and above
             where the desktop sidebar is always visible. */}
@@ -86,9 +77,19 @@ export function PublicHeader({ onOpenMobileNav }: PublicHeaderProps = {}) {
             <Menu className="h-5 w-5" />
           </button>
         )}
+        {pageTitle && (
+          <div className="hidden min-w-0 md:block">
+            <h1 className="truncate font-['Plus_Jakarta_Sans',system-ui,sans-serif] text-[28px] font-bold leading-tight text-foreground">
+              {pageTitle}
+            </h1>
+            {pathname === '/home' && (
+              <p className="truncate text-[15px] text-text-secondary">{t('home.pageSubtitle')}</p>
+            )}
+          </div>
+        )}
         <button
           onClick={() => navigate('/home')}
-          className="flex min-w-0 items-center gap-1.5 hover:opacity-80 transition-opacity sm:gap-2"
+          className={cn('flex min-w-0 items-center gap-1.5 hover:opacity-80 transition-opacity sm:gap-2', pageTitle && 'md:hidden')}
           aria-label={t('publicHeader.annadathaGoToHome')}
         >
           <BrandLogo className="h-6 w-6 shrink-0 sm:h-8 sm:w-8" />
@@ -102,12 +103,15 @@ export function PublicHeader({ onOpenMobileNav }: PublicHeaderProps = {}) {
       </div>
       <div className="flex shrink-0 items-center gap-1 sm:gap-2">
         {!isAnveshanUser && (
-        <button onClick={() => navigate('/home/notifications')} className="relative flex items-center justify-center rounded-md p-1.5 text-text-secondary hover:bg-surface-variant hover:text-foreground transition-colors" aria-label={t('notifications.title')} title={t('notifications.title')}>
+        <button onClick={() => navigate('/home/notifications')} className="relative flex items-center justify-center rounded-md p-1.5 text-text-secondary hover:bg-surface-variant hover:text-foreground transition-colors md:h-10 md:w-10 md:rounded-xl md:border md:border-border-subtle md:bg-card md:text-foreground" aria-label={t('notifications.title')} title={t('notifications.title')}>
           <Bell className="h-4 w-4" />
           {unreadCount > 0 && (
-            <span className="absolute -right-0.5 -top-0.5 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-rose-500 px-0.5 text-[9px] font-bold leading-none text-white">
-              {unreadCount > 9 ? '9+' : unreadCount}
-            </span>
+            <>
+              <span className="absolute -right-0.5 -top-0.5 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-rose-500 px-0.5 text-[9px] font-bold leading-none text-white md:hidden">
+                {unreadCount > 9 ? '9+' : unreadCount}
+              </span>
+              <span aria-hidden className="absolute right-2 top-2 hidden h-2 w-2 rounded-full bg-[#C2410C] md:block" />
+            </>
           )}
         </button>
         )}
@@ -117,18 +121,20 @@ export function PublicHeader({ onOpenMobileNav }: PublicHeaderProps = {}) {
           {theme === 'dark' ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
         </button>
         {!isAnveshanUser && (
-          <button onClick={() => navigate('/home/leaderboard')} className="flex items-center justify-center rounded-md p-1.5 text-text-secondary hover:bg-surface-variant hover:text-foreground transition-colors" aria-label={t('leaderboard.title')} title={t('leaderboard.title')}>
+          <button onClick={() => navigate('/home/leaderboard')} className="flex md:hidden items-center justify-center rounded-md p-1.5 text-text-secondary hover:bg-surface-variant hover:text-foreground transition-colors" aria-label={t('leaderboard.title')} title={t('leaderboard.title')}>
             <Trophy className="h-4 w-4" />
           </button>
         )}
-        <button onClick={() => setLanguageOpen(true)} className="hidden sm:flex items-center justify-center rounded-md p-1.5 text-text-secondary hover:bg-surface-variant hover:text-foreground transition-colors" aria-label={t('auth.selectLanguage')} title={t('auth.selectLanguage')}>
-          <Languages className="h-4 w-4" />
+        <button onClick={() => setLanguageOpen(true)} className="hidden sm:flex h-10 items-center gap-2 rounded-xl border border-border-subtle bg-card px-3 text-sm text-foreground hover:bg-surface-variant transition-colors" aria-label={t('auth.selectLanguage')} title={t('auth.selectLanguage')}>
+          <Globe className="h-4 w-4 text-text-secondary" />
+          <span className="hidden md:inline">{nativeName}</span>
+          <ChevronDown className="hidden h-3.5 w-3.5 text-text-secondary md:inline" />
         </button>
-        <div className="hidden h-6 w-px bg-border-subtle sm:block" />
+        
         <div className="relative" ref={menuRef}>
           <button onClick={() => setProfileOpen((o) => !o)} className="flex items-center gap-2 rounded-md p-1.5 hover:bg-surface-variant transition-colors">
-            <div className="flex h-7 w-7 items-center justify-center rounded-full bg-primary text-[11px] sm:text-[11px] sm:text-xs font-bold text-primary-foreground">{initials}</div>
-            {user?.name && <span className="text-xs sm:text-xs sm:text-sm font-medium text-foreground hidden sm:block truncate max-w-[150px]">{user.name}</span>}
+            <div className="flex h-7 w-7 items-center justify-center rounded-full bg-[#0B3B27] text-[11px] sm:text-xs font-bold text-[#F2B544] md:h-10 md:w-10 md:text-[15px]">{initials}</div>
+            {user?.name && <span className="text-xs sm:text-sm font-medium text-foreground hidden sm:block md:hidden truncate max-w-[150px]">{user.name}</span>}
           </button>
           {profileOpen && (
             <div className="absolute right-0 top-full mt-1.5 w-52 rounded-lg border border-border-subtle bg-white shadow-lg z-50 overflow-hidden dark:bg-surface">
