@@ -1,7 +1,7 @@
 import { NewBadge } from '@/components/ui/new-badge'
 import { NavLink, useLocation } from 'react-router-dom'
 import { motion } from 'framer-motion'
-import { Home, MessageSquarePlus, Wallet, User, ListChecks, HelpCircle } from 'lucide-react'
+import { Home, Mic, Wallet, User, ListChecks, HelpCircle } from 'lucide-react'
 import { useAuth } from '@/context/AuthContext'
 import { showWalletNav, PAYMENT_ROUTES } from '@/utils/paymentAccess'
 import { isPublicNavItemActive } from './publicNavActive'
@@ -20,7 +20,7 @@ interface Tab {
 const tabs: Tab[] = [
   { to: '/home',           label: 'Home',        icon: Home,             end: true },
   { to: '/home/questions', label: 'Submissions', icon: ListChecks },
-  { to: '/home/ask',       label: 'Submit',      icon: MessageSquarePlus, primary: true },
+  { to: '/home/ask',       label: 'Ask',         icon: Mic, primary: true },
   { to: '/home/wallet',    label: 'Wallet',      icon: Wallet },
   { to: '/home/profile',   label: 'Profile',     icon: User },
 ]
@@ -60,27 +60,26 @@ export function PublicBottomNav() {
                 key={to}
                 to={to}
                 aria-label={label}
-                className="relative -mt-4 flex flex-col items-center justify-center px-2"
+                className="relative -mt-6 flex flex-col items-center justify-center px-2"
               >
                 <motion.span
                   whileTap={{ scale: 0.9 }}
                   whileHover={{ scale: 1.05 }}
                   className={cn(
-                    'flex h-12 w-12 items-center justify-center rounded-full shadow-md transition-colors',
+                    'flex h-14 w-14 items-center justify-center rounded-full border-4 border-white shadow-lg transition-colors dark:border-surface',
                     isActive
                       ? 'bg-primary text-primary-foreground'
                       : 'bg-primary text-primary-foreground hover:bg-primary/90',
                   )}
                 >
-                  <Icon className="h-5 w-5" />
+                  <Icon className="h-6 w-6" />
                 </motion.span>
                 <span
                   className={cn(
-                    'mt-0.5 text-[10px] font-semibold',
-                    isActive ? 'text-primary' : 'text-text-tertiary',
+                    'mt-0.5 text-[10px] font-bold text-primary',
                   )}
                 >
-                  {label}
+                  {t('nav.ask')}
                 </span>
               </NavLink>
             )

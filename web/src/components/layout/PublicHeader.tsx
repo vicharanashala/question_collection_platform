@@ -47,6 +47,8 @@ export function PublicHeader({ onOpenMobileNav }: PublicHeaderProps = {}) {
   // Anveshan users do not use notifications or the leaderboard, so the header shows the theme toggle instead.
   const isAnveshanUser = !!user?.isAnveshanUser
   const unreadCount = useUnreadNotifications(pathname, !isAnveshanUser)
+  // On small screens the home page (non-Anveshan) uses the Figma dark-green top band behind the header.
+  const darkBand = pathname === '/home' && !isAnveshanUser
 
   useEffect(() => {
     function handleClick(e: MouseEvent) {
@@ -62,11 +64,16 @@ export function PublicHeader({ onOpenMobileNav }: PublicHeaderProps = {}) {
   }
 
   return (
-    <header className="relative z-30 flex h-14 items-center justify-between border-b border-border-subtle bg-white/80 backdrop-blur px-4 sm:px-6 md:h-[76px] md:bg-[#F6F5EF]/80 md:dark:bg-surface/80 md:px-8 dark:border-border-subtle dark:bg-surface/80">
+    <header
+      className={cn(
+        'relative z-30 flex h-14 items-center justify-between border-b border-border-subtle bg-white/80 backdrop-blur px-4 sm:px-6 md:h-[76px] md:bg-[#F6F5EF]/80 md:dark:bg-surface/80 md:px-8 dark:border-border-subtle dark:bg-surface/80',
+        darkBand && 'max-md:border-transparent max-md:bg-[#0B3B27] max-md:backdrop-blur-none dark:max-md:bg-[#0B3B27]',
+      )}
+    >
       <div className="flex min-w-0 items-center gap-1.5 sm:gap-2">
         {/* Hamburger — opens the mobile drawer. Hidden on `md` and above
             where the desktop sidebar is always visible. */}
-        {onOpenMobileNav && (
+        {onOpenMobileNav && !darkBand && (
           <button
             type="button"
             onClick={onOpenMobileNav}
@@ -94,7 +101,7 @@ export function PublicHeader({ onOpenMobileNav }: PublicHeaderProps = {}) {
         >
           <BrandLogo className="h-6 w-6 shrink-0 sm:h-8 sm:w-8" />
           <span className="flex min-w-0 flex-col">
-            <span className="truncate text-sm sm:text-base font-bold text-foreground leading-tight">{t('app.name')}</span>
+            <span className={cn("truncate text-sm sm:text-base font-bold text-foreground leading-tight", darkBand && "max-md:font-['Plus_Jakarta_Sans',system-ui,sans-serif] max-md:text-[18px] max-md:text-[#F1F5EE]")}>{t('app.name')}</span>
             {isAnveshanUser && (
               <span className="truncate text-[10px] font-medium leading-tight text-text-tertiary sm:text-[11px]">{ANVESHAN_TAGLINE}</span>
             )}
@@ -103,14 +110,14 @@ export function PublicHeader({ onOpenMobileNav }: PublicHeaderProps = {}) {
       </div>
       <div className="flex shrink-0 items-center gap-1 sm:gap-2">
         {!isAnveshanUser && (
-        <button onClick={() => navigate('/home/notifications')} className="relative flex items-center justify-center rounded-md p-1.5 text-text-secondary hover:bg-surface-variant hover:text-foreground transition-colors md:h-10 md:w-10 md:rounded-xl md:border md:border-border-subtle md:bg-card md:text-foreground" aria-label={t('notifications.title')} title={t('notifications.title')}>
+        <button onClick={() => navigate('/home/notifications')} className={cn("relative flex items-center justify-center rounded-md p-1.5 text-text-secondary hover:bg-surface-variant hover:text-foreground transition-colors md:h-10 md:w-10 md:rounded-xl md:border md:border-border-subtle md:bg-card md:text-foreground", darkBand && "max-md:h-10 max-md:w-10 max-md:rounded-xl max-md:border max-md:border-white/20 max-md:bg-white/10 max-md:text-[#F1F5EE] max-md:hover:bg-white/20 max-md:hover:text-white")} aria-label={t('notifications.title')} title={t('notifications.title')}>
           <Bell className="h-4 w-4" />
           {unreadCount > 0 && (
             <>
-              <span className="absolute -right-0.5 -top-0.5 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-rose-500 px-0.5 text-[9px] font-bold leading-none text-white md:hidden">
+              <span className={cn("absolute -right-0.5 -top-0.5 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-rose-500 px-0.5 text-[9px] font-bold leading-none text-white md:hidden", darkBand && "max-md:hidden")}>
                 {unreadCount > 9 ? '9+' : unreadCount}
               </span>
-              <span aria-hidden className="absolute right-2 top-2 hidden h-2 w-2 rounded-full bg-[#C2410C] md:block" />
+              <span aria-hidden className={cn("absolute right-2.5 top-2.5 hidden h-2 w-2 rounded-full bg-[#C2410C] md:block", darkBand && "max-md:block")} />
             </>
           )}
         </button>
@@ -120,7 +127,7 @@ export function PublicHeader({ onOpenMobileNav }: PublicHeaderProps = {}) {
         <button onClick={toggleTheme} className={`${isAnveshanUser ? 'flex' : 'hidden sm:flex'} items-center justify-center rounded-md p-1.5 text-text-secondary hover:bg-surface-variant hover:text-foreground transition-colors`} aria-label={theme === 'dark' ? t('profile.themeLight') : t('profile.themeDark')} title={theme === 'dark' ? t('profile.themeLight') : t('profile.themeDark')}>
           {theme === 'dark' ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
         </button>
-        {!isAnveshanUser && (
+        {!isAnveshanUser && !darkBand && (
           <button onClick={() => navigate('/home/leaderboard')} className="flex md:hidden items-center justify-center rounded-md p-1.5 text-text-secondary hover:bg-surface-variant hover:text-foreground transition-colors" aria-label={t('leaderboard.title')} title={t('leaderboard.title')}>
             <Trophy className="h-4 w-4" />
           </button>
@@ -131,7 +138,7 @@ export function PublicHeader({ onOpenMobileNav }: PublicHeaderProps = {}) {
           <ChevronDown className="hidden h-3.5 w-3.5 text-text-secondary md:inline" />
         </button>
         
-        <div className="relative" ref={menuRef}>
+        <div className={cn("relative", darkBand && "max-md:hidden")} ref={menuRef}>
           <button onClick={() => setProfileOpen((o) => !o)} className="flex items-center gap-2 rounded-md p-1.5 hover:bg-surface-variant transition-colors">
             <div className="flex h-7 w-7 items-center justify-center rounded-full bg-[#0B3B27] text-[11px] sm:text-xs font-bold text-[#F2B544] md:h-10 md:w-10 md:text-[15px]">{initials}</div>
             {user?.name && <span className="text-xs sm:text-sm font-medium text-foreground hidden sm:block md:hidden truncate max-w-[150px]">{user.name}</span>}

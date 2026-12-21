@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { useLocation, useNavigate } from "react-router-dom";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import {
   adminApi,
@@ -24,9 +24,12 @@ import {
   Mic,
   Bug,
   Microscope,
+  HelpCircle,
+  LifeBuoy,
+  ChevronRight,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { REWARD_TIERS } from "@/constants/public";
+import { RAISE_TICKET_URL, REWARD_TIERS } from "@/constants/public";
 import type { AgriEntityType, LeaderboardEntry, Question } from "@/types";
 import { canAccessPayments, showWalletNav } from "@/utils/paymentAccess";
 import { EditPublicProfileDialog } from "@/components/profile/EditPublicProfileDialog";
@@ -89,6 +92,43 @@ function Panel({ title, action, children }: { title: string; action?: ReactNode;
       </div>
       {children}
     </section>
+  );
+}
+
+function QuickAction({
+  to,
+  href,
+  icon,
+  title,
+  sub,
+}: {
+  to?: string;
+  href?: string;
+  icon: ReactNode;
+  title: string;
+  sub?: string;
+}) {
+  const className =
+    "flex flex-col gap-3 rounded-2xl border border-border-subtle bg-card p-4 transition-colors hover:bg-surface-variant";
+  const content = (
+    <>
+      <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-primary/[0.1] text-primary">
+        {icon}
+      </span>
+      <span className="min-w-0">
+        <span className="block truncate text-[15px] font-bold text-foreground">{title}</span>
+        {sub && <span className="block truncate text-[13px] text-text-secondary">{sub}</span>}
+      </span>
+    </>
+  );
+  return href ? (
+    <a href={href} target="_blank" rel="noopener noreferrer" className={className}>
+      {content}
+    </a>
+  ) : (
+    <Link to={to ?? "/home"} className={className}>
+      {content}
+    </Link>
   );
 }
 
@@ -309,6 +349,211 @@ export function PublicHomePage() {
 
   return (
     <div className="mx-auto max-w-6xl space-y-5 pb-20 sm:pb-6 lg:space-y-6 lg:pb-6">
+      {/* ── Mobile layout (Figma "Home" mobile frame); md and above use the desktop layout below ── */}
+      {!isAnveshanUser && (
+        <div className="md:hidden">
+          <div
+            className={cn(
+              "-mx-4 -mt-4 bg-[#0B3B27] px-4 pt-1 sm:-mx-6 sm:-mt-6 sm:px-6",
+              showWalletCard ? "pb-16" : "pb-6",
+            )}
+          >
+            <p className="text-sm text-[#C4D6CA]">{greeting},</p>
+            <div className="mt-0.5 flex flex-wrap items-center gap-x-2.5 gap-y-1">
+              <h2 className={cn("text-[26px] font-bold leading-tight text-[#F1F5EE]", FONT_HEADING)}>
+                {user?.name || t("home.farmer")}
+              </h2>
+              {isVerified && (
+                <span className="inline-flex items-center gap-1 rounded-full bg-white/10 px-2.5 py-0.5 text-xs font-bold text-[#F7CE7D]">
+                  <CheckCircle2 className="h-3.5 w-3.5" />
+                  {t("home.verifiedUser")}
+                </span>
+              )}
+            </div>
+          </div>
+
+          <div className={cn("relative space-y-5", showWalletCard ? "-mt-12" : "mt-5")}>
+            {showWalletCard && (
+              <div
+                aria-disabled="true"
+                className="relative rounded-2xl border border-border-subtle bg-card p-5 shadow-sm"
+              >
+                <span className="absolute right-4 top-4 rounded-full bg-warning/10 px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-warning">
+                  {t("common.comingSoon")}
+                </span>
+                <div className="pointer-events-none select-none opacity-50">
+                  <div className="flex items-center gap-2">
+                    <span className="text-[13px] text-text-secondary">{t("home.walletBalance")}</span>
+                    <span className="rounded-full bg-surface-variant px-2.5 py-0.5 text-xs font-bold text-text-secondary">
+                      {t(`home.${currentTier.key}`)}
+                    </span>
+                  </div>
+                  <p className={cn("mt-1.5 text-[34px] font-bold leading-none text-foreground", FONT_HEADING)}>
+                    {`\u20B9${balance.toFixed(2)}`}
+                  </p>
+                  <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-surface-variant">
+                    <div
+                      className="h-full rounded-full bg-primary transition-all duration-700"
+                      style={{ width: `${nextTier ? Math.min(100, (approved / nextTier.min) * 100) : 100}%` }}
+                    />
+                  </div>
+                  <div className="mt-2 flex items-center justify-between gap-2 text-[13px] text-text-secondary">
+                    <span>{t("home.approvedCount", { count: approved })}</span>
+                    {nextTier ? (
+                      <span>
+                        <strong className="font-bold text-foreground">
+                          {t("home.moreCount", { count: nextTier.min - approved })}
+                        </strong>{" "}
+                        {t("home.toTier", { tier: t(`home.${TIER_DISPLAY[tierIdx + 1].key}`) })}
+                      </span>
+                    ) : (
+                      <span>{t("nav.topTierReached")}</span>
+                    )}
+                  </div>
+                  <span className="mt-4 flex h-11 items-center justify-center gap-1 rounded-xl bg-[#E3EFE5] text-[15px] font-bold text-primary dark:bg-primary/20">
+                    {t("home.viewWallet")}
+                    <ChevronRight className="h-4 w-4" />
+                  </span>
+                </div>
+              </div>
+            )}
+
+            <div className="rounded-2xl bg-[#0A4A30] p-5 text-white">
+              <div className="flex items-center justify-between text-[13px] font-bold">
+                <span className="text-[#CFE3D4]">{t("home.today")}</span>
+                {questionsLeft != null && (
+                  <span>{t("home.leftOfLimit", { count: questionsLeft, limit: dailyLimit })}</span>
+                )}
+              </div>
+              <div className="mt-4 flex items-start gap-3">
+                <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-white text-[#0A4A30]">
+                  <Mic className="h-5 w-5" />
+                </span>
+                <div className="min-w-0">
+                  <h3 className={cn("text-xl font-bold leading-snug", FONT_HEADING)}>
+                    {t("home.heroHeadline")}
+                  </h3>
+                  <p className="mt-0.5 text-sm text-[#CFE3D4]">{t("home.heroSubtitle")}</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={asking}
+                className="mt-5 flex h-12 w-full items-center justify-center rounded-xl bg-[#F2B544] text-base font-bold text-[#2B1D00] transition-colors hover:bg-[#f5c262] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/70"
+              >
+                {t("nav.askQuestion")}
+              </button>
+            </div>
+
+            <section>
+              <h2 className={cn("mb-3 text-lg font-bold text-foreground", FONT_HEADING)}>
+                {t("home.quickActionsTitle")}
+              </h2>
+              <div className="grid grid-cols-2 gap-3">
+                <QuickAction
+                  to="/home/questions"
+                  icon={<ListChecks className="h-[18px] w-[18px]" />}
+                  title={t("nav.mySubmissions")}
+                  sub={totalAsked == null ? undefined : t("home.questionsCount", { count: totalAsked })}
+                />
+                <QuickAction
+                  to="/home/leaderboard"
+                  icon={<Trophy className="h-[18px] w-[18px]" />}
+                  title={t("nav.leaderboard")}
+                  sub={myRank == null ? undefined : t("home.rankValue", { rank: myRank })}
+                />
+                <QuickAction
+                  to="/home/faqs"
+                  icon={<HelpCircle className="h-[18px] w-[18px]" />}
+                  title={t("nav.help")}
+                  sub={t("home.guidesAnswers")}
+                />
+                <QuickAction
+                  href={RAISE_TICKET_URL}
+                  icon={<LifeBuoy className="h-[18px] w-[18px]" />}
+                  title={t("nav.support")}
+                  sub={t("home.raiseTicket")}
+                />
+              </div>
+            </section>
+
+            <section>
+              <div className="mb-3 flex items-center justify-between">
+                <h2 className={cn("text-lg font-bold text-foreground", FONT_HEADING)}>
+                  {t("home.recentSubmissions")}
+                </h2>
+                <button
+                  type="button"
+                  onClick={() => navigate("/home/questions")}
+                  className="text-sm font-bold text-primary"
+                >
+                  {t("home.viewAll")}
+                </button>
+              </div>
+              <div className="rounded-2xl border border-border-subtle bg-card px-4">
+                {recent.length === 0 ? (
+                  <p className="py-6 text-center text-sm text-text-secondary">{t("home.noSubmissions")}</p>
+                ) : (
+                  <ul className="divide-y divide-border-subtle">
+                    {recent.slice(0, 3).map((q) => (
+                      <li key={q.id} className="py-4">
+                        <p className="line-clamp-2 text-[15px] text-foreground">{q.questionText}</p>
+                        <div className="mt-2 flex flex-wrap items-center gap-1.5 text-xs text-text-secondary">
+                          {q.cropType && (
+                            <span className="rounded-md bg-surface-variant px-2 py-0.5">{q.cropType}</span>
+                          )}
+                          {(q.domains ?? []).slice(0, 1).map((d) => (
+                            <span key={d} className="rounded-md bg-surface-variant px-2 py-0.5">{d}</span>
+                          ))}
+                          <span className="ml-auto text-text-tertiary">{relativeTime(q.submittedAt)}</span>
+                        </div>
+                        <span
+                          className={cn(
+                            "mt-2 inline-flex rounded-full px-2.5 py-0.5 text-xs font-bold",
+                            STATUS_STYLE[q.status] ?? STATUS_STYLE.pending,
+                          )}
+                        >
+                          {t(statusLabelKey(q.status))}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            </section>
+
+            <section className="rounded-2xl border border-border-subtle bg-card p-4">
+              <h2 className={cn("mb-3 text-base font-bold text-foreground", FONT_HEADING)}>
+                {t("home.submissionTips")}
+              </h2>
+              <div className="space-y-3.5">
+                <TipRow
+                  icon={<Lightbulb className="h-4 w-4" />}
+                  title={t("home.aiCheckTitle")}
+                  description={t("home.aiCheckTip")}
+                />
+                <TipRow
+                  icon={<Calendar className="h-4 w-4" />}
+                  title={t("home.dailyLimitTitle")}
+                  description={t("home.dailyLimitTip", { count: dailyLimit })}
+                />
+                <TipRow
+                  icon={<PenLine className="h-4 w-4" />}
+                  title={t("home.editWindowTitle")}
+                  description={
+                    editWindowSec === 0
+                      ? t("home.editWindowClosed")
+                      : t("home.editWindowTip").replace("{seconds}", String(editWindowSec))
+                  }
+                />
+              </div>
+            </section>
+          </div>
+        </div>
+      )}
+
+      {/* ── Desktop layout (and the only layout for Anveshan users) ── */}
+      <div className={cn("space-y-5 lg:space-y-6", !isAnveshanUser && "hidden md:block")}>
       {/* ── Hero + wallet ── */}
       <div className={cn("grid gap-4 lg:gap-5", showWalletCard && "lg:grid-cols-[1fr_340px]")}>
         <div className="relative overflow-hidden rounded-2xl bg-[#0B3B27] p-5 text-[#F1F5EE] sm:p-7">
@@ -591,13 +836,6 @@ export function PublicHomePage() {
         </div>
       )}
 
-      {/* ── Footer ── */}
-      <div className="flex items-center justify-center gap-2 pt-2">
-        <div className="h-px flex-1 bg-border-subtle" />
-        <p className="px-3 text-center text-[11px] text-text-tertiary sm:text-xs">
-          {t("app.footer")}
-        </p>
-        <div className="h-px flex-1 bg-border-subtle" />
       </div>
 
       {showProfileModal ? (

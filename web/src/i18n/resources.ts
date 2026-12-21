@@ -337,6 +337,15 @@ const resources = {
         "you": "You",
         "withdraw": "Withdraw",
         "topTierUnlocked": "{{tier}} tier — highest rewards unlocked!",
+        "leftOfLimit": "{{count}} of {{limit}} left",
+        "quickActionsTitle": "Quick actions",
+        "questionsCount": "{{count}} questions",
+        "rankValue": "Your rank #{{rank}}",
+        "guidesAnswers": "Guides and answers",
+        "raiseTicket": "Raise a ticket",
+        "approvedCount": "{{count}} approved",
+        "moreCount": "{{count}} more",
+        "toTier": "to {{tier}}",
         "greeting": {
           "morning": "Good morning",
           "afternoon": "Good afternoon",
@@ -467,6 +476,7 @@ const resources = {
         "tierLabel": "{{tier}} tier",
         "approvalsToNext": "{{count}} more approvals to {{tier}}",
         "topTierReached": "Top tier reached",
+        "ask": "Ask",
         "draftQuestion": "Draft question",
         "agriEntities": "Agri Entities",
         "feedbacks": "App Feedback"
