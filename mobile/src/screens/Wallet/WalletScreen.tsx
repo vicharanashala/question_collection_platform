@@ -13,6 +13,7 @@ import { useTranslation } from 'react-i18next';
 import { walletApi, questionApi, getErrorMessage } from '../../api/client';
 import { TranslatableTextReadOnly } from '../../components/TranslatableTextReadOnly';
 import { tokens } from '../../utils/theme';
+import { REWARD_TIERS } from '../../utils/constants';
 import { Transaction } from '../../types';
 import { formatINRFull, formatINRCompact, getBalanceFontSize, getStatFontSize } from '../../utils/currency';
 
@@ -532,13 +533,18 @@ export function WalletScreen() {
   const [showFilters, setShowFilters] = useState(false);
 
   const [selectedTx, setSelectedTx] = useState<Transaction | null>(null);
+  const [approvedCount, setApprovedCount] = useState(0);
 
   const fetchData = useCallback(async () => {
     try {
-      const [balanceRes, configRes] = await Promise.allSettled([
+      const [balanceRes, configRes, statsRes, detailsRes] = await Promise.allSettled([
         walletApi.getBalance(),
         walletApi.getWalletConfig(),
+        questionApi.getStats(),
+        walletApi.getPaymentDetails(),
       ]);
+      if (statsRes.status === 'fulfilled') setApprovedCount(Number(statsRes.value.data?.totalApproved ?? 0));
+      if (detailsRes.status === 'fulfilled') setPaymentDetails(detailsRes.value.data as PaymentDetailItem[]);
 
       if (balanceRes.status === 'fulfilled') {
         setBalance(balanceRes.value.data.balance);
@@ -614,7 +620,7 @@ export function WalletScreen() {
       setPaymentDetails(items);
       // Auto-select the first verified item
       const verified = items.find((i) => i.status === 'verified');
-      setSelectedPaymentDetailId(verified?.id ?? (items[0]?.id ?? null));
+      setSelectedPaymentDetailId(verified?.id ?? null);
     } catch {
       showToast(t('wallet.loadPaymentDetailsError'), 'error');
     } finally {
@@ -713,8 +719,32 @@ export function WalletScreen() {
     .reduce((sum, tx) => sum + Number(tx.amount), 0);
   const pendingCount = allTransactions.filter((tx) => tx.status === 'pending').length;
 
+  const verifiedCount = paymentDetails.filter((d) => d.status === 'verified').length;
+  const primaryMethod = paymentDetails.find((d) => d.status === 'verified') ?? paymentDetails[0];
+  const tierIdx = (() => {
+    for (let i = REWARD_TIERS.length - 1; i >= 0; i--) if (approvedCount >= REWARD_TIERS[i].min) return i;
+    return 0;
+  })();
+  const tierNames = [t('home.bronze'), t('home.silver'), t('home.gold')];
+  const SOURCE_FILTERS: { key: TxSource; label: string }[] = [
+    { key: 'all', label: t('wallet.filterAll') },
+    { key: 'reward', label: 'Rewards' },
+    { key: 'withdrawal', label: 'Withdrawals' },
+  ];
+  const money = (n: number) => `₹${n.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  const quickAmounts = Array.from(new Set([minWithdrawal, minWithdrawal * 2].filter((a) => a <= (balance ?? 0))));
+  const GREEN = '#0B3B27';
+  const SOFT = '#E3EFE5';
+  const pillColors: Record<string, { bg: string; fg: string }> = {
+    completed: { bg: '#DCEFE0', fg: '#00552F' },
+    pending: { bg: '#FFF1C9', fg: '#6E4700' },
+    failed: { bg: '#FCE4E1', fg: '#8A1C13' },
+    reversed: { bg: '#EFEDE4', fg: '#3F4943' },
+    rejected: { bg: '#FCE4E1', fg: '#8A1C13' },
+  };
+
   return (
-    <SafeAreaView edges={['left', 'right']} style={[styles.container, { backgroundColor: c.background }]}>
+    <SafeAreaView edges={['left', 'right']} style={[styles.container, { backgroundColor: isDark ? c.background : '#F6F5EF' }]}>
       <ScrollView
         contentContainerStyle={styles.scroll}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={c.primary} />}
@@ -722,255 +752,163 @@ export function WalletScreen() {
       >
         <View style={styles.header}>
           <Text style={[styles.title, { color: c.text }]}>{t('wallet.title')}</Text>
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: tokens.spacing3 }}>
-            <TouchableOpacity onPress={onRefresh} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
-              <Ionicons name="refresh-outline" size={20} color={c.textSecondary} />
-            </TouchableOpacity>
-            <TouchableOpacity
-              onPress={() => (navigation as any).navigate('PaymentDetails')}
-              hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-            >
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4, backgroundColor: c.primary + '15', paddingHorizontal: 10, paddingVertical: 5, borderRadius: 20 }}>
-                <Ionicons name="card-outline" size={15} color={c.primary} />
-                <Text style={{ color: c.primary, fontSize: 13, fontWeight: '700' }}>{t('profile.paymentMethods')}</Text>
-              </View>
-            </TouchableOpacity>
-          </View>
         </View>
 
-        {/* ── Balance hero card ─────────────────────────────── */}
-        <LinearGradient
-          colors={isDark ? [c.heroBg, '#0A3733'] : [c.primary, '#0A7A74']}
-          start={{ x: 0, y: 0 }}
-          end={{ x: 1, y: 1 }}
-          style={styles.balanceGradientCard}
+        {/* Balance card */}
+        <View style={nw.balanceCard}>
+          <Text style={nw.balanceLabel}>{t('wallet.availableBalance')}</Text>
+          <Text style={nw.balanceAmount}>{money(balance ?? 0)}</Text>
+          <View style={nw.statsRow}>
+            <View>
+              <Text style={nw.statLabel}>Total earned</Text>
+              <Text style={nw.statValue}>{money(totalEarned)}</Text>
+            </View>
+            <View style={{ marginLeft: 32 }}>
+              <Text style={nw.statLabel}>{t('admin.withdrawn')}</Text>
+              <Text style={nw.statValue}>{money(totalWithdrawn)}</Text>
+            </View>
+          </View>
+          <TouchableOpacity style={nw.withdrawBtn} onPress={showWithdrawConfirm} disabled={withdrawing} activeOpacity={0.85}>
+            <Ionicons name="arrow-up" size={16} color="#2B1D00" />
+            <Text style={nw.withdrawBtnText}>{t('wallet.withdraw')}</Text>
+          </TouchableOpacity>
+          <Text style={nw.minNote}>Minimum withdrawal ₹{minWithdrawal.toLocaleString('en-IN')}</Text>
+        </View>
+
+        {/* Payout method */}
+        <TouchableOpacity
+          style={[nw.card, nw.payoutRow, { backgroundColor: c.surface, borderColor: c.border }]}
+          onPress={() => (navigation as any).navigate('PaymentDetails')}
+          activeOpacity={0.8}
         >
-          <View style={styles.balanceCardInner}>
-            <View style={styles.balanceLeft}>
-              <View style={styles.balanceLabelRow}>
-                <Ionicons name="wallet" size={13} color={c.heroFg} style={{ opacity: 0.8 }} />
-                <Text style={[styles.balanceLabel, { color: c.heroFg }]}>{t('wallet.availableBalance')}</Text>
+          <View style={nw.payoutIcon}>
+            <Ionicons name={primaryMethod?.payoutMethod === 'bank_transfer' ? 'business-outline' : 'phone-portrait-outline'} size={18} color={c.primary} />
+          </View>
+          <View style={{ flex: 1 }}>
+            <Text style={[nw.smallMuted, { color: c.textSecondary }]}>{t('walletScreen.paymentMethod')}</Text>
+            <Text style={[nw.payoutText, { color: c.text }]} numberOfLines={1}>
+              {primaryMethod
+                ? primaryMethod.payoutMethod === 'upi'
+                  ? `UPI · ${primaryMethod.displayValue}`
+                  : `${primaryMethod.bankName ?? 'Bank'} · ${primaryMethod.displayValue}`
+                : t('walletScreen.noPaymentMethodsFound')}
+            </Text>
+          </View>
+          {primaryMethod?.status === 'verified' && (
+            <View style={[nw.pill, { backgroundColor: '#DCEFE0' }]}>
+              <View style={[nw.dot, { backgroundColor: '#00552F' }]} />
+              <Text style={[nw.pillText, { color: '#00552F' }]}>Verified</Text>
+            </View>
+          )}
+          <Ionicons name="chevron-forward" size={16} color={c.textTertiary} style={{ marginLeft: 6 }} />
+        </TouchableOpacity>
+
+        {/* Reward tier */}
+        <Text style={[nw.sectionTitle, { color: c.text }]}>Reward tier</Text>
+        <View style={nw.tierRow}>
+          {REWARD_TIERS.map((tier, i) => {
+            const current = i === tierIdx;
+            const caption = i < tierIdx ? 'DONE' : current ? "YOU'RE HERE" : 'NEXT';
+            return (
+              <View
+                key={tier.min}
+                style={[nw.tierCard, { backgroundColor: current ? SOFT : c.surface, borderColor: current ? c.primary : c.border }]}
+              >
+                <Text style={[nw.tierCaption, { color: current ? c.primary : c.textSecondary }]}>{caption}</Text>
+                <Text style={[nw.tierName, { color: current ? '#14201A' : c.text }]}>{tierNames[i]}</Text>
+                <Text style={{ color: current ? '#14201A' : c.text }}>
+                  <Text style={nw.tierReward}>₹{tier.reward}</Text>
+                  <Text style={nw.tierPer}>/Q</Text>
+                </Text>
+                <Text style={[nw.tierRange, { color: c.textSecondary }]}>
+                  {i === 0 ? `${tier.min}–${tier.max} approved` : `${tier.min}–${tier.max}`}
+                </Text>
               </View>
-              <Text style={[styles.balanceAmount, { color: c.heroFg, fontSize: getBalanceFontSize(balance ?? 0) }]}>
-                ₹{formatINRFull(balance ?? 0)}
-              </Text>
-              <Text style={[styles.balanceCurrency, { color: c.heroFg }]}>{t('wallet.currency')}</Text>
-            </View>
-            <View style={styles.balanceRight}>
-              {(balance ?? 0) >= minWithdrawal ? (
-                <TouchableOpacity
-                  style={[styles.withdrawCtaBtn, { backgroundColor: 'rgba(255,255,255,0.18)' }]}
-                  onPress={showWithdrawConfirm}
-                  disabled={withdrawing}
-                  activeOpacity={0.7}
-                >
-                  <Ionicons name="arrow-up-outline" size={17} color="rgba(255,255,255,0.9)" />
-                  <Text style={[styles.withdrawCtaText, { color: 'rgba(255,255,255,0.9)' }]}>{t('wallet.withdraw')}</Text>
-                </TouchableOpacity>
-              ) : (
-                <View style={[styles.balanceMinAlert, { backgroundColor: 'rgba(255,255,255,0.12)' }]}>
-                  <Ionicons name="information-circle" size={15} color="rgba(255,255,255,0.85)" />
-                  <Text style={styles.balanceMinAlertText}>{t('walletScreen.minToWithdraw', { value1: minWithdrawal.toLocaleString('en-IN') })}</Text>
-                </View>
-              )}
-            </View>
-          </View>
-        </LinearGradient>
-
-        {/* ── Quick stats row ────────────────────────────────── */}
-        <View style={styles.statsRow}>
-          <View style={[styles.statCard, { backgroundColor: c.success + '12', borderColor: c.success + '25' }]}>
-            <Ionicons name="trending-up-outline" size={16} color={c.success} style={styles.statCardIcon} />
-            <Text style={[styles.statValue, { color: c.success }]}>
-              {formatINRCompact(totalEarned)}
-            </Text>
-            <Text style={[styles.statLabel, { color: c.textSecondary }]}>{t('admin.earned')}</Text>
-          </View>
-
-          <View style={[styles.statCard, { backgroundColor: c.primary + '12', borderColor: c.primary + '25' }]}>
-            <Ionicons name="arrow-up-outline" size={16} color={c.primary} style={styles.statCardIcon} />
-            <Text style={[styles.statValue, { color: c.primary }]}>
-              {formatINRCompact(totalWithdrawn)}
-            </Text>
-            <Text style={[styles.statLabel, { color: c.textSecondary }]}>{t('admin.withdrawn')}</Text>
-          </View>
-
-          <View style={[styles.statCard, {
-            backgroundColor: pendingCount > 0 ? c.warning + '12' : c.textTertiary + '10',
-            borderColor: pendingCount > 0 ? c.warning + '25' : c.textTertiary + '20',
-          }]}>
-            <Ionicons name="time-outline" size={16} color={pendingCount > 0 ? c.warning : c.textTertiary} style={styles.statCardIcon} />
-            <Text style={[styles.statValue, { color: pendingCount > 0 ? c.warning : c.text }]}>
-              {formatINRCompact(pendingCount)}
-            </Text>
-            <Text style={[styles.statLabel, { color: c.textSecondary }]}>{t('myQuestions.pending')}</Text>
-          </View>
+            );
+          })}
         </View>
 
-        {/* ── Withdraw info note (when balance < min) ────────── */}
-        {(balance ?? 0) < minWithdrawal && (
-          <View style={[styles.infoNote, { backgroundColor: c.warning + '10', borderColor: c.warning + '30' }]}>
-            <Ionicons name="lock-closed-outline" size={15} color={c.warning} />
-            <Text style={[styles.infoNoteText, { color: c.textSecondary }]}>
-              Earn{' '}
-              <Text style={{ color: c.warning, fontWeight: '700' }}>
-                ₹{(minWithdrawal - (balance ?? 0)).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
-              </Text>{' '}
-              more to unlock withdrawals
-            </Text>
+        {/* Transactions */}
+        <Text style={[nw.sectionTitle, { color: c.text }]}>{t('wallet.transactionHistory')}</Text>
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, paddingBottom: 12 }}>
+          {SOURCE_FILTERS.map((f) => {
+            const active = filterSource === f.key;
+            return (
+              <TouchableOpacity
+                key={f.key}
+                onPress={() => setFilterSource(f.key)}
+                style={[nw.filterPill, active ? { backgroundColor: '#14201A', borderColor: '#14201A' } : { backgroundColor: c.surface, borderColor: c.border }]}
+              >
+                <Text style={[nw.filterText, { color: active ? '#fff' : c.text }]}>{f.label}</Text>
+              </TouchableOpacity>
+            );
+          })}
+        </ScrollView>
+
+        {filteredTransactions.length === 0 ? (
+          <EmptyState
+            icon="receipt-outline"
+            iconColor={c.textTertiary}
+            title={t('wallet.noTransactions')}
+            message={t('wallet.noTransactionsDesc')}
+          />
+        ) : (
+          <View style={[nw.card, { backgroundColor: c.surface, borderColor: c.border, padding: 0, overflow: 'hidden' }]}>
+            {filteredTransactions.map((tx, idx) => {
+              const credit = tx.type === 'credit';
+              const pc = pillColors[tx.status] ?? pillColors.reversed;
+              return (
+                <TouchableOpacity
+                  key={tx.id}
+                  activeOpacity={0.7}
+                  onPress={() => setSelectedTx(tx)}
+                  style={[nw.txRow, idx > 0 && { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: c.border }]}
+                >
+                  <View style={[nw.txIcon, { backgroundColor: credit ? SOFT : '#EFEDE4' }]}>
+                    <Ionicons name={credit ? 'arrow-down' : 'arrow-up'} size={15} color={credit ? c.primary : '#14201A'} />
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <Text style={[nw.txTitle, { color: c.text }]}>
+                      {tx.source.charAt(0).toUpperCase() + tx.source.slice(1).replace(/_/g, ' ')}
+                    </Text>
+                    <Text style={[nw.txSub, { color: c.textSecondary }]} numberOfLines={1}>
+                      {tx.description ?? new Date(tx.createdAt).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })}
+                    </Text>
+                  </View>
+                  <View style={{ alignItems: 'flex-end' }}>
+                    <Text style={[nw.txAmount, { color: credit ? c.primary : c.text }]}>
+                      {credit ? '+' : '−'}₹{Number(tx.amount).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+                    </Text>
+                    <Text style={[nw.txStatus, { color: pc.fg }]}>{tx.status.charAt(0).toUpperCase() + tx.status.slice(1)}</Text>
+                  </View>
+                </TouchableOpacity>
+              );
+            })}
           </View>
         )}
-
-        {/* ── Transaction History ────────────────────────────── */}
-        <View style={styles.section}>
-          <View style={styles.sectionTitleRow}>
-            <Text style={[styles.sectionTitle, { color: c.text }]}>
-              {t('wallet.transactionHistory')}
-              {hasActiveFilters && (
-                <Text style={{ color: c.primary }}> ({filteredTransactions.length})</Text>
-              )}
-            </Text>
-            <View style={{ flexDirection: 'row', gap: tokens.spacing2, alignItems: 'center' }}>
-              {hasActiveFilters && (
-                <TouchableOpacity onPress={clearFilters} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
-                  <Text style={{ color: c.primary, fontSize: 13, fontWeight: '600' }}>{t('wallet.clearFilters')}</Text>
-                </TouchableOpacity>
-              )}
-              <TooltipIcon description={t('wallet.txTooltip')} />
-              <TouchableOpacity
-                onPress={() => setShowFilters((v) => !v)}
-                hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-              >
-                <View style={[styles.filterToggleBtn, { backgroundColor: showFilters || hasActiveFilters ? c.primary + '18' : 'transparent' }]}>
-                  <Ionicons name="filter" size={17} color={showFilters || hasActiveFilters ? c.primary : c.textTertiary} />
-                  {hasActiveFilters && <View style={[styles.filterBadge, { backgroundColor: c.primary }]} />}
-                </View>
-              </TouchableOpacity>
-            </View>
-          </View>
-
-          {/* Filter panel */}
-          {showFilters && (
-            <View style={[styles.filterPanel, { backgroundColor: c.surface, borderColor: c.border }]}>
-              <Text style={[styles.filterGroupLabel, { color: c.textSecondary }]}>{t('wallet.filterByType')}</Text>
-              <View style={styles.filterPills}>
-                {(['all', 'credit', 'debit'] as TxType[]).map((f) => (
-                  <FilterPill
-                    key={f}
-                    label={f === 'all' ? t('wallet.filterAll') : f.charAt(0).toUpperCase() + f.slice(1)}
-                    active={filterType === f}
-                    onPress={() => setFilterType(f)}
-                    c={c}
-                  />
-                ))}
-              </View>
-
-              <Text style={[styles.filterGroupLabel, { color: c.textSecondary, marginTop: tokens.spacing3 }]}>{t('wallet.filterBySource')}</Text>
-              <View style={styles.filterPills}>
-                {(['all', 'reward', 'withdrawal', 'refund'] as TxSource[]).map((f) => (
-                  <FilterPill
-                    key={f}
-                    label={f === 'all' ? t('wallet.filterAll') : f.charAt(0).toUpperCase() + f.slice(1).replace(/_/g, ' ')}
-                    active={filterSource === f}
-                    onPress={() => setFilterSource(f)}
-                    c={c}
-                  />
-                ))}
-              </View>
-
-              <Text style={[styles.filterGroupLabel, { color: c.textSecondary, marginTop: tokens.spacing3 }]}>{t('wallet.filterByStatus')}</Text>
-              <View style={styles.filterPills}>
-                {(['all', 'completed', 'pending', 'failed', 'reversed', 'rejected'] as TxStatus[]).map((f) => (
-                  <FilterPill
-                    key={f}
-                    label={f === 'all' ? t('wallet.filterAll') : f.charAt(0).toUpperCase() + f.slice(1)}
-                    active={filterStatus === f}
-                    onPress={() => setFilterStatus(f)}
-                    c={c}
-                  />
-                ))}
-              </View>
-            </View>
-          )}
-
-          {filteredTransactions.length === 0 ? (
-            <EmptyState
-              icon="receipt-outline"
-              iconColor={c.textTertiary}
-              title={hasActiveFilters ? t('wallet.noMatchingTransactions') : t('wallet.noTransactions')}
-              message={hasActiveFilters ? t('wallet.noMatchingTransactionsDesc') : t('wallet.noTransactionsDesc')}
-            />
-          ) : (
-            filteredTransactions.map((tx) => (
-              <TouchableOpacity
-                key={tx.id}
-                activeOpacity={0.7}
-                onPress={() => setSelectedTx(tx)}
-                style={[styles.txRow, { backgroundColor: c.surface, ...tokens.shadowXs }]}
-              >
-                <View style={[styles.txIconWrap, { backgroundColor: (tx.type === 'credit' ? c.success : c.error) + '14' }]}>
-                  <Ionicons
-                    name={
-                      tx.source === 'reward'
-                        ? 'cash-outline'
-                        : tx.source === 'withdrawal'
-                        ? 'arrow-up-outline'
-                        : tx.source === 'refund'
-                        ? 'return-down-back-outline'
-                        : 'swap-horizontal-outline'
-                    }
-                    size={17}
-                    color={tx.type === 'credit' ? c.success : c.error}
-                  />
-                </View>
-                <View style={styles.txLeft}>
-                  <Text style={[styles.txSource, { color: c.text }]}>
-                    {tx.source.charAt(0).toUpperCase() + tx.source.slice(1).replace(/_/g, ' ')}
-                  </Text>
-                  <Text style={[styles.txDate, { color: c.textTertiary }]}>
-                    {new Date(tx.createdAt).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })}
-                    {tx.status === 'pending' && ' · Pending'}
-                  </Text>
-                </View>
-                <View style={styles.txRight}>
-                  <Text style={[styles.txAmount, { color: tx.type === 'credit' ? c.success : c.error }]}>
-                    {tx.type === 'credit' ? '+' : '−'}₹{Number(tx.amount).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
-                  </Text>
-                  <Text style={[styles.txStatus, { color: statusColors[tx.status] ?? c.textTertiary }]}>
-                    {tx.status.charAt(0).toUpperCase() + tx.status.slice(1)}
-                  </Text>
-                </View>
-                <Ionicons name="chevron-forward" size={15} color={c.textTertiary} style={{ marginLeft: tokens.spacing2 }} />
-              </TouchableOpacity>
-            ))
-          )}
-        </View>
       </ScrollView>
 
-      {/* Withdraw Confirmation Modal — select verified payment detail */}
-      <Modal visible={confirmOpen} transparent animationType="fade" onRequestClose={() => setConfirmOpen(false)}>
-        <View style={confirmModalStyles.overlay}>
-          <View style={[confirmModalStyles.sheet, { backgroundColor: c.surface }]}>
-            <View style={confirmModalStyles.iconWrap}>
-              <Ionicons name="arrow-up-outline" size={28} color={c.primary} />
+      {/* Withdraw money sheet */}
+      <Modal visible={confirmOpen} transparent animationType="slide" onRequestClose={() => setConfirmOpen(false)}>
+        <View style={nw.overlay}>
+          <ScrollView
+            style={[nw.sheet, { backgroundColor: isDark ? c.surface : '#F6F5EF' }]}
+            contentContainerStyle={{ padding: 20, paddingBottom: 28 }}
+            keyboardShouldPersistTaps="handled"
+          >
+            <View style={nw.handle} />
+            <View style={nw.sheetHeader}>
+              <Text style={[nw.sheetTitle, { color: c.text }]}>Withdraw money</Text>
+              <TouchableOpacity onPress={() => setConfirmOpen(false)} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
+                <Ionicons name="close" size={22} color={c.text} />
+              </TouchableOpacity>
             </View>
-            <Text style={[confirmModalStyles.title, { color: c.text }]}>
-              {t('wallet.confirmWithdrawTitle') ?? 'Withdraw Money'}
-            </Text>
 
-            {/* Balance display */}
-            <Text style={[confirmModalStyles.balanceLabel, { color: c.textTertiary }]}>
-              {t('wallet.availableBalance')}
-            </Text>
-            <Text style={[confirmModalStyles.balanceValue, { color: c.text }]}>
-              ₹{(balance ?? 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
-            </Text>
-
-            {/* Amount input */}
-            <View style={[confirmModalStyles.inputWrap, { borderColor: c.border, backgroundColor: c.background }]}>
-              <Text style={[confirmModalStyles.inputRupee, { color: c.textSecondary }]}>₹</Text>
+            <Text style={[nw.fieldLabel, { color: c.text }]}>Amount</Text>
+            <View style={[nw.amountBox, { borderColor: c.primary, backgroundColor: isDark ? c.background : '#fff' }]}>
+              <Text style={[nw.amountRupee, { color: c.text }]}>₹</Text>
               <TextInput
-                style={[confirmModalStyles.input, { color: c.text }]}
+                style={[nw.amountInput, { color: c.text }]}
                 placeholder={String(minWithdrawal)}
                 placeholderTextColor={c.textTertiary}
                 keyboardType="numeric"
@@ -980,89 +918,91 @@ export function WalletScreen() {
                 autoFocus
               />
             </View>
+            <Text style={[nw.smallMuted, { color: c.textSecondary, marginTop: 6 }]}>
+              Available {money(balance ?? 0)} · minimum ₹{minWithdrawal.toLocaleString('en-IN')}
+            </Text>
             {!isValidAmount && withdrawAmount.length > 0 && (
-              <Text style={[confirmModalStyles.errorText, { color: c.error }]}>{t('walletScreen.minMax', { value1: minWithdrawal.toLocaleString('en-IN'), value3: (balance ?? 0).toLocaleString('en-IN') })}</Text>
+              <Text style={[nw.errorText, { color: c.error }]}>{t('walletScreen.minMax', { value1: minWithdrawal.toLocaleString('en-IN'), value3: (balance ?? 0).toLocaleString('en-IN') })}</Text>
             )}
 
-            {/* Payment method selector */}
-            <Text style={[confirmModalStyles.sectionLabel, { color: c.textSecondary }]}>{t('walletScreen.paymentMethod')}</Text>
+            <View style={nw.quickRow}>
+              {quickAmounts.map((a) => {
+                const on = parsedAmount === a;
+                return (
+                  <TouchableOpacity key={a} onPress={() => setWithdrawAmount(String(a))} style={[nw.quickChip, { borderColor: on ? c.primary : c.border, backgroundColor: on ? SOFT : c.surface }]}>
+                    <Text style={[nw.quickText, { color: on ? c.primary : c.text }]}>₹{a}</Text>
+                  </TouchableOpacity>
+                );
+              })}
+              {(balance ?? 0) > 0 && (
+                <TouchableOpacity
+                  onPress={() => setWithdrawAmount(String(balance ?? 0))}
+                  style={[nw.quickChip, { borderColor: parsedAmount === balance ? c.primary : c.border, backgroundColor: parsedAmount === balance ? SOFT : c.surface }]}
+                >
+                  <Text style={[nw.quickText, { color: parsedAmount === balance ? c.primary : c.text }]}>All ₹{(balance ?? 0).toLocaleString('en-IN')}</Text>
+                </TouchableOpacity>
+              )}
+            </View>
 
+            <Text style={[nw.fieldLabel, { color: c.text, marginTop: 18 }]}>Pay to</Text>
             {loadingDetails ? (
-              <ActivityIndicator size="small" color={c.primary} style={{ marginVertical: tokens.spacing4 }} />
+              <ActivityIndicator size="small" color={c.primary} style={{ marginVertical: 16 }} />
             ) : paymentDetails.length === 0 ? (
-              <View style={[confirmModalStyles.noDetailsBox, { borderColor: c.warning + '44', backgroundColor: c.warning + '0a' }]}>
-                <Text style={[confirmModalStyles.noDetailsText, { color: c.warning }]}>{t('walletScreen.noPaymentMethodsFound')}</Text>
-                <Text style={[confirmModalStyles.noDetailsSub, { color: c.textSecondary }]}>{t('walletScreen.addOneInPayment')}</Text>
+              <View style={[nw.card, { borderColor: c.warning + '66', backgroundColor: c.warning + '14', marginTop: 8 }]}>
+                <Text style={{ color: c.warning, fontWeight: '700', textAlign: 'center' }}>{t('walletScreen.noPaymentMethodsFound')}</Text>
               </View>
             ) : (
-              <View style={confirmModalStyles.pdList}>
-                {paymentDetails
-                  .filter((d) => d.status === 'verified')
-                  .map((detail) => (
-                    <TouchableOpacity
-                      key={detail.id}
-                      style={[
-                        confirmModalStyles.pdItem,
-                        { borderColor: c.border, backgroundColor: selectedPaymentDetailId === detail.id ? c.primary + '12' : 'transparent' },
-                      ]}
-                      onPress={() => { setSelectedPaymentDetailId(detail.id); setPayoutError(''); }}
-                    >
-                      <Ionicons
-                        name={detail.payoutMethod === 'upi' ? 'at' : 'card-outline'}
-                        size={16}
-                        color={selectedPaymentDetailId === detail.id ? c.primary : c.textSecondary}
-                      />
-                      <View style={{ flex: 1, marginLeft: tokens.spacing2 }}>
-                        <Text style={[confirmModalStyles.pdValue, { color: c.text }]}>
-                          {detail.payoutMethod === 'upi' ? detail.displayValue : `A/c ${detail.displayValue}`}
-                        </Text>
-                        {detail.payoutMethod === 'bank_transfer' && detail.bankName && (
-                          <Text style={[confirmModalStyles.pdBank, { color: c.textSecondary }]}>{detail.bankName}</Text>
-                        )}
-                      </View>
-                      {selectedPaymentDetailId === detail.id && (
-                        <Ionicons name="checkmark-circle" size={18} color={c.primary} />
-                      )}
-                    </TouchableOpacity>
-                  ))}
-                {paymentDetails.filter((d) => d.status === 'verified').length === 0 && (
-                  <Text style={[confirmModalStyles.noVerified, { color: c.textTertiary }]}>{t('walletScreen.noVerifiedPaymentMethods')}</Text>
-                )}
-              </View>
+              paymentDetails.map((detail) => {
+                const verified = detail.status === 'verified';
+                const selected = selectedPaymentDetailId === detail.id;
+                return (
+                  <TouchableOpacity
+                    key={detail.id}
+                    disabled={!verified}
+                    onPress={() => { setSelectedPaymentDetailId(detail.id); setPayoutError(''); }}
+                    style={[nw.payOption, { borderColor: selected ? c.primary : c.border, borderWidth: selected ? 2 : 1, backgroundColor: selected ? SOFT : c.surface, opacity: verified ? 1 : 0.75 }]}
+                  >
+                    <View style={[nw.radio, { borderColor: selected ? c.primary : c.border }]}>
+                      {selected && <View style={[nw.radioDot, { backgroundColor: c.primary }]} />}
+                    </View>
+                    <Ionicons name={detail.payoutMethod === 'upi' ? 'phone-portrait-outline' : 'business-outline'} size={16} color={c.textSecondary} style={{ marginRight: 8 }} />
+                    <View style={{ flex: 1 }}>
+                      <Text style={[nw.payTitle, { color: selected ? '#14201A' : c.text }]}>{detail.payoutMethod === 'upi' ? 'UPI' : detail.bankName ?? 'Bank'}</Text>
+                      <Text style={[nw.smallMuted, { color: c.textSecondary }]} numberOfLines={1}>
+                        {detail.payoutMethod === 'upi' ? detail.displayValue : `A/c ${detail.displayValue}`}
+                      </Text>
+                    </View>
+                    <View style={[nw.pill, { backgroundColor: verified ? '#DCEFE0' : '#FFF1C9' }]}>
+                      <View style={[nw.dot, { backgroundColor: verified ? '#00552F' : '#6E4700' }]} />
+                      <Text style={[nw.pillText, { color: verified ? '#00552F' : '#6E4700' }]}>{verified ? 'Verified' : 'Verification pending'}</Text>
+                    </View>
+                  </TouchableOpacity>
+                );
+              })
             )}
+            <TouchableOpacity
+              onPress={() => { setConfirmOpen(false); (navigation as any).navigate('PaymentDetails'); }}
+              style={{ marginTop: 12 }}
+            >
+              <Text style={{ color: c.primary, fontWeight: '700', fontSize: 13 }}>+ Add payment method</Text>
+            </TouchableOpacity>
 
-            {payoutError ? (
-              <Text style={[confirmModalStyles.errorText, { color: c.error }]}>{payoutError}</Text>
-            ) : null}
+            {payoutError ? <Text style={[nw.errorText, { color: c.error }]}>{payoutError}</Text> : null}
 
-            <View style={confirmModalStyles.actions}>
-              <TouchableOpacity
-                style={[confirmModalStyles.btn, confirmModalStyles.btnCancel, { borderColor: c.border }]}
-                onPress={() => setConfirmOpen(false)}
-              >
-                <Text style={[confirmModalStyles.btnCancelText, { color: c.textSecondary }]}>
-                  {t('common.cancel')}
-                </Text>
-              </TouchableOpacity>
-              <TouchableOpacity
-                style={[
-                  confirmModalStyles.btn,
-                  confirmModalStyles.btnConfirm,
-                  { backgroundColor: isValidAmount && selectedPaymentDetailId ? c.primary : c.textTertiary },
-                ]}
-                onPress={handleWithdraw}
-                disabled={!isValidAmount || !selectedPaymentDetailId || withdrawing}
-              >
-                {withdrawing ? (
-                  <ActivityIndicator size="small" color="#fff" />
-                ) : (
-                  <Text style={[confirmModalStyles.btnConfirmText, { color: '#fff' }]}>
-                    {t('wallet.confirm') ?? 'Withdraw'}
-                  </Text>
-                )}
-              </TouchableOpacity>
-            </View>
-          </View>
+            <Text style={[nw.smallMuted, { color: c.textSecondary, textAlign: 'center', marginTop: 24 }]}>
+              Usually reaches your account within 24 hours.
+            </Text>
+            <TouchableOpacity
+              style={[nw.submitBtn, { backgroundColor: isValidAmount && selectedPaymentDetailId ? c.primary : c.textTertiary }]}
+              onPress={handleWithdraw}
+              disabled={!isValidAmount || !selectedPaymentDetailId || withdrawing}
+              activeOpacity={0.85}
+            >
+              {withdrawing ? <ActivityIndicator size="small" color="#fff" /> : (
+                <Text style={nw.submitText}>{isValidAmount ? `Withdraw ₹${parsedAmount}` : 'Withdraw'}</Text>
+              )}
+            </TouchableOpacity>
+          </ScrollView>
         </View>
       </Modal>
 
@@ -1078,6 +1018,61 @@ export function WalletScreen() {
     </SafeAreaView>
   );
 }
+
+const nw = StyleSheet.create({
+  card: { borderWidth: 1, borderRadius: 16, padding: 14 },
+  balanceCard: { backgroundColor: '#0B3B27', borderRadius: 20, padding: 20, marginBottom: 14 },
+  balanceLabel: { color: '#C4D6CA', fontSize: 13 },
+  balanceAmount: { color: '#F1F5EE', fontSize: 40, fontWeight: '800', marginTop: 6 },
+  statsRow: { flexDirection: 'row', marginTop: 14 },
+  statLabel: { color: '#C4D6CA', fontSize: 11 },
+  statValue: { color: '#F1F5EE', fontSize: 14, fontWeight: '700', marginTop: 2 },
+  withdrawBtn: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, backgroundColor: '#F2B544', borderRadius: 12, height: 46, marginTop: 18 },
+  withdrawBtnText: { color: '#2B1D00', fontSize: 15, fontWeight: '800' },
+  minNote: { color: '#C4D6CA', fontSize: 11, textAlign: 'center', marginTop: 10 },
+  payoutRow: { flexDirection: 'row', alignItems: 'center', marginBottom: 18 },
+  payoutIcon: { width: 38, height: 38, borderRadius: 10, backgroundColor: '#E3EFE5', alignItems: 'center', justifyContent: 'center', marginRight: 10 },
+  payoutText: { fontSize: 14, fontWeight: '700', marginTop: 1 },
+  smallMuted: { fontSize: 11 },
+  pill: { flexDirection: 'row', alignItems: 'center', borderRadius: 999, paddingHorizontal: 8, paddingVertical: 3, gap: 4 },
+  dot: { width: 5, height: 5, borderRadius: 3 },
+  pillText: { fontSize: 10, fontWeight: '700' },
+  sectionTitle: { fontSize: 17, fontWeight: '800', marginBottom: 10 },
+  tierRow: { flexDirection: 'row', gap: 8, marginBottom: 20 },
+  tierCard: { flex: 1, borderWidth: 1, borderRadius: 12, padding: 10 },
+  tierCaption: { fontSize: 9, fontWeight: '800', letterSpacing: 0.4 },
+  tierName: { fontSize: 13, fontWeight: '700', marginTop: 3, marginBottom: 4 },
+  tierReward: { fontSize: 18, fontWeight: '800' },
+  tierPer: { fontSize: 10 },
+  tierRange: { fontSize: 10, marginTop: 4 },
+  filterPill: { height: 34, paddingHorizontal: 16, borderRadius: 999, borderWidth: 1, justifyContent: 'center' },
+  filterText: { fontSize: 13, fontWeight: '700' },
+  txRow: { flexDirection: 'row', alignItems: 'center', padding: 12, gap: 10 },
+  txIcon: { width: 32, height: 32, borderRadius: 9, alignItems: 'center', justifyContent: 'center' },
+  txTitle: { fontSize: 14, fontWeight: '700' },
+  txSub: { fontSize: 12, marginTop: 2 },
+  txAmount: { fontSize: 14, fontWeight: '800' },
+  txStatus: { fontSize: 11, fontWeight: '700', marginTop: 2 },
+  overlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.35)', justifyContent: 'flex-end' },
+  sheet: { maxHeight: '92%', borderTopLeftRadius: 24, borderTopRightRadius: 24 },
+  handle: { alignSelf: 'center', width: 40, height: 4, borderRadius: 2, backgroundColor: '#C9CCC5', marginBottom: 14 },
+  sheetHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 16 },
+  sheetTitle: { fontSize: 20, fontWeight: '800' },
+  fieldLabel: { fontSize: 12, fontWeight: '700', marginBottom: 6 },
+  amountBox: { flexDirection: 'row', alignItems: 'center', borderWidth: 2, borderRadius: 14, paddingHorizontal: 14, height: 56 },
+  amountRupee: { fontSize: 24, fontWeight: '800', marginRight: 4 },
+  amountInput: { flex: 1, fontSize: 24, fontWeight: '800', padding: 0 },
+  errorText: { fontSize: 12, fontWeight: '600', marginTop: 6 },
+  quickRow: { flexDirection: 'row', gap: 8, marginTop: 14 },
+  quickChip: { flex: 1, height: 40, borderRadius: 12, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
+  quickText: { fontSize: 13, fontWeight: '700' },
+  payOption: { flexDirection: 'row', alignItems: 'center', borderRadius: 14, padding: 12, marginTop: 8 },
+  radio: { width: 20, height: 20, borderRadius: 10, borderWidth: 2, alignItems: 'center', justifyContent: 'center', marginRight: 10 },
+  radioDot: { width: 10, height: 10, borderRadius: 5 },
+  payTitle: { fontSize: 13, fontWeight: '700' },
+  submitBtn: { height: 50, borderRadius: 14, alignItems: 'center', justifyContent: 'center', marginTop: 10 },
+  submitText: { color: '#fff', fontSize: 15, fontWeight: '800' },
+});
 
 const styles = StyleSheet.create({
   container: { flex: 1 },

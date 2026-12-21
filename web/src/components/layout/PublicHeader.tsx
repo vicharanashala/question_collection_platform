@@ -47,6 +47,7 @@ export function PublicHeader({ onOpenMobileNav }: PublicHeaderProps = {}) {
     '/home': t('home.pageSubtitle'),
     '/home/ask': t('ask.pageSubtitle'),
     '/home/questions': t('mySubs.subtitle'),
+    '/home/wallet': t('walletUi.subtitle'),
   }
   const pageSubtitle = subtitles[pathname]
   const initials = user ? getInitials(user.name || '', user.mobileNumber) : '?'

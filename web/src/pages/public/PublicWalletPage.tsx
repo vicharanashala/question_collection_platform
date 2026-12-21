@@ -12,28 +12,18 @@
 import { useState, useEffect, useCallback, useMemo } from 'react'
 import { Link } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
-import { walletApi, getErrorMessage } from '@/api/client'
-import { Card, CardContent } from '@/components/ui/card'
+import { walletApi, questionApi, getErrorMessage } from '@/api/client'
 import { Button } from '@/components/ui/button'
-import { Tooltip, TooltipTrigger, TooltipContent, TooltipProvider } from '@/components/ui/tooltip'
-import {
-  Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter,
-} from '@/components/ui/dialog'
-import {
-  RefreshCw, CreditCard, Info, Filter as FilterIcon, X,
-  ArrowDownRight, ArrowUpRight, Clock, Wallet as WalletIcon,
-  Receipt, Loader2, Lock, AtSign, Building2, CheckCircle2,
-} from 'lucide-react'
-import { cn, formatINRFull, formatINRCompact } from '@/lib/utils'
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import { ArrowDown, ArrowUp, Building2, Info, Loader2, Receipt, Smartphone, X } from 'lucide-react'
+import { cn, formatINRFull } from '@/lib/utils'
 import { toast } from 'sonner'
-import i18n from '@/i18n'
+import { REWARD_TIERS } from '@/constants/public'
 import type { Transaction, PaymentDetail } from '@/types'
 
 // ─── Filter types ────────────────────────────────────────────────────────────
 
-type TxType = 'all' | 'credit' | 'debit'
 type TxSource = 'all' | 'reward' | 'withdrawal' | 'refund' | 'adjustment'
-type TxStatus = 'all' | 'pending' | 'completed' | 'failed' | 'reversed'
 
 const TX_STATUS_COLORS: Record<string, string> = {
   pending:   'bg-warning text-white',
@@ -68,22 +58,6 @@ const TX_TYPE_COLORS: Record<string, string> = {
   debit:  'text-destructive',
 }
 
-function formatRel(iso: string | null | undefined): string {
-  if (!iso) return ''
-  try {
-    const d = new Date(iso)
-    const now = new Date()
-    const diffH = Math.floor((now.getTime() - d.getTime()) / 3600000)
-    if (diffH < 1) return i18n.t('common.justNow')
-    if (diffH < 24) return i18n.t('common.hoursAgo', { count: diffH })
-    const days = Math.floor(diffH / 24)
-    if (days < 7) return i18n.t('common.daysAgo', { count: days })
-    return d.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })
-  } catch {
-    return ''
-  }
-}
-
 function formatDateTime(iso: string | null | undefined): string {
   if (!iso) return '—'
   try {
@@ -94,30 +68,6 @@ function formatDateTime(iso: string | null | undefined): string {
   } catch {
     return '—'
   }
-}
-
-// ─── Filter pill ─────────────────────────────────────────────────────────────
-
-interface FilterPillProps {
-  label: string
-  active: boolean
-  onClick: () => void
-}
-function FilterPill({ label, active, onClick }: FilterPillProps) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      className={cn(
-        'shrink-0 rounded-full border px-3 py-1 text-[11px] sm:text-[11px] sm:text-xs font-semibold transition-colors',
-        active
-          ? 'border-primary bg-primary text-white'
-          : 'border-border-subtle bg-surface text-text-secondary hover:border-emerald-300 dark:hover:border-emerald-700',
-      )}
-    >
-      {label}
-    </button>
-  )
 }
 
 // ─── Transaction detail dialog ───────────────────────────────────────────────
@@ -174,31 +124,27 @@ function Row({ label, value }: { label: string; value: React.ReactNode }) {
   )
 }
 
-// ─── Stat card ───────────────────────────────────────────────────────────────
-
-interface StatCardProps {
-  icon: React.ReactNode
-  label: string
-  value: string
-  tone: 'success' | 'primary' | 'warning' | 'muted'
+const FONT_HEADING = "font-['Plus_Jakarta_Sans',system-ui,sans-serif]"
+const PAGE_SIZE = 8
+const SOURCE_FILTERS: { key: TxSource; labelKey: string }[] = [
+  { key: 'all', labelKey: 'wallet.filterAll' },
+  { key: 'reward', labelKey: 'walletUi.rewards' },
+  { key: 'withdrawal', labelKey: 'walletUi.withdrawals' },
+  { key: 'adjustment', labelKey: 'walletUi.adjustments' },
+]
+const TX_PILL: Record<string, string> = {
+  completed: 'bg-[#DCEFE0] text-[#00552F] dark:bg-emerald-950/40 dark:text-emerald-300',
+  pending: 'bg-[#FFF1C9] text-[#6E4700] dark:bg-amber-950/40 dark:text-amber-300',
+  failed: 'bg-[#FCE4E1] text-[#8A1C13] dark:bg-rose-950/40 dark:text-rose-300',
+  reversed: 'bg-[#EFEDE4] text-[#3F4943] dark:bg-surface-variant dark:text-text-secondary',
 }
-function StatCard({ icon, label, value, tone }: StatCardProps) {
-  const palettes: Record<typeof tone, { bg: string; text: string; value: string }> = {
-    success: { bg: 'bg-success/10 border-success/20', text: 'text-success', value: 'text-success' },
-    primary: { bg: 'bg-primary/10 border-primary/20',  text: 'text-primary',  value: 'text-primary' },
-    warning: { bg: 'bg-warning/10 border-warning/25',  text: 'text-warning',  value: 'text-warning' },
-    muted:   { bg: 'bg-muted border-border-subtle',    text: 'text-text-tertiary', value: 'text-foreground' },
+
+function formatDate(iso: string): string {
+  try {
+    return new Date(iso).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })
+  } catch {
+    return ''
   }
-  const p = palettes[tone]
-  return (
-    <div className={cn('rounded-xl border p-3 lg:p-4', p.bg)}>
-      <div className={cn('flex h-7 w-7 items-center justify-center rounded-md bg-white/70 dark:bg-black/20 lg:h-9 lg:w-9', p.text)}>
-        {icon}
-      </div>
-      <p className={cn('mt-2 text-base sm:text-lg font-extrabold tabular-nums leading-none lg:text-lg sm:text-xl', p.value)}>{value}</p>
-      <p className="mt-1 text-[10px] font-bold uppercase tracking-wider text-text-tertiary lg:text-[11px] sm:text-xs">{label}</p>
-    </div>
-  )
 }
 
 // ─── Main page ───────────────────────────────────────────────────────────────
@@ -208,81 +154,49 @@ export function PublicWalletPage() {
   const [balance, setBalance] = useState<number | null>(null)
   const [minWithdrawal, setMinWithdrawal] = useState<number>(50)
   const [transactions, setTransactions] = useState<Transaction[]>([])
-  const [total, setTotal] = useState(0)
   const [loading, setLoading] = useState(true)
-  const [refreshing, setRefreshing] = useState(false)
-  const limit = 30
+  const [approved, setApproved] = useState(0)
+  const [payoutMethods, setPayoutMethods] = useState<PaymentDetail[]>([])
+  // Totals and the list come from the latest 100 transactions; the table pages through them locally.
+  const fetchLimit = 100
 
-  // Filters
-  const [filterType, setFilterType] = useState<TxType>('all')
   const [filterSource, setFilterSource] = useState<TxSource>('all')
-  const [filterStatus, setFilterStatus] = useState<TxStatus>('all')
-  const [showFilters, setShowFilters] = useState(false)
-
+  const [page, setPage] = useState(1)
   const [selectedTx, setSelectedTx] = useState<Transaction | null>(null)
 
   const fetchData = useCallback(async () => {
     try {
-      const [balRes, cfgRes, txRes] = await Promise.allSettled([
+      const [balRes, cfgRes, txRes, statsRes, detailsRes] = await Promise.allSettled([
         walletApi.getBalance(),
         walletApi.getWalletConfig(),
-        walletApi.getTransactions({ page: 1, limit }),
+        walletApi.getTransactions({ page: 1, limit: fetchLimit }),
+        questionApi.getMyStats(),
+        walletApi.getPaymentDetails(),
       ])
       if (balRes.status === 'fulfilled') setBalance(Number(balRes.value.balance ?? 0))
       if (cfgRes.status === 'fulfilled') setMinWithdrawal(Number(cfgRes.value.minWithdrawalAmount ?? 50))
-      if (txRes.status === 'fulfilled') {
-        setTransactions(txRes.value.transactions ?? [])
-        setTotal(txRes.value.total ?? 0)
-      }
+      if (txRes.status === 'fulfilled') setTransactions(txRes.value.transactions ?? [])
+      if (statsRes.status === 'fulfilled') setApproved(Number((statsRes.value as { totalApproved?: number }).totalApproved ?? 0))
+      if (detailsRes.status === 'fulfilled') setPayoutMethods(detailsRes.value)
     } catch (err) {
       toast.error(getErrorMessage(err, 'Failed to load wallet data.'))
     } finally {
       setLoading(false)
-      setRefreshing(false)
     }
   }, [])
 
   useEffect(() => { fetchData() }, [fetchData])
 
-  async function onRefresh() {
-    setRefreshing(true)
-    try {
-      const [balRes, txRes] = await Promise.allSettled([
-        walletApi.getBalance(),
-        walletApi.getTransactions({ page: 1, limit }),
-      ])
-      if (balRes.status === 'fulfilled') setBalance(Number(balRes.value.balance ?? 0))
-      if (txRes.status === 'fulfilled') {
-        setTransactions(txRes.value.transactions ?? [])
-        setTotal(txRes.value.total ?? 0)
-      }
-    } finally {
-      setRefreshing(false)
-    }
-  }
+  const filtered = useMemo(
+    () => transactions.filter((tx) => filterSource === 'all' || tx.source === filterSource || (filterSource === 'adjustment' && tx.source === 'refund')),
+    [transactions, filterSource],
+  )
+  const pages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE))
+  const pageItems = filtered.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE)
+  const showFrom = filtered.length === 0 ? 0 : (page - 1) * PAGE_SIZE + 1
+  const showTo = Math.min(page * PAGE_SIZE, filtered.length)
 
-  // ── Filtered list ──────────────────────────────────────────────────────
-  const filteredTransactions = useMemo(() => {
-    return transactions.filter((tx) => {
-      if (filterType !== 'all' && tx.type !== filterType) return false
-      if (filterSource !== 'all' && tx.source !== filterSource) return false
-      if (filterStatus !== 'all' && tx.status !== filterStatus) return false
-      return true
-    })
-  }, [transactions, filterType, filterSource, filterStatus])
-
-  const hasActiveFilters = filterType !== 'all' || filterSource !== 'all' || filterStatus !== 'all'
-
-  function clearFilters() {
-    setFilterType('all')
-    setFilterSource('all')
-    setFilterStatus('all')
-  }
-
-  // ── Quick stats ────────────────────────────────────────────────────────
-  // Calculated from the loaded transaction page (latest 30). The mobile app
-  // loads all pages so its totals are exhaustive; on the web we keep the
-  // same shape (totals over the visible window) to avoid an unbounded fetch.
+  // Totals over the loaded transactions.
   const totalEarned = useMemo(() =>
     transactions
       .filter((tx) => tx.type === 'credit' && tx.status === 'completed' && tx.source === 'reward')
@@ -293,43 +207,38 @@ export function PublicWalletPage() {
       .filter((tx) => tx.source === 'withdrawal' && tx.status === 'completed')
       .reduce((sum, tx) => sum + Number(tx.amount), 0),
     [transactions])
-  const pendingCount = useMemo(() =>
-    transactions.filter((tx) => tx.status === 'pending').length,
-    [transactions])
 
   const belowMin = (balance ?? 0) < minWithdrawal
-  const remainingToMin = Math.max(0, minWithdrawal - (balance ?? 0))
+  const tierIdx = (() => {
+    for (let i = REWARD_TIERS.length - 1; i >= 0; i--) if (approved >= REWARD_TIERS[i].min) return i
+    return 0
+  })()
+  const tierNames = [t('home.bronze'), t('home.silver'), t('home.gold')]
+  const primaryMethod = payoutMethods.find((d) => d.status === 'verified') ?? payoutMethods[0]
 
-  // ── Withdraw modal — mirrors mobile's WalletScreen confirm-withdraw sheet ──
+  // ── Withdraw modal ──
   const [withdrawOpen, setWithdrawOpen] = useState(false)
   const [withdrawAmount, setWithdrawAmount] = useState('')
   const [withdrawing, setWithdrawing] = useState(false)
-  const [paymentDetails, setPaymentDetails] = useState<PaymentDetail[]>([])
   const [selectedPaymentDetailId, setSelectedPaymentDetailId] = useState<string | null>(null)
   const [loadingDetails, setLoadingDetails] = useState(false)
   const [payoutError, setPayoutError] = useState('')
 
   const parsedAmount = parseFloat(withdrawAmount)
   const isValidAmount = !isNaN(parsedAmount) && parsedAmount >= minWithdrawal && parsedAmount <= (balance ?? 0)
-  const verifiedPaymentDetails = useMemo(
-    () => paymentDetails.filter((d) => d.status === 'verified'),
-    [paymentDetails],
-  )
 
   function resetWithdrawForm() {
     setWithdrawAmount('')
     setPayoutError('')
     setSelectedPaymentDetailId(null)
-    setPaymentDetails([])
   }
 
   async function loadPaymentDetails() {
     setLoadingDetails(true)
     try {
       const items = await walletApi.getPaymentDetails()
-      setPaymentDetails(items)
-      const verified = items.find((d) => d.status === 'verified')
-      setSelectedPaymentDetailId(verified?.id ?? null)
+      setPayoutMethods(items)
+      setSelectedPaymentDetailId(items.find((d) => d.status === 'verified')?.id ?? null)
     } catch {
       toast.error(t('wallet.loadPaymentDetailsError'))
     } finally {
@@ -348,7 +257,7 @@ export function PublicWalletPage() {
   }
 
   async function handleWithdraw() {
-    const selected = paymentDetails.find((d) => d.id === selectedPaymentDetailId)
+    const selected = payoutMethods.find((d) => d.id === selectedPaymentDetailId)
     if (!selected) {
       setPayoutError(t('wallet.paymentMethodRequired'))
       return
@@ -373,344 +282,245 @@ export function PublicWalletPage() {
 
   if (loading && balance === null) {
     return (
-      <div className="mx-auto flex max-w-5xl items-center justify-center py-20">
-        <Loader2 className="h-6 w-6 animate-spin text-emerald-500" />
+      <div className="mx-auto flex max-w-6xl items-center justify-center py-20">
+        <Loader2 className="h-6 w-6 animate-spin text-primary" />
       </div>
     )
   }
 
+  const quickAmounts = Array.from(
+    new Set([minWithdrawal, minWithdrawal * 2].filter((a) => a <= (balance ?? 0))),
+  )
+  const money = (n: number) => `₹${formatINRFull(n)}`
+  const chipClass = (active: boolean) => cn(
+    'h-10 rounded-xl border text-sm font-bold transition-colors',
+    active ? 'border-primary bg-[#E3EFE5] text-primary dark:bg-primary/20' : 'border-border-subtle bg-card text-foreground hover:border-primary/40',
+  )
+
   return (
-    <TooltipProvider delayDuration={200}>
-      <div className="mx-auto max-w-5xl space-y-5">
-        {/* ── Header ─────────────────────────────────────────────── */}
-        <div className="flex items-center justify-between">
-          <h2 className="text-lg sm:text-lg sm:text-xl font-bold text-foreground">{t('wallet.title')}</h2>
-          <div className="flex items-center gap-2">
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <button
-                  type="button"
-                  onClick={onRefresh}
-                  disabled={refreshing}
-                  className="flex h-9 w-9 items-center justify-center rounded-md text-text-secondary transition-colors hover:bg-emerald-50 hover:text-emerald-700 dark:hover:bg-emerald-950/40 dark:hover:text-emerald-300 disabled:opacity-50"
-                  aria-label={t('common.refresh')}
-                >
-                  <RefreshCw className={cn('h-4 w-4', refreshing && 'animate-spin')} />
-                </button>
-              </TooltipTrigger>
-              <TooltipContent>{t('common.refresh')}</TooltipContent>
-            </Tooltip>
-            <Link
-              to="/home/payment-methods"
-              className="flex items-center gap-1.5 rounded-full bg-emerald-500/12 px-3 py-1.5 text-[11px] sm:text-[11px] sm:text-xs font-bold text-emerald-700 transition-colors hover:bg-emerald-500/20 dark:bg-emerald-400/15 dark:text-emerald-300"
-            >
-              <CreditCard className="h-3.5 w-3.5" />
-              {t('profile.paymentMethods')}
-            </Link>
-          </div>
+    <>
+      <div className="mx-auto max-w-6xl space-y-5">
+        {/* Mobile title (the shared header shows it from md up) */}
+        <div className="md:hidden">
+          <h1 className={cn('text-2xl font-bold text-foreground', FONT_HEADING)}>{t('wallet.title')}</h1>
+          <p className="mt-0.5 text-[13px] text-text-secondary">{t('walletUi.subtitle')}</p>
         </div>
 
-        {/* ── Coming Soon Banner ────────────────────────────────── */}
         <div className="flex items-start gap-3 rounded-xl border border-warning/30 bg-warning/10 p-4 text-warning">
           <Info className="mt-0.5 h-5 w-5 shrink-0" />
           <div>
             <h3 className="text-sm font-bold">{t('wallet.comingSoonTitle')}</h3>
-            <p className="mt-1 text-xs opacity-90">
-              {t('wallet.comingSoonDesc')}
-            </p>
+            <p className="mt-1 text-xs opacity-90">{t('wallet.comingSoonDesc')}</p>
           </div>
         </div>
 
-        {/* ── Balance hero card ──────────────────────────────────── */}
-        <div className="overflow-hidden rounded-xl bg-gradient-to-br from-emerald-500 via-emerald-600 to-teal-700 p-5 text-white shadow-md dark:from-emerald-700 dark:via-emerald-800 dark:to-teal-900 lg:p-7">
-          <div className="flex items-start justify-between gap-3">
-            <div className="min-w-0">
-              <div className="flex items-center gap-1.5 text-[11px] sm:text-[11px] sm:text-xs font-semibold uppercase tracking-wider opacity-90">
-                <WalletIcon className="h-3.5 w-3.5" />
-                {t('wallet.availableBalance')}
-              </div>
-              <p className="mt-2 text-4xl font-extrabold tabular-nums leading-tight sm:text-5xl">
-                ₹{formatINRFull(balance ?? 0)}
-              </p>
-              <p className="mt-1 text-[11px] sm:text-[11px] sm:text-xs opacity-80">{t('wallet.currency')}</p>
-            </div>
-            <div className="shrink-0">
-              {belowMin ? (
-                <div className="flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-1.5 text-[11px] sm:text-[11px] sm:text-xs font-semibold backdrop-blur">
-                  <Info className="h-3.5 w-3.5 opacity-90" />
-                  {t('wallet.minToWithdraw', { amount: minWithdrawal.toLocaleString('en-IN') })}
+        {/* ── Balance + payout + tiers ── */}
+        <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)]">
+          <div className="relative overflow-hidden rounded-2xl bg-[#0B3B27] p-6 text-[#F1F5EE] sm:p-7">
+            <svg aria-hidden className="pointer-events-none absolute inset-x-0 bottom-0 h-32 w-full opacity-[0.12]" viewBox="0 0 640 160" preserveAspectRatio="none" fill="none">
+              <path d="M0 150C160 70 320 70 640 150" stroke="#CFE3D4" strokeWidth="2" />
+              <path d="M0 110C160 30 320 30 640 110" stroke="#CFE3D4" strokeWidth="2" />
+            </svg>
+            <div className="relative">
+              <p className="text-sm text-[#C4D6CA]">{t('wallet.availableBalance')}</p>
+              <p className={cn('mt-2 text-[44px] font-bold leading-none tabular-nums', FONT_HEADING)}>{money(balance ?? 0)}</p>
+              <div className="mt-5 flex gap-8">
+                <div>
+                  <p className="text-xs text-[#C4D6CA]">{t('walletUi.totalEarned')}</p>
+                  <p className="mt-0.5 text-base font-bold tabular-nums">{money(totalEarned)}</p>
                 </div>
-              ) : (
+                <div>
+                  <p className="text-xs text-[#C4D6CA]">{t('wallet.withdrawn')}</p>
+                  <p className="mt-0.5 text-base font-bold tabular-nums">{money(totalWithdrawn)}</p>
+                </div>
+              </div>
+              <div className="mt-6 flex flex-wrap items-center gap-4">
                 <button
                   type="button"
                   onClick={openWithdraw}
-                  className="flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-1.5 text-[11px] sm:text-[11px] sm:text-xs font-semibold backdrop-blur transition-colors hover:bg-white/25"
+                  className="inline-flex h-11 items-center gap-2 rounded-xl bg-[#F2B544] px-5 text-[15px] font-bold text-[#2B1D00] transition-colors hover:bg-[#f5c262] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/70"
                 >
-                  <ArrowUpRight className="h-3.5 w-3.5" />
-                  {t('wallet.withdraw')}
+                  <ArrowUp className="h-4 w-4" />
+                  {t('walletUi.withdrawMoney')}
                 </button>
+                <span className="text-[13px] text-[#C4D6CA]">{t('walletUi.minimum', { amount: money(minWithdrawal) })}</span>
+              </div>
+            </div>
+          </div>
+
+          <div className="space-y-5">
+            <div className="flex items-center gap-3 rounded-2xl border border-border-subtle bg-card p-4">
+              <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-[#E3EFE5] text-primary dark:bg-primary/20">
+                {primaryMethod?.payoutMethod === 'bank_transfer' ? <Building2 className="h-5 w-5" /> : <Smartphone className="h-5 w-5" />}
+              </span>
+              <div className="min-w-0 flex-1">
+                <p className="text-xs text-text-secondary">{t('wallet.payoutMethod')}</p>
+                <p className="truncate text-[15px] font-bold text-foreground">
+                  {primaryMethod
+                    ? primaryMethod.payoutMethod === 'upi'
+                      ? `UPI · ${primaryMethod.displayValue}`
+                      : `${primaryMethod.bankName ?? 'Bank'} · ${primaryMethod.displayValue}`
+                    : t('paymentMethods.emptyTitle')}
+                </p>
+              </div>
+              {primaryMethod?.status === 'verified' && (
+                <span className="hidden items-center gap-1 rounded-full bg-[#DCEFE0] px-2.5 py-1 text-xs font-bold text-[#00552F] sm:inline-flex dark:bg-emerald-950/40 dark:text-emerald-300">
+                  <span className="h-1.5 w-1.5 rounded-full bg-current" />
+                  {t('walletUi.verified')}
+                </span>
               )}
+              <Link to="/home/payment-methods" className="shrink-0 text-sm font-bold text-primary hover:underline">
+                {primaryMethod ? t('walletUi.manage') : t('walletUi.add')}
+              </Link>
             </div>
-          </div>
-        </div>
 
-        {/* ── Quick stats grid ───────────────────────────────────── */}
-        <div className="grid grid-cols-3 gap-3">
-          <StatCard
-            icon={<ArrowDownRight className="h-4 w-4" />}
-            label={t('wallet.earned')}
-            value={formatINRCompact(totalEarned)}
-            tone="success"
-          />
-          <StatCard
-            icon={<ArrowUpRight className="h-4 w-4" />}
-            label={t('wallet.withdrawn')}
-            value={formatINRCompact(totalWithdrawn)}
-            tone="primary"
-          />
-          <StatCard
-            icon={<Clock className="h-4 w-4" />}
-            label={t('status.pending')}
-            value={formatINRCompact(pendingCount)}
-            tone={pendingCount > 0 ? 'warning' : 'muted'}
-          />
-        </div>
-
-        {/* ── Withdraw info banner (when balance < min) ──────────── */}
-        {belowMin && (
-          <div className="flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs sm:text-xs sm:text-sm text-text-secondary dark:border-amber-900/50 dark:bg-amber-950/20">
-            <Lock className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
-            <p>
-              {t('wallet.earnMoreToUnlock', {
-                amount: remainingToMin.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }),
-              })}
-            </p>
-          </div>
-        )}
-
-        {/* ── Transaction history ────────────────────────────────── */}
-        <Card>
-          <CardContent className="space-y-3 p-4">
-            <div className="flex items-center justify-between">
-              <h3 className="text-sm sm:text-sm sm:text-base font-bold text-foreground">
-                {t('wallet.transactionHistory')}
-                {hasActiveFilters && (
-                  <span className="ml-1 text-xs sm:text-xs sm:text-sm font-semibold text-primary">
-                    ({filteredTransactions.length})
-                  </span>
-                )}
-              </h3>
-              <div className="flex items-center gap-1.5">
-                {hasActiveFilters && (
-                  <button
-                    type="button"
-                    onClick={clearFilters}
-                    className="text-[11px] sm:text-[11px] sm:text-xs font-semibold text-primary hover:underline"
-                  >
-                    {t('wallet.clearFilters')}
-                  </button>
-                )}
-                <Tooltip>
-                  <TooltipTrigger asChild>
-                    <button
-                      type="button"
-                      className="flex h-7 w-7 items-center justify-center rounded-md text-text-tertiary hover:bg-emerald-50 hover:text-emerald-700 dark:hover:bg-emerald-950/40 dark:hover:text-emerald-300"
-                      aria-label={t('publicWalletPage.aboutTransactions')}
+            <div className="rounded-2xl border border-border-subtle bg-card p-5">
+              <h2 className={cn('text-lg font-bold text-foreground', FONT_HEADING)}>{t('walletUi.rewardTier')}</h2>
+              <div className="mt-4 grid grid-cols-3 gap-3">
+                {REWARD_TIERS.map((tier, i) => {
+                  const current = i === tierIdx
+                  const caption = i < tierIdx ? t('walletUi.completed') : current ? t('walletUi.youreHere') : t('walletUi.next')
+                  return (
+                    <div
+                      key={tier.min}
+                      className={cn(
+                        'rounded-xl border p-3',
+                        current ? 'border-primary bg-[#E3EFE5] dark:bg-primary/15' : 'border-border-subtle bg-card',
+                      )}
                     >
-                      <Info className="h-4 w-4" />
-                    </button>
-                  </TooltipTrigger>
-                  <TooltipContent className="max-w-xs">
-                    {t('wallet.txTooltip')}
-                  </TooltipContent>
-                </Tooltip>
-                <button
-                  type="button"
-                  onClick={() => setShowFilters((v) => !v)}
-                  className={cn(
-                    'relative flex h-7 w-7 items-center justify-center rounded-md transition-colors',
-                    showFilters || hasActiveFilters
-                      ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300'
-                      : 'text-text-tertiary hover:bg-emerald-50 hover:text-emerald-700 dark:hover:bg-emerald-950/40 dark:hover:text-emerald-300',
-                  )}
-                  aria-label={t('publicWalletPage.toggleFilters')}
-                >
-                  <FilterIcon className="h-4 w-4" />
-                  {hasActiveFilters && (
-                    <span className="absolute -right-0.5 -top-0.5 h-2 w-2 rounded-full bg-primary" />
-                  )}
-                </button>
+                      <p className={cn('text-[10px] font-bold uppercase tracking-wide', current ? 'text-primary' : 'text-text-secondary')}>{caption}</p>
+                      <p className="mt-1 text-sm font-bold text-foreground">{tierNames[i]}</p>
+                      <p className="mt-1.5 text-foreground">
+                        <span className={cn('text-xl font-bold', FONT_HEADING)}>₹{tier.reward}</span>
+                        <span className="text-[11px] text-text-secondary"> {t('walletUi.perQuestion')}</span>
+                      </p>
+                      <p className="mt-1 text-[11px] text-text-secondary">{t('walletUi.approvedRange', { min: tier.min, max: tier.max })}</p>
+                    </div>
+                  )
+                })}
               </div>
             </div>
+          </div>
+        </div>
 
-            {showFilters && (
-              <div className="space-y-2 rounded-md border border-border-subtle bg-surface p-3 dark:bg-surface-variant/40">
-                <div>
-                  <p className="mb-1.5 text-[10px] font-bold uppercase tracking-wider text-text-tertiary">{t('wallet.filterByType')}</p>
-                  <div className="flex flex-wrap gap-1.5">
-                    {(['all', 'credit', 'debit'] as TxType[]).map((f) => (
-                      <FilterPill
-                        key={f}
-                        label={f === 'all' ? t('wallet.filterAll') : f === 'credit' ? t('wallet.credit') : t('wallet.debit')}
-                        active={filterType === f}
-                        onClick={() => setFilterType(f)}
-                      />
-                    ))}
-                  </div>
-                </div>
-                <div>
-                  <p className="mb-1.5 mt-2 text-[10px] font-bold uppercase tracking-wider text-text-tertiary">{t('wallet.filterBySource')}</p>
-                  <div className="flex flex-wrap gap-1.5">
-                    {(['all', 'reward', 'withdrawal', 'refund'] as TxSource[]).map((f) => (
-                      <FilterPill
-                        key={f}
-                        label={f === 'all' ? t('wallet.filterAll') : txSourceLabel(t, f)}
-                        active={filterSource === f}
-                        onClick={() => setFilterSource(f)}
-                      />
-                    ))}
-                  </div>
-                </div>
-                <div>
-                  <p className="mb-1.5 mt-2 text-[10px] font-bold uppercase tracking-wider text-text-tertiary">{t('wallet.filterByStatus')}</p>
-                  <div className="flex flex-wrap gap-1.5">
-                    {(['all', 'completed', 'pending', 'failed', 'reversed'] as TxStatus[]).map((f) => (
-                      <FilterPill
-                        key={f}
-                        label={f === 'all' ? t('wallet.filterAll') : txStatusLabel(t, f)}
-                        active={filterStatus === f}
-                        onClick={() => setFilterStatus(f)}
-                      />
-                    ))}
-                  </div>
-                </div>
-              </div>
-            )}
-
-            {/* Transactions list / empty state */}
-            {loading ? (
-              <div className="flex items-center justify-center py-8">
-                <Loader2 className="h-5 w-5 animate-spin text-emerald-500" />
-              </div>
-            ) : filteredTransactions.length === 0 ? (
-              <div className="py-10 text-center">
-                <Receipt className="mx-auto h-12 w-12 text-text-tertiary/60" strokeWidth={1.5} />
-                <p className="mt-3 text-xs sm:text-xs sm:text-sm font-bold text-foreground">
-                  {hasActiveFilters ? t('wallet.noMatchingTransactions') : t('wallet.noTransactions')}
-                </p>
-                <p className="mt-1 text-[11px] sm:text-[11px] sm:text-xs text-text-secondary">
-                  {hasActiveFilters
-                    ? t('wallet.noMatchingTransactionsDesc')
-                    : t('wallet.noTransactionsDesc')}
-                </p>
-                {hasActiveFilters && (
-                  <Button variant="outline" size="sm" onClick={clearFilters} className="mt-3">
-                    <X className="h-3.5 w-3.5" /> {t('wallet.clearFilters')}
-                  </Button>
-                )}
-              </div>
-            ) : (
-              <ul className="divide-y divide-border-subtle">
-                {filteredTransactions.map((tx) => (
-                  <li
-                    key={tx.id}
-                    className="cursor-pointer p-3 transition-colors hover:bg-emerald-50/40 dark:hover:bg-emerald-950/10"
-                    onClick={() => setSelectedTx(tx)}
-                  >
-                    <div className="flex items-start gap-3">
-                      <div className={cn(
-                        'flex h-9 w-9 shrink-0 items-center justify-center rounded-lg',
-                        tx.type === 'credit' ? 'bg-success/12 text-success' : 'bg-destructive/12 text-destructive',
-                      )}>
-                        {tx.type === 'credit'
-                          ? <ArrowDownRight className="h-4 w-4" />
-                          : <ArrowUpRight className="h-4 w-4" />}
-                      </div>
-                      <div className="min-w-0 flex-1">
-                        <div className="flex items-start justify-between gap-2">
-                          <div className="min-w-0">
-                            <p className="truncate text-xs sm:text-xs sm:text-sm font-semibold text-foreground">
-                              {txSourceLabel(t, tx.source)}
-                              {tx.status === 'pending' && (
-                                <span className="ml-1.5 text-[10px] font-bold uppercase tracking-wider text-warning">{t('wallet.statusPending')}</span>
-                              )}
-                              {tx.status === 'failed' && (
-                                <span className="ml-1.5 text-[10px] font-bold uppercase tracking-wider text-destructive">{t('wallet.statusFailed')}</span>
-                              )}
-                              {tx.status === 'reversed' && (
-                                <span className="ml-1.5 text-[10px] font-bold uppercase tracking-wider text-text-tertiary">{t('wallet.statusReversed')}</span>
-                              )}
-                            </p>
-                            <p className="mt-0.5 truncate text-[11px] sm:text-[11px] sm:text-xs text-text-secondary">
-                              {tx.description ?? formatRel(tx.createdAt)}
-                            </p>
-                          </div>
-                          <div className="shrink-0 text-right">
-                            <p className={cn('text-xs sm:text-xs sm:text-sm font-extrabold tabular-nums', TX_TYPE_COLORS[tx.type] ?? 'text-foreground')}>
-                              {tx.type === 'credit' ? '+' : '−'}₹{formatINRFull(Number(tx.amount))}
-                            </p>
-                            <p className="mt-0.5 text-[10px] text-text-tertiary">{formatRel(tx.createdAt)}</p>
-                          </div>
-                        </div>
-                      </div>
-                    </div>
-                  </li>
-                ))}
-              </ul>
-            )}
-
-            {/* Load more */}
-            {!loading && total > transactions.length && (
-              <div className="flex justify-center pt-1">
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={async () => {
-                    const nextPage = Math.floor(transactions.length / limit) + 1
-                    try {
-                      const res = await walletApi.getTransactions({ page: nextPage, limit })
-                      setTransactions((prev) => [...prev, ...(res.transactions ?? [])])
-                    } catch (err) {
-                      toast.error(getErrorMessage(err, 'Failed to load more.'))
-                    }
-                  }}
+        {/* ── Transactions ── */}
+        <div className="overflow-hidden rounded-2xl border border-border-subtle bg-card">
+          <div className="flex flex-col gap-3 p-5 sm:flex-row sm:items-center sm:justify-between">
+            <h2 className={cn('text-lg font-bold text-foreground', FONT_HEADING)}>{t('walletUi.transactions')}</h2>
+            <div className="-mx-1 flex gap-2 overflow-x-auto px-1">
+              {SOURCE_FILTERS.map((f) => (
+                <button
+                  key={f.key}
+                  type="button"
+                  onClick={() => { setFilterSource(f.key); setPage(1) }}
+                  className={cn(
+                    'h-9 shrink-0 rounded-full border px-4 text-sm font-bold transition-colors',
+                    filterSource === f.key
+                      ? 'border-[#14201A] bg-[#14201A] text-white dark:border-foreground dark:bg-foreground dark:text-background'
+                      : 'border-border-subtle bg-card text-foreground hover:border-primary/40',
+                  )}
                 >
-                  Load more ({total - transactions.length} remaining)
-                </Button>
-              </div>
-            )}
-          </CardContent>
-        </Card>
+                  {t(f.labelKey)}
+                </button>
+              ))}
+            </div>
+          </div>
 
-        <p className="text-center text-[11px] sm:text-[11px] sm:text-xs text-text-tertiary">{t('app.footer')}</p>
+          {pageItems.length === 0 ? (
+            <div className="border-t border-border-subtle py-12 text-center">
+              <Receipt className="mx-auto h-10 w-10 text-text-tertiary/60" strokeWidth={1.5} />
+              <p className="mt-3 text-sm font-bold text-foreground">{t('wallet.noTransactions')}</p>
+              <p className="mt-1 text-xs text-text-secondary">{t('wallet.noTransactionsDesc')}</p>
+            </div>
+          ) : (
+            <>
+              <div className="hidden grid-cols-[1.1fr_2.3fr_1.1fr_1.1fr_1fr] gap-4 border-y border-border-subtle bg-[#F6F5EF]/60 px-5 py-3 text-xs font-bold uppercase tracking-wide text-text-secondary md:grid dark:bg-surface-variant/40">
+                <span>{t('walletUi.colType')}</span>
+                <span>{t('walletUi.colDetails')}</span>
+                <span>{t('walletUi.colDate')}</span>
+                <span>{t('walletUi.colStatus')}</span>
+                <span className="text-right">{t('walletUi.colAmount')}</span>
+              </div>
+              <ul className="divide-y divide-border-subtle border-t border-border-subtle md:border-t-0">
+                {pageItems.map((tx) => {
+                  const credit = tx.type === 'credit'
+                  const amount = `${credit ? '+' : '−'}₹${formatINRFull(Number(tx.amount))}`
+                  const pill = (
+                    <span className={cn('inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-bold', TX_PILL[tx.status] ?? TX_PILL.reversed)}>
+                      <span className="h-1.5 w-1.5 rounded-full bg-current" aria-hidden="true" />
+                      {txStatusLabel(t, tx.status)}
+                    </span>
+                  )
+                  return (
+                    <li key={tx.id}>
+                      <button
+                        type="button"
+                        onClick={() => setSelectedTx(tx)}
+                        className="grid w-full grid-cols-[auto_1fr_auto] items-center gap-x-3 gap-y-1 px-4 py-4 text-left transition-colors hover:bg-surface-variant/40 md:grid-cols-[1.1fr_2.3fr_1.1fr_1.1fr_1fr] md:gap-4 md:px-5"
+                      >
+                        <span className="flex items-center gap-3">
+                          <span className={cn('flex h-8 w-8 shrink-0 items-center justify-center rounded-lg', credit ? 'bg-[#E3EFE5] text-primary dark:bg-primary/20' : 'bg-[#EFEDE4] text-foreground dark:bg-surface-variant')}>
+                            {credit ? <ArrowDown className="h-4 w-4" /> : <ArrowUp className="h-4 w-4" />}
+                          </span>
+                          <span className="hidden text-[15px] font-bold text-foreground md:inline">{txSourceLabel(t, tx.source)}</span>
+                        </span>
+                        <span className="min-w-0">
+                          <span className="block truncate text-[15px] font-bold text-foreground md:hidden">{txSourceLabel(t, tx.source)}</span>
+                          <span className="block truncate text-[13px] text-text-secondary md:text-sm">{tx.description ?? '—'}</span>
+                          <span className="mt-1 block text-xs text-text-tertiary md:hidden">{formatDate(tx.createdAt)}</span>
+                        </span>
+                        <span className="hidden text-sm text-text-secondary md:block">{formatDate(tx.createdAt)}</span>
+                        <span className="hidden md:block">{pill}</span>
+                        <span className="text-right">
+                          <span className={cn('block text-[15px] font-bold tabular-nums', credit ? 'text-primary' : 'text-foreground')}>{amount}</span>
+                          <span className="mt-1 inline-block md:hidden">{pill}</span>
+                        </span>
+                      </button>
+                    </li>
+                  )
+                })}
+              </ul>
+              <div className="flex items-center justify-between gap-3 border-t border-border-subtle px-5 py-4">
+                <span className="text-sm text-text-secondary">{t('walletUi.showing', { start: showFrom, end: showTo, total: filtered.length })}</span>
+                <div className="flex items-center gap-2">
+                  <Button variant="outline" disabled={page <= 1} onClick={() => setPage(page - 1)} className="h-10 rounded-xl px-4 font-bold">{t('walletUi.previous')}</Button>
+                  <Button variant="outline" disabled={page >= pages} onClick={() => setPage(page + 1)} className="h-10 rounded-xl px-4 font-bold">{t('walletUi.nextPage')}</Button>
+                </div>
+              </div>
+            </>
+          )}
+        </div>
       </div>
 
       <TxDetailDialog tx={selectedTx} open={selectedTx !== null} onClose={() => setSelectedTx(null)} />
 
-      {/* ── Withdraw confirmation dialog ─────────────────────────── */}
+      {/* ── Withdraw money ── */}
       <Dialog open={withdrawOpen} onOpenChange={(v) => !v && !withdrawing && setWithdrawOpen(false)}>
-        <DialogContent className="max-w-sm p-5 sm:p-6">
-          <DialogHeader className="items-center text-center">
-            <div className="flex h-14 w-14 items-center justify-center rounded-full bg-emerald-500/12 text-emerald-600 dark:text-emerald-400">
-              <ArrowUpRight className="h-6 w-6" />
-            </div>
-            <DialogTitle className="mt-2">{t('wallet.confirmWithdrawTitle')}</DialogTitle>
-          </DialogHeader>
-
-          <div className="space-y-4 py-1">
-            <div className="text-center">
-              <p className="text-[11px] font-bold uppercase tracking-wider text-text-tertiary">
-                {t('wallet.availableBalance')}
-              </p>
-              <p className="mt-1 text-xl sm:text-2xl font-extrabold tabular-nums text-foreground">
-                ₹{formatINRFull(balance ?? 0)}
-              </p>
-            </div>
-
+        <DialogContent hideCloseButton className="max-w-[420px] rounded-2xl p-6">
+          <div className="flex items-start justify-between gap-3">
             <div>
-              <div className="flex h-12 items-center gap-1.5 rounded-md border border-border-subtle bg-background px-3 focus-within:ring-2 focus-within:ring-emerald-500 focus-within:ring-offset-1 dark:focus-within:ring-offset-background">
-                <span className="text-base sm:text-base sm:text-lg font-bold text-text-secondary">₹</span>
+              <DialogTitle className={cn('text-xl font-bold text-foreground', FONT_HEADING)}>{t('walletUi.withdrawMoney')}</DialogTitle>
+              <p className="mt-1 text-xs text-text-secondary">
+                {t('walletUi.availableMin', { balance: money(balance ?? 0), min: money(minWithdrawal) })}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => !withdrawing && setWithdrawOpen(false)}
+              aria-label={t('common.close')}
+              className="rounded-full p-1.5 text-foreground hover:bg-surface-variant"
+            >
+              <X className="h-5 w-5" />
+            </button>
+          </div>
+
+          <div className="mt-4 space-y-4">
+            <div>
+              <label htmlFor="wd-amount" className="text-xs font-bold text-foreground">{t('walletUi.amount')}</label>
+              <div className="mt-1.5 flex h-14 items-center gap-1 rounded-xl border-2 border-primary/60 bg-[#E3EFE5]/60 px-3 focus-within:border-primary dark:bg-primary/10">
+                <span className={cn('text-2xl font-bold text-foreground', FONT_HEADING)}>₹</span>
                 <input
+                  id="wd-amount"
                   type="text"
                   inputMode="decimal"
                   placeholder={String(minWithdrawal)}
@@ -718,103 +528,99 @@ export function PublicWalletPage() {
                   onChange={(e) => setWithdrawAmount(e.target.value.replace(/[^0-9.]/g, ''))}
                   maxLength={8}
                   autoFocus
-                  className="h-full w-full bg-transparent border-0 p-0 text-base sm:text-base sm:text-lg font-bold outline-none focus:ring-0 focus:outline-none"
+                  className={cn('h-full w-full border-0 bg-transparent p-0 text-2xl font-bold text-foreground outline-none focus:outline-none focus:ring-0', FONT_HEADING)}
                 />
               </div>
               {!isValidAmount && withdrawAmount.length > 0 && (
-                <p className="mt-1.5 text-[11px] sm:text-[11px] sm:text-xs font-medium text-destructive">
+                <p className="mt-1.5 text-xs font-medium text-destructive">
                   {!isNaN(parsedAmount) && parsedAmount > (balance ?? 0)
                     ? t('wallet.exceedBalance')
                     : t('wallet.minWithdrawalError', { amount: minWithdrawal.toLocaleString('en-IN') })}
                 </p>
               )}
+              <div className="mt-3 grid grid-cols-3 gap-2">
+                {quickAmounts.map((a) => (
+                  <button key={a} type="button" onClick={() => setWithdrawAmount(String(a))} className={chipClass(parsedAmount === a)}>
+                    ₹{a}
+                  </button>
+                ))}
+                {(balance ?? 0) > 0 && (
+                  <button type="button" onClick={() => setWithdrawAmount(String(balance ?? 0))} className={chipClass(parsedAmount === (balance ?? 0))}>
+                    {t('walletUi.all', { amount: money(balance ?? 0) })}
+                  </button>
+                )}
+              </div>
             </div>
 
             <div>
-              <p className="mb-2 text-[11px] font-bold uppercase tracking-wider text-text-tertiary">
-                {t('wallet.payoutMethod')}
-              </p>
-
+              <p className="text-xs font-bold text-foreground">{t('walletUi.payTo')}</p>
               {loadingDetails ? (
-                <div className="flex justify-center py-4">
-                  <Loader2 className="h-5 w-5 animate-spin text-emerald-500" />
-                </div>
-              ) : paymentDetails.length === 0 ? (
-                <div className="rounded-md border border-warning/30 bg-warning/10 p-3 text-center">
-                  <p className="text-xs sm:text-xs sm:text-sm font-bold text-warning">{t('paymentMethods.emptyTitle')}</p>
-                  <Link
-                    to="/home/payment-methods"
-                    className="mt-1 inline-block text-[11px] sm:text-[11px] sm:text-xs font-semibold text-emerald-700 underline dark:text-emerald-400"
-                    onClick={() => setWithdrawOpen(false)}
-                  >
+                <div className="flex justify-center py-4"><Loader2 className="h-5 w-5 animate-spin text-primary" /></div>
+              ) : payoutMethods.length === 0 ? (
+                <div className="mt-2 rounded-xl border border-warning/30 bg-warning/10 p-3 text-center">
+                  <p className="text-sm font-bold text-warning">{t('paymentMethods.emptyTitle')}</p>
+                  <Link to="/home/payment-methods" className="mt-1 inline-block text-xs font-semibold text-primary underline" onClick={() => setWithdrawOpen(false)}>
                     {t('profile.paymentMethods')}
                   </Link>
                 </div>
-              ) : verifiedPaymentDetails.length === 0 ? (
-                <p className="py-3 text-center text-[11px] sm:text-[11px] sm:text-xs italic text-text-tertiary">
-                  {t('wallet.paymentMethodNotVerified')}
-                </p>
               ) : (
-                <div className="space-y-2">
-                  {verifiedPaymentDetails.map((detail) => (
-                    <button
-                      key={detail.id}
-                      type="button"
-                      onClick={() => { setSelectedPaymentDetailId(detail.id); setPayoutError('') }}
-                      className={cn(
-                        'flex w-full items-center gap-2.5 rounded-md border p-3 text-left transition-colors',
-                        selectedPaymentDetailId === detail.id
-                          ? 'border-primary bg-primary/8'
-                          : 'border-border-subtle hover:border-emerald-300 dark:hover:border-emerald-700',
-                      )}
-                    >
-                      {detail.payoutMethod === 'upi'
-                        ? <AtSign className={cn('h-4 w-4 shrink-0', selectedPaymentDetailId === detail.id ? 'text-primary' : 'text-text-secondary')} />
-                        : <Building2 className={cn('h-4 w-4 shrink-0', selectedPaymentDetailId === detail.id ? 'text-primary' : 'text-text-secondary')} />}
-                      <div className="min-w-0 flex-1">
-                        <p className="truncate text-xs sm:text-xs sm:text-sm font-bold text-foreground">
-                          {detail.payoutMethod === 'upi' ? detail.displayValue : `A/c ${detail.displayValue}`}
-                        </p>
-                        {detail.payoutMethod === 'bank_transfer' && detail.bankName && (
-                          <p className="text-[11px] sm:text-[11px] sm:text-xs text-text-secondary">{detail.bankName}</p>
+                <div className="mt-2 space-y-2">
+                  {payoutMethods.map((detail) => {
+                    const verified = detail.status === 'verified'
+                    const selected = selectedPaymentDetailId === detail.id
+                    return (
+                      <button
+                        key={detail.id}
+                        type="button"
+                        disabled={!verified}
+                        onClick={() => { setSelectedPaymentDetailId(detail.id); setPayoutError('') }}
+                        className={cn(
+                          'flex w-full items-center gap-3 rounded-xl border p-3 text-left transition-colors',
+                          selected ? 'border-2 border-primary bg-[#E3EFE5]/60 dark:bg-primary/10' : 'border-border-subtle bg-card',
+                          !verified && 'cursor-not-allowed opacity-70',
                         )}
-                      </div>
-                      {selectedPaymentDetailId === detail.id && (
-                        <CheckCircle2 className="h-4 w-4 shrink-0 text-primary" />
-                      )}
-                    </button>
-                  ))}
+                      >
+                        <span className={cn('flex h-5 w-5 shrink-0 items-center justify-center rounded-full border-2', selected ? 'border-primary' : 'border-border')}>
+                          {selected && <span className="h-2.5 w-2.5 rounded-full bg-primary" />}
+                        </span>
+                        {detail.payoutMethod === 'upi' ? <Smartphone className="h-4 w-4 shrink-0 text-text-secondary" /> : <Building2 className="h-4 w-4 shrink-0 text-text-secondary" />}
+                        <span className="min-w-0 flex-1">
+                          <span className="block truncate text-sm font-bold text-foreground">
+                            {detail.payoutMethod === 'upi' ? 'UPI' : detail.bankName ?? 'Bank'}
+                          </span>
+                          <span className="block truncate text-xs text-text-secondary">
+                            {detail.payoutMethod === 'upi' ? detail.displayValue : `A/c ${detail.displayValue}`}
+                          </span>
+                        </span>
+                        <span className={cn(
+                          'inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-bold',
+                          verified ? 'bg-[#DCEFE0] text-[#00552F] dark:bg-emerald-950/40 dark:text-emerald-300' : 'bg-[#FFF1C9] text-[#6E4700] dark:bg-amber-950/40 dark:text-amber-300',
+                        )}>
+                          <span className="h-1.5 w-1.5 rounded-full bg-current" />
+                          {verified ? t('walletUi.verified') : t('walletUi.verificationPending')}
+                        </span>
+                      </button>
+                    )
+                  })}
                 </div>
               )}
             </div>
 
-            {payoutError && (
-              <p className="text-[11px] sm:text-[11px] sm:text-xs font-medium text-destructive">{payoutError}</p>
-            )}
+            {payoutError && <p className="text-xs font-medium text-destructive">{payoutError}</p>}
           </div>
 
-          <DialogFooter className="flex flex-row gap-3 space-x-0 sm:space-x-0 w-full pt-2">
-            <Button
-              variant="outline"
-              className="flex-1"
-              disabled={withdrawing}
-              onClick={() => setWithdrawOpen(false)}
-            >
+          <div className="mt-5 flex justify-end gap-3">
+            <Button variant="outline" disabled={withdrawing} onClick={() => setWithdrawOpen(false)} className="h-11 rounded-xl px-5 font-bold">
               {t('wallet.cancel')}
             </Button>
-            <Button
-              className="flex-1"
-              disabled={!isValidAmount || !selectedPaymentDetailId || withdrawing}
-              onClick={handleWithdraw}
-            >
-              {withdrawing ? <Loader2 className="h-4 w-4 animate-spin" /> : t('wallet.confirm')}
+            <Button disabled={!isValidAmount || !selectedPaymentDetailId || withdrawing} onClick={handleWithdraw} className="h-11 rounded-xl px-5 font-bold">
+              {withdrawing ? <Loader2 className="h-4 w-4 animate-spin" /> : t('walletUi.withdrawAmount', { amount: isValidAmount ? money(parsedAmount) : '' }).trim()}
             </Button>
-          </DialogFooter>
+          </div>
         </DialogContent>
       </Dialog>
-    </TooltipProvider>
+    </>
   )
 }
 
 export default PublicWalletPage
-
