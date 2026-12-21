@@ -109,6 +109,21 @@ export function PublicHeader({ onOpenMobileNav }: PublicHeaderProps = {}) {
         </button>
       </div>
       <div className="flex shrink-0 items-center gap-1 sm:gap-2">
+        {/* Theme and language live on the profile page on small screens to keep the header uncluttered.
+            Anveshan users get the theme toggle on every screen size, in place of notifications and leaderboard. */}
+        <button onClick={toggleTheme} className={`${isAnveshanUser ? 'flex' : 'hidden'} items-center justify-center rounded-md p-1.5 text-text-secondary hover:bg-surface-variant hover:text-foreground transition-colors`} aria-label={theme === 'dark' ? t('profile.themeLight') : t('profile.themeDark')} title={theme === 'dark' ? t('profile.themeLight') : t('profile.themeDark')}>
+          {theme === 'dark' ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+        </button>
+        {!isAnveshanUser && !darkBand && (
+          <button onClick={() => navigate('/home/leaderboard')} className="flex md:hidden items-center justify-center rounded-md p-1.5 text-text-secondary hover:bg-surface-variant hover:text-foreground transition-colors" aria-label={t('leaderboard.title')} title={t('leaderboard.title')}>
+            <Trophy className="h-4 w-4" />
+          </button>
+        )}
+        <button onClick={() => setLanguageOpen(true)} className="hidden sm:flex h-10 items-center gap-2 rounded-xl border border-border-subtle bg-card px-3 text-sm text-foreground hover:bg-surface-variant transition-colors" aria-label={t('auth.selectLanguage')} title={t('auth.selectLanguage')}>
+          <Globe className="h-4 w-4 text-text-secondary" />
+          <span className="hidden md:inline">{nativeName}</span>
+          <ChevronDown className="hidden h-3.5 w-3.5 text-text-secondary md:inline" />
+        </button>
         {!isAnveshanUser && (
         <button onClick={() => navigate('/home/notifications')} className={cn("relative flex items-center justify-center rounded-md p-1.5 text-text-secondary hover:bg-surface-variant hover:text-foreground transition-colors md:h-10 md:w-10 md:rounded-xl md:border md:border-border-subtle md:bg-card md:text-foreground", darkBand && "max-md:h-10 max-md:w-10 max-md:rounded-xl max-md:border max-md:border-white/20 max-md:bg-white/10 max-md:text-[#F1F5EE] max-md:hover:bg-white/20 max-md:hover:text-white")} aria-label={t('notifications.title')} title={t('notifications.title')}>
           <Bell className="h-4 w-4" />
@@ -122,21 +137,6 @@ export function PublicHeader({ onOpenMobileNav }: PublicHeaderProps = {}) {
           )}
         </button>
         )}
-        {/* Theme and language live on the profile page on small screens to keep the header uncluttered.
-            Anveshan users get the theme toggle on every screen size, in place of notifications and leaderboard. */}
-        <button onClick={toggleTheme} className={`${isAnveshanUser ? 'flex' : 'hidden sm:flex'} items-center justify-center rounded-md p-1.5 text-text-secondary hover:bg-surface-variant hover:text-foreground transition-colors`} aria-label={theme === 'dark' ? t('profile.themeLight') : t('profile.themeDark')} title={theme === 'dark' ? t('profile.themeLight') : t('profile.themeDark')}>
-          {theme === 'dark' ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
-        </button>
-        {!isAnveshanUser && !darkBand && (
-          <button onClick={() => navigate('/home/leaderboard')} className="flex md:hidden items-center justify-center rounded-md p-1.5 text-text-secondary hover:bg-surface-variant hover:text-foreground transition-colors" aria-label={t('leaderboard.title')} title={t('leaderboard.title')}>
-            <Trophy className="h-4 w-4" />
-          </button>
-        )}
-        <button onClick={() => setLanguageOpen(true)} className="hidden sm:flex h-10 items-center gap-2 rounded-xl border border-border-subtle bg-card px-3 text-sm text-foreground hover:bg-surface-variant transition-colors" aria-label={t('auth.selectLanguage')} title={t('auth.selectLanguage')}>
-          <Globe className="h-4 w-4 text-text-secondary" />
-          <span className="hidden md:inline">{nativeName}</span>
-          <ChevronDown className="hidden h-3.5 w-3.5 text-text-secondary md:inline" />
-        </button>
         
         <div className={cn("relative", darkBand && "max-md:hidden")} ref={menuRef}>
           <button onClick={() => setProfileOpen((o) => !o)} className="flex items-center gap-2 rounded-md p-1.5 hover:bg-surface-variant transition-colors">
@@ -156,6 +156,10 @@ export function PublicHeader({ onOpenMobileNav }: PublicHeaderProps = {}) {
                 </Link>
               </div>
               <div className="border-t border-border-subtle py-1">
+                <button onClick={toggleTheme} className="flex w-full items-center gap-2.5 px-3 py-2 text-xs sm:text-sm text-foreground hover:bg-accent transition-colors">
+                  {theme === 'dark' ? <Sun className="h-4 w-4 text-text-tertiary" /> : <Moon className="h-4 w-4 text-text-tertiary" />}
+                  {theme === 'dark' ? t('profile.themeLight') : t('profile.themeDark')}
+                </button>
                 <button onClick={handleLogout} className="flex w-full items-center gap-2.5 px-3 py-2 text-xs sm:text-xs sm:text-sm text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/30 transition-colors">
                   <LogOut className="h-4 w-4" />
                   {t('profile.signOut')}

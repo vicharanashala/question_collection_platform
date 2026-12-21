@@ -11,14 +11,12 @@ import {
   Bell,
   HelpCircle,
   LifeBuoy,
-  LogOut,
   FilePenLine,
   type LucideIcon,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useAuth } from "@/context/AuthContext";
 import { questionApi } from "@/api/client";
-import { SignOutDialog } from "@/components/SignOutDialog";
 import { ANVESHAN_TAGLINE, RAISE_TICKET_URL, REWARD_TIERS } from "@/constants/public";
 import { useQuestionDraft } from "@/hooks/useQuestionDraft";
 import { useUnreadNotifications } from "@/hooks/useUnreadNotifications";
@@ -62,7 +60,6 @@ export function PublicSidebar() {
   const { user } = useAuth();
   const isAnveshanUser = !!user?.isAnveshanUser;
   const showPayments = canAccessPayments(user);
-  const [logoutConfirmOpen, setLogoutConfirmOpen] = useState(false);
   const { hasDraft } = useQuestionDraft();
   const unread = useUnreadNotifications(pathname, !isAnveshanUser);
   const [approved, setApproved] = useState<number | null>(null);
@@ -146,12 +143,12 @@ export function PublicSidebar() {
               onClick={(e) => {
                 if (isWallet) e.preventDefault();
               }}
-              className={cn(itemClass(isActive), isWallet && "pointer-events-none opacity-50")}
+              className={cn(itemClass(isActive), isWallet && "pointer-events-none")}
             >
-              <Icon className="h-[18px] w-[18px] shrink-0" />
-              <span className="flex-1 truncate">{t(labelKey)}</span>
+              <Icon className={cn("h-[18px] w-[18px] shrink-0", isWallet && "opacity-50")} />
+              <span className={cn("flex-1 truncate", isWallet && "opacity-50")}>{t(labelKey)}</span>
               {isWallet && (
-                <span className="rounded bg-warning/10 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider text-warning">
+                <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider text-amber-800 dark:bg-amber-950/50 dark:text-amber-300">
                   {t("common.comingSoon")}
                 </span>
               )}
@@ -179,14 +176,6 @@ export function PublicSidebar() {
           <LifeBuoy className="h-[18px] w-[18px] shrink-0" />
           <span className="flex-1 truncate">{t("nav.support")}</span>
         </a>
-        <button
-          type="button"
-          onClick={() => setLogoutConfirmOpen(true)}
-          className={cn(itemClass(false), "w-full text-left hover:bg-rose-50 hover:text-rose-700 dark:hover:bg-rose-950/30")}
-        >
-          <LogOut className="h-[18px] w-[18px] shrink-0" />
-          <span className="flex-1 truncate">{t("profile.signOut")}</span>
-        </button>
       </nav>
 
       {/* Tier card */}
@@ -215,7 +204,6 @@ export function PublicSidebar() {
         </div>
       )}
 
-      <SignOutDialog open={logoutConfirmOpen} onOpenChange={setLogoutConfirmOpen} />
     </aside>
   );
 }
