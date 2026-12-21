@@ -372,6 +372,34 @@ const resources = {
         "payTo": "Pay to",
         "withdrawAmount": "Withdraw {{amount}}"
       },
+      "profileUi": {
+        "subtitle": "Your details help experts give better answers.",
+        "memberSince": "Member since {{date}}",
+        "approved": "Approved",
+        "rank": "Rank",
+        "tier": "tier",
+        "moreToTier": "{{count}} more to {{tier}}",
+        "language": "Language",
+        "comingSoon": "Coming soon",
+        "help": "Help",
+        "helpFaqs": "Help & FAQs",
+        "supportTickets": "Support tickets"
+      },
+      "paymentUi": {
+        "subtitle": "Where your withdrawals are sent.",
+        "banner": "Each method is verified with a ₹1 transaction, refunded once confirmed.",
+        "savedMethods": "Saved methods",
+        "usedForWithdrawals": "used for withdrawals",
+        "completeVerification": "Complete verification",
+        "holderPlaceholder": "As printed on passbook",
+        "accountPlaceholder": "9–18 digits",
+        "confirmAccount": "Confirm account number",
+        "reenterAccount": "Re-enter account number",
+        "ifscHint": "11 characters, on your cheque book",
+        "ifscPlaceholder": "e.g. SBIN0001234",
+        "bankName": "Bank name (optional)",
+        "bankPlaceholder": "e.g. State Bank of India"
+      },
       "ask": {
         "pageSubtitle": "An agriculture expert will review and answer it.",
         "yourQuestion": "Your question",
@@ -1460,6 +1488,7 @@ const resources = {
         "confirmAccountNumberPlaceholder": "Confirm account number",
         "bankNamePlaceholder": "Bank name (optional)",
         "addAndVerify": "Add & Verify",
+        "addAndVerifyShort": "Add & verify",
         "verificationChargeNote": "A ₹1 verification charge will be applied and refunded upon confirmation.",
         "statusInProgress": "Verification Pending",
         "statusFailed": "Failed",
