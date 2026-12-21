@@ -26,7 +26,7 @@ import {
 } from '@/utils/onDeviceAI'
 import { QuestionRejectedDialog } from '@/components/QuestionRejectedDialog'
 import { DuplicateFoundDialog, type DuplicateInfo } from '@/components/DuplicateFoundDialog'
-import { QuestionSubmittedDialog } from '@/components/QuestionSubmittedDialog'
+import { QuestionSubmittedView } from '@/components/QuestionSubmittedView'
 import {
   getQuestionDraft,
   saveQuestionDraft,
@@ -676,14 +676,6 @@ async function performSubmit(locationOverride?: SubmissionLocation, metaOverride
         onTryAnother={() => { setDuplicate(null); resetAll() }}
         onBackHome={() => { setDuplicate(null); navigate('/home') }}
       />
-      <QuestionSubmittedDialog
-        open={submitted}
-        onOpenChange={(open) => { if (!open) { setSubmitted(false); resetAll() } }}
-        onAskAnother={() => { setSubmitted(false); resetAll() }}
-        onViewSubmissions={() => { setSubmitted(false); navigate('/home/questions') }}
-        remainingToday={stats?.remainingToday}
-        dailyLimit={stats?.dailyLimit}
-      />
     </>
   )
 
@@ -717,6 +709,22 @@ if (activeTab !== 'question') {
 
   // ─── Question + details (single page, per the Figma "Ask a question" frames) ─
   const isAnveshan = !!user?.isAnveshanUser
+  // After a successful submit the page shows the confirmation in place of the form.
+  if (submitted) {
+    return (
+      <div className="mx-auto max-w-6xl pb-24 md:pb-6">
+        <QuestionSubmittedView
+          questionText={questionText}
+          tags={[cropType, ...domains, season].filter(Boolean)}
+          onAskAnother={() => { setSubmitted(false); resetAll() }}
+          onViewSubmissions={() => { setSubmitted(false); resetAll(); navigate('/home/questions') }}
+          onClose={() => { setSubmitted(false); resetAll(); navigate('/home') }}
+        />
+        {dialogs}
+        {milestoneModal}
+      </div>
+    )
+  }
   const maxMinutes = DEFAULT_MAX_RECORDING_MS / 60_000
   const locationText = [user?.block, user?.district, user?.state].filter(Boolean).join(', ')
   const submitDisabled = previewLoading || submitting || atLimit || blockedByAi || !questionText.trim()
