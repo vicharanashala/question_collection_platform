@@ -40,6 +40,8 @@ export function PublicBottomNav() {
   const visibleTabs = showWalletNav(user)
     ? tabs
     : tabs.map((tab) => (PAYMENT_ROUTES.includes(tab.to) ? helpTab : tab))
+  // The mobile Ask page has its own fixed Submit bar in place of the tab bar.
+  if (pathname === '/home/ask' && !user?.isAnveshanUser) return null
   const hasDedicatedHelpTab = visibleTabs.some((tab) => tab.to === '/home/faqs')
 
   return (

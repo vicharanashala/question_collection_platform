@@ -31,7 +31,7 @@ export function PublicHeader({ onOpenMobileNav }: PublicHeaderProps = {}) {
 
   const titles: Record<string, string> = {
     '/home': t('nav.home'),
-    '/home/ask': t('nav.submit'),
+    '/home/ask': t('nav.askQuestion'),
     '/home/questions': t('nav.submissions'),
     '/home/faqs': t('faq.title'),
     '/home/profile': t('nav.profile'),
@@ -43,12 +43,19 @@ export function PublicHeader({ onOpenMobileNav }: PublicHeaderProps = {}) {
     '/home/leaderboard': t('leaderboard.title'),
   }
   const pageTitle = titles[pathname]
+  const subtitles: Record<string, string> = {
+    '/home': t('home.pageSubtitle'),
+    '/home/ask': t('ask.pageSubtitle'),
+  }
+  const pageSubtitle = subtitles[pathname]
   const initials = user ? getInitials(user.name || '', user.mobileNumber) : '?'
   // Anveshan users do not use notifications or the leaderboard, so the header shows the theme toggle instead.
   const isAnveshanUser = !!user?.isAnveshanUser
   const unreadCount = useUnreadNotifications(pathname, !isAnveshanUser)
   // On small screens the home page (non-Anveshan) uses the Figma dark-green top band behind the header.
   const darkBand = pathname === '/home' && !isAnveshanUser
+  // The mobile Ask page draws its own back-arrow header, so the shared one is hidden below `md`.
+  const hideOnMobile = pathname === '/home/ask' && !isAnveshanUser
 
   useEffect(() => {
     function handleClick(e: MouseEvent) {
@@ -67,6 +74,7 @@ export function PublicHeader({ onOpenMobileNav }: PublicHeaderProps = {}) {
     <header
       className={cn(
         'relative z-30 flex h-14 items-center justify-between border-b border-border-subtle bg-white/80 backdrop-blur px-4 sm:px-6 md:h-[76px] md:bg-[#F6F5EF]/80 md:dark:bg-surface/80 md:px-8 dark:border-border-subtle dark:bg-surface/80',
+        hideOnMobile && 'max-md:hidden',
         darkBand && 'max-md:border-transparent max-md:bg-[#0B3B27] max-md:backdrop-blur-none dark:max-md:bg-[#0B3B27]',
       )}
     >
@@ -89,8 +97,8 @@ export function PublicHeader({ onOpenMobileNav }: PublicHeaderProps = {}) {
             <h1 className="truncate font-['Plus_Jakarta_Sans',system-ui,sans-serif] text-[28px] font-bold leading-tight text-foreground">
               {pageTitle}
             </h1>
-            {pathname === '/home' && (
-              <p className="truncate text-[15px] text-text-secondary">{t('home.pageSubtitle')}</p>
+            {pageSubtitle && (
+              <p className="truncate text-[15px] text-text-secondary">{pageSubtitle}</p>
             )}
           </div>
         )}
