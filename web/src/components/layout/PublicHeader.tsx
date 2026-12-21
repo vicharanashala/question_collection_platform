@@ -32,7 +32,7 @@ export function PublicHeader({ onOpenMobileNav }: PublicHeaderProps = {}) {
   const titles: Record<string, string> = {
     '/home': t('nav.home'),
     '/home/ask': t('nav.askQuestion'),
-    '/home/questions': t('nav.submissions'),
+    '/home/questions': t('mySubs.title'),
     '/home/faqs': t('faq.title'),
     '/home/profile': t('nav.profile'),
     '/home/wallet': t('nav.wallet'),
@@ -46,6 +46,7 @@ export function PublicHeader({ onOpenMobileNav }: PublicHeaderProps = {}) {
   const subtitles: Record<string, string> = {
     '/home': t('home.pageSubtitle'),
     '/home/ask': t('ask.pageSubtitle'),
+    '/home/questions': t('mySubs.subtitle'),
   }
   const pageSubtitle = subtitles[pathname]
   const initials = user ? getInitials(user.name || '', user.mobileNumber) : '?'
