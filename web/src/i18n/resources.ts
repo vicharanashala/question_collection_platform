@@ -335,6 +335,7 @@ const resources = {
         "yourRank": "Your rank",
         "ofFarmers": "of {{count}} farmers",
         "you": "You",
+        "withdraw": "Withdraw",
         "topTierUnlocked": "{{tier}} tier — highest rewards unlocked!",
         "greeting": {
           "morning": "Good morning",
@@ -458,6 +459,7 @@ const resources = {
         "reports": "Reports",
         "faqManagement": "FAQ Management",
         "askQuestion": "Ask a question",
+        "mySubmissions": "My submissions",
         "leaderboard": "Leaderboard",
         "notifications": "Notifications",
         "help": "Help & FAQs",

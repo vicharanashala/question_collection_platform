@@ -62,7 +62,7 @@ export function PublicHeader({ onOpenMobileNav }: PublicHeaderProps = {}) {
   }
 
   return (
-    <header className="relative z-30 flex h-14 items-center justify-between border-b border-border-subtle bg-white/80 backdrop-blur px-4 sm:px-6 md:h-[76px] md:bg-background/80 md:px-8 dark:border-border-subtle dark:bg-surface/80">
+    <header className="relative z-30 flex h-14 items-center justify-between border-b border-border-subtle bg-white/80 backdrop-blur px-4 sm:px-6 md:h-[76px] md:bg-[#F6F5EF]/80 md:dark:bg-surface/80 md:px-8 dark:border-border-subtle dark:bg-surface/80">
       <div className="flex min-w-0 items-center gap-1.5 sm:gap-2">
         {/* Hamburger — opens the mobile drawer. Hidden on `md` and above
             where the desktop sidebar is always visible. */}

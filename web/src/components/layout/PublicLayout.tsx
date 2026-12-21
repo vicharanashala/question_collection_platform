@@ -112,7 +112,7 @@ export function PublicLayout() {
   return (
     // Framer Motion animations in the public app follow the user's reduced-motion setting.
     <MotionConfig reducedMotion="user">
-    <div className="flex h-screen w-screen overflow-hidden bg-background">
+    <div className="flex h-screen w-screen overflow-hidden bg-[#F6F5EF] dark:bg-background">
       {/* Desktop sidebar (hidden on mobile) */}
       <div className="hidden md:flex h-full shrink-0">
         <PublicSidebar />

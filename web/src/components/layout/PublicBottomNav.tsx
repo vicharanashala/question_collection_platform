@@ -3,7 +3,7 @@ import { NavLink, useLocation } from 'react-router-dom'
 import { motion } from 'framer-motion'
 import { Home, MessageSquarePlus, Wallet, User, ListChecks, HelpCircle } from 'lucide-react'
 import { useAuth } from '@/context/AuthContext'
-import { canAccessPayments, PAYMENT_ROUTES } from '@/utils/paymentAccess'
+import { showWalletNav, PAYMENT_ROUTES } from '@/utils/paymentAccess'
 import { isPublicNavItemActive } from './publicNavActive'
 import { cn } from '@/lib/utils'
 import { useTranslation } from 'react-i18next'
@@ -37,7 +37,7 @@ export function PublicBottomNav() {
   const { pathname } = useLocation()
   const { t } = useTranslation()
   const { user } = useAuth()
-  const visibleTabs = canAccessPayments(user)
+  const visibleTabs = showWalletNav(user)
     ? tabs
     : tabs.map((tab) => (PAYMENT_ROUTES.includes(tab.to) ? helpTab : tab))
   const hasDedicatedHelpTab = visibleTabs.some((tab) => tab.to === '/home/faqs')

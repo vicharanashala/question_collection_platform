@@ -22,7 +22,7 @@ import { SignOutDialog } from "@/components/SignOutDialog";
 import { ANVESHAN_TAGLINE, RAISE_TICKET_URL, REWARD_TIERS } from "@/constants/public";
 import { useQuestionDraft } from "@/hooks/useQuestionDraft";
 import { useUnreadNotifications } from "@/hooks/useUnreadNotifications";
-import { canAccessPayments, PAYMENT_ROUTES } from "@/utils/paymentAccess";
+import { canAccessPayments, showWalletNav, PAYMENT_ROUTES } from "@/utils/paymentAccess";
 import logoMark from "@/assets/annadatha-mark.svg";
 import { isPublicNavItemActive } from "./publicNavActive";
 
@@ -37,7 +37,7 @@ interface NavItem {
 
 const mainItems: NavItem[] = [
   { to: "/home", labelKey: "nav.home", icon: Home, end: true },
-  { to: "/home/questions", labelKey: "nav.submissions", icon: ListChecks },
+  { to: "/home/questions", labelKey: "nav.mySubmissions", icon: ListChecks },
   { to: "/home/wallet", labelKey: "nav.wallet", icon: Wallet },
   { to: "/home/leaderboard", labelKey: "nav.leaderboard", icon: Trophy, hideForAnveshan: true },
   { to: "/home/notifications", labelKey: "nav.notifications", icon: Bell, hideForAnveshan: true },
@@ -84,7 +84,7 @@ export function PublicSidebar() {
 
   const items = mainItems.filter(
     (item) =>
-      (showPayments || !PAYMENT_ROUTES.includes(item.to)) &&
+      (showWalletNav(user) || !PAYMENT_ROUTES.includes(item.to)) &&
       !(isAnveshanUser && item.hideForAnveshan),
   );
 

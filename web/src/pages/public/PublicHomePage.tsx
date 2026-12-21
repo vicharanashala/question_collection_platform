@@ -26,9 +26,9 @@ import {
   Microscope,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { REWARD_TIERS, categoryLabel } from "@/constants/public";
+import { REWARD_TIERS } from "@/constants/public";
 import type { AgriEntityType, LeaderboardEntry, Question } from "@/types";
-import { canAccessPayments } from "@/utils/paymentAccess";
+import { canAccessPayments, showWalletNav } from "@/utils/paymentAccess";
 import { EditPublicProfileDialog } from "@/components/profile/EditPublicProfileDialog";
 import { AnveshanWelcomeModal } from "@/components/profile/AnveshanProfileModal";
 import { useRelativeTime } from "@/components/submissions/useRelativeTime";
@@ -67,14 +67,14 @@ interface StatTileProps {
 
 function StatTile({ icon, label, value, sub }: StatTileProps) {
   return (
-    <div className="flex items-center gap-3 rounded-2xl border border-border-subtle bg-card p-3.5 sm:gap-4 sm:p-4">
-      <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-primary/[0.1] text-primary">
+    <div className="flex items-center gap-3 rounded-2xl border border-border-subtle bg-card p-3.5 sm:p-4">
+      <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-primary/[0.1] text-primary">
         {icon}
       </div>
       <div className="min-w-0">
-        <p className="truncate text-xs text-text-secondary sm:text-sm">{label}</p>
+        <p className="text-[13px] leading-tight text-text-secondary sm:text-sm">{label}</p>
         <p className={cn("text-2xl font-bold leading-tight text-foreground", FONT_HEADING)}>{value}</p>
-        {sub && <p className="truncate text-[11px] text-text-tertiary sm:text-xs">{sub}</p>}
+        {sub && <p className="text-[11px] leading-tight text-text-tertiary sm:text-xs">{sub}</p>}
       </div>
     </div>
   );
@@ -165,6 +165,8 @@ export function PublicHomePage() {
   const [agriCountsLoading, setAgriCountsLoading] = useState(false);
   const isAnveshanUser = !!user?.isAnveshanUser;
   const showPayments = canAccessPayments(user);
+  // The wallet card is shown (dimmed, "coming soon") to every non-Anveshan user while wallet access stays locked.
+  const showWalletCard = showWalletNav(user);
   const [editWindowSec, setEditWindowSec] = useState<number>(0);
   // Only show the first-time Anveshan welcome modal if the user has never accepted any policy version yet.
   // Returning Anveshan users whose consentGiven was reset by a new policy publish see LegalReconsentModal instead.
@@ -291,7 +293,6 @@ export function PublicHomePage() {
   const name = user?.name?.split(" ")[0] || t("home.farmer");
   const isVerified = user?.verificationStatus === "verified";
 
-  const categoryText = user?.category ? categoryLabel(t, user.category) : null;
 
   const tierIdx = currentTierIndex(stats?.totalApproved ?? 0);
   const currentTier = TIER_DISPLAY[tierIdx];
@@ -309,7 +310,7 @@ export function PublicHomePage() {
   return (
     <div className="mx-auto max-w-6xl space-y-5 pb-20 sm:pb-6 lg:space-y-6 lg:pb-6">
       {/* ── Hero + wallet ── */}
-      <div className={cn("grid gap-4 lg:gap-5", showPayments && "lg:grid-cols-[1fr_340px]")}>
+      <div className={cn("grid gap-4 lg:gap-5", showWalletCard && "lg:grid-cols-[1fr_340px]")}>
         <div className="relative overflow-hidden rounded-2xl bg-[#0B3B27] p-5 text-[#F1F5EE] sm:p-7">
           <svg
             aria-hidden
@@ -332,12 +333,6 @@ export function PublicHomePage() {
                   {t("home.verifiedUser")}
                 </span>
               )}
-              {categoryText && (
-                <span className="inline-flex items-center gap-1 rounded-full bg-white/10 px-2.5 py-0.5 text-xs font-semibold text-[#F1F5EE]">
-                  <Sprout className="h-3.5 w-3.5" />
-                  {categoryText}
-                </span>
-              )}
             </div>
             <h2 className={cn("mt-3 max-w-md text-[28px] font-bold leading-tight sm:text-[32px]", FONT_HEADING)}>
               {t("home.heroHeadline")}
@@ -353,7 +348,7 @@ export function PublicHomePage() {
                 className="inline-flex h-11 items-center gap-2 rounded-xl bg-[#F2B544] px-5 text-[15px] font-bold text-[#2B1D00] transition-colors hover:bg-[#f5c262] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/70"
               >
                 <Mic className="h-4 w-4" />
-                {t("home.startAsking")}
+                {t("nav.askQuestion")}
               </button>
               {questionsLeft != null && (
                 <span className="text-sm text-[#C4D6CA]">
@@ -386,26 +381,47 @@ export function PublicHomePage() {
           </div>
         </div>
 
-        {showPayments && (
-          <div className="flex flex-col rounded-2xl border border-border-subtle bg-card p-5">
-            <div className="flex items-center justify-between">
-              <span className="text-sm text-text-secondary">{t("home.walletBalance")}</span>
-              {!isAnveshanUser && (
+        {showWalletCard && (
+          <div
+            aria-disabled="true"
+            className="relative flex flex-col rounded-2xl border border-border-subtle bg-card p-5"
+          >
+            <span className="absolute right-4 top-4 rounded-full bg-warning/10 px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-warning">
+              {t("common.comingSoon")}
+            </span>
+            <div className="pointer-events-none select-none opacity-50">
+              <div className="flex items-center gap-2">
+                <span className="text-sm text-text-secondary">{t("home.walletBalance")}</span>
                 <span className="rounded-full bg-surface-variant px-2.5 py-0.5 text-xs font-bold text-text-secondary">
                   {t(`home.${currentTier.key}`)}
                 </span>
-              )}
+              </div>
+              <p className={cn("mt-2 text-[40px] font-bold leading-none text-foreground", FONT_HEADING)}>
+                {`\u20B9${balance.toFixed(2)}`}
+              </p>
+              <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-surface-variant">
+                <div
+                  className="h-full rounded-full bg-primary transition-all duration-700"
+                  style={{ width: `${nextTier ? Math.min(100, (approved / nextTier.min) * 100) : 100}%` }}
+                />
+              </div>
+              <p className="mt-2 text-[13px] text-text-secondary">
+                {nextTier
+                  ? t("nav.approvalsToNext", {
+                      count: nextTier.min - approved,
+                      tier: t(`home.${TIER_DISPLAY[tierIdx + 1].key}`),
+                    })
+                  : t("nav.topTierReached")}
+              </p>
+              <div className="mt-6 flex gap-3">
+                <span className="flex h-11 flex-1 items-center justify-center rounded-xl bg-primary text-[15px] font-bold text-primary-foreground">
+                  {t("home.withdraw")}
+                </span>
+                <span className="flex h-11 flex-1 items-center justify-center rounded-xl border border-border-subtle text-[15px] font-bold text-foreground">
+                  {t("home.viewWallet")}
+                </span>
+              </div>
             </div>
-            <p className={cn("mt-2 text-[40px] font-bold leading-none text-foreground", FONT_HEADING)}>
-              {loading ? "..." : `\u20B9${balance.toFixed(2)}`}
-            </p>
-            <button
-              type="button"
-              onClick={() => navigate("/home/wallet")}
-              className="mt-auto h-11 rounded-xl border border-border-subtle text-[15px] font-bold text-foreground transition-colors hover:bg-surface-variant"
-            >
-              {t("home.viewWallet")}
-            </button>
           </div>
         )}
       </div>
@@ -436,7 +452,7 @@ export function PublicHomePage() {
             value={loading ? "..." : `${approved}`}
             sub={
               totalAsked
-                ? t("home.approvalRate", { percent: Math.round((approved / totalAsked) * 100) })
+                ? t("home.approvalRate", { percent: Math.min(100, Math.round((approved / totalAsked) * 100)) })
                 : undefined
             }
           />

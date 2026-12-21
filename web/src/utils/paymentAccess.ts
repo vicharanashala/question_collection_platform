@@ -8,3 +8,11 @@ export const PAYMENT_ROUTES = ['/home/wallet', '/home/payment-methods']
 export function canAccessPayments(_user: Pick<AuthUser, 'isAnveshanUser'> | null | undefined): boolean {
   return false
 }
+
+/**
+ * The Wallet nav entry is shown (dimmed, with a "coming soon" badge) to every non-Anveshan user,
+ * even though wallet pages stay locked by `canAccessPayments`.
+ */
+export function showWalletNav(user: Pick<AuthUser, 'isAnveshanUser'> | null | undefined): boolean {
+  return !user?.isAnveshanUser
+}
