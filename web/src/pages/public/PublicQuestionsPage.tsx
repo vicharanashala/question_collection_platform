@@ -24,7 +24,6 @@ const STATUS_TABS: { key: '' | 'pending' | 'approved' | 'rejected' | 'held' | 'm
   { key: 'moved_to_final', labelKey: 'submissions.published' },
 ]
 
-const FONT_HEADING = "font-['Plus_Jakarta_Sans',system-ui,sans-serif]"
 
 // Badge colours follow the Figma status pills.
 const STATUS_STYLE: Record<string, string> = {
@@ -79,17 +78,9 @@ export function PublicQuestionsPage() {
     <div className="mx-auto max-w-6xl space-y-5">
       {/* Title row. On md and above the shared header already shows the page title, so only the agri-entity submit button stays. */}
       <div className={cn('flex items-center justify-between gap-3', activeTab === 'question' && 'md:hidden')}>
-        <div className="md:hidden">
-          <h1 className={cn('text-2xl font-bold text-foreground', FONT_HEADING)}>{t('mySubs.title')}</h1>
-          <p className="mt-0.5 text-[13px] text-text-secondary">{t('mySubs.subtitle')}</p>
-        </div>
+        <p className="-mt-2 text-sm text-text-secondary md:hidden">{t('mySubs.subtitle')}</p>
         <div className="ml-auto flex items-center gap-2">
-          {activeTab === 'question' ? (
-            <Button onClick={() => navigate('/home/ask')} className="shrink-0 rounded-xl font-bold md:hidden" aria-label={t('nav.askQuestion')}>
-              <MessageSquarePlus className="h-4 w-4 sm:hidden" />
-              <span className="hidden sm:inline">{t('nav.askQuestion')}</span>
-            </Button>
-          ) : (
+          {activeTab !== 'question' && (
             <Button
               onClick={() => navigate(`/home/ask?tab=${activeTab}`)}
               className="shrink-0 rounded-xl font-bold"

@@ -6,6 +6,7 @@ import { useAuth } from '@/context/AuthContext'
 import { showWalletNav, PAYMENT_ROUTES } from '@/utils/paymentAccess'
 import { isPublicNavItemActive } from './publicNavActive'
 import { cn } from '@/lib/utils'
+import { isTabPage } from './mobileHeaderSlot'
 import { useTranslation } from 'react-i18next'
 
 
@@ -41,7 +42,8 @@ export function PublicBottomNav() {
     ? tabs
     : tabs.map((tab) => (PAYMENT_ROUTES.includes(tab.to) ? helpTab : tab))
   // The mobile Ask page has its own fixed Submit bar in place of the tab bar.
-  if (pathname === '/home/ask' && !user?.isAnveshanUser) return null
+  // As in the Figma mobile frames, inner pages (reached with a back arrow) have no tab bar.
+  if (!user?.isAnveshanUser && !isTabPage(pathname, false)) return null
   const hasDedicatedHelpTab = visibleTabs.some((tab) => tab.to === '/home/faqs')
 
   return (

@@ -17,7 +17,7 @@ import {
 import { cn } from "@/lib/utils";
 import { useAuth } from "@/context/AuthContext";
 import { questionApi } from "@/api/client";
-import { ANVESHAN_TAGLINE, RAISE_TICKET_URL, REWARD_TIERS } from "@/constants/public";
+import { ANVESHAN_TAGLINE, REWARD_TIERS } from "@/constants/public";
 import { useQuestionDraft } from "@/hooks/useQuestionDraft";
 import { useUnreadNotifications } from "@/hooks/useUnreadNotifications";
 import { canAccessPayments, showWalletNav, PAYMENT_ROUTES } from "@/utils/paymentAccess";
@@ -167,15 +167,10 @@ export function PublicSidebar() {
           <HelpCircle className="h-[18px] w-[18px] shrink-0" />
           <span className="flex-1 truncate">{t("nav.help")}</span>
         </NavLink>
-        <a
-          href={RAISE_TICKET_URL}
-          target="_blank"
-          rel="noopener noreferrer"
-          className={itemClass(false)}
-        >
+        <NavLink to="/home/reports" className={itemClass(pathname.startsWith("/home/reports"))}>
           <LifeBuoy className="h-[18px] w-[18px] shrink-0" />
           <span className="flex-1 truncate">{t("nav.support")}</span>
-        </a>
+        </NavLink>
       </nav>
 
       {/* Tier card */}

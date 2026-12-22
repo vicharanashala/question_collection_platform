@@ -158,7 +158,7 @@ function AddPaymentForm({ onSuccess }: AddPaymentFormProps) {
   )
 
   return (
-    <section className={cn('rounded-2xl border border-border-subtle bg-card p-6', ACTIONS_DISABLED && 'opacity-60')}>
+    <section className={cn('md:rounded-2xl md:border md:border-border-subtle md:bg-card md:p-6', ACTIONS_DISABLED && 'opacity-60')}>
       <h2 className={cn('text-xl font-bold text-foreground', FONT_HEADING)}>{t('paymentMethods.addFormTitle')}</h2>
 
       <div className="mt-4 flex gap-1 rounded-xl bg-[#EFEDE4] p-1 dark:bg-surface-variant">
@@ -322,12 +322,6 @@ export function PublicPaymentMethodsPage() {
 
   return (
     <div className="mx-auto max-w-6xl space-y-5">
-      {/* Mobile title (the shared header shows it from md up) */}
-      <div className="md:hidden">
-        <h1 className={cn('text-2xl font-bold text-foreground', FONT_HEADING)}>{t('profile.paymentMethods')}</h1>
-        <p className="mt-0.5 text-[13px] text-text-secondary">{t('paymentUi.subtitle')}</p>
-      </div>
-
       {ACTIONS_DISABLED && (
         <div className="flex items-start gap-3 rounded-xl border border-warning/30 bg-warning/10 p-4 text-warning">
           <AlertCircle className="mt-0.5 h-5 w-5 shrink-0" />
@@ -344,9 +338,9 @@ export function PublicPaymentMethodsPage() {
       </div>
 
       <div className="grid gap-5 lg:grid-cols-2 lg:items-start">
-        <section className="rounded-2xl border border-border-subtle bg-card p-6">
-          <h2 className={cn('text-xl font-bold text-foreground', FONT_HEADING)}>{t('paymentUi.savedMethods')}</h2>
-          <div className="mt-4">
+        <section className="rounded-2xl border border-border-subtle bg-card px-4 py-2 md:p-6">
+          <h2 className={cn('text-xl font-bold text-foreground max-md:hidden', FONT_HEADING)}>{t('paymentUi.savedMethods')}</h2>
+          <div className="md:mt-4">
             {loading ? (
               <div className="flex items-center justify-center py-10">
                 <Loader2 className="h-5 w-5 animate-spin text-primary" />

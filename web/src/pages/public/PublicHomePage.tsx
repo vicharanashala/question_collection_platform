@@ -29,7 +29,7 @@ import {
   ChevronRight,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { RAISE_TICKET_URL, REWARD_TIERS } from "@/constants/public";
+import { REWARD_TIERS } from "@/constants/public";
 import type { AgriEntityType, LeaderboardEntry, Question } from "@/types";
 import { canAccessPayments, showWalletNav } from "@/utils/paymentAccess";
 import { EditPublicProfileDialog } from "@/components/profile/EditPublicProfileDialog";
@@ -469,7 +469,7 @@ export function PublicHomePage() {
                   sub={t("home.guidesAnswers")}
                 />
                 <QuickAction
-                  href={RAISE_TICKET_URL}
+                  to="/home/reports"
                   icon={<LifeBuoy className="h-[18px] w-[18px]" />}
                   title={t("nav.support")}
                   sub={t("home.raiseTicket")}

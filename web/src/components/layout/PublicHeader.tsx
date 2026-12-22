@@ -11,6 +11,7 @@ import { useLanguage } from '@/hooks/useLanguage'
 import { LanguageSwitcher } from '@/components/LanguageSwitcher'
 import { SignOutDialog } from '@/components/SignOutDialog'
 import { ANVESHAN_TAGLINE } from '@/constants/public'
+import { MobilePageHeader } from './MobilePageHeader'
 
 interface PublicHeaderProps {
   /** Open the mobile drawer. Wired up by `PublicLayout`; only used on small screens. */
@@ -41,8 +42,9 @@ export function PublicHeader({ onOpenMobileNav }: PublicHeaderProps = {}) {
     '/home/privacy': t('profile.privacyPolicy'),
     '/home/notifications': t('notifications.title'),
     '/home/leaderboard': t('leaderboard.title'),
+    '/home/reports': t('nav.support'),
   }
-  const pageTitle = titles[pathname]
+  const pageTitle = titles[pathname] ?? (pathname.startsWith('/home/reports/') ? t('nav.support') : undefined)
   const subtitles: Record<string, string> = {
     '/home': t('home.pageSubtitle'),
     '/home/ask': t('ask.pageSubtitle'),
@@ -50,16 +52,20 @@ export function PublicHeader({ onOpenMobileNav }: PublicHeaderProps = {}) {
     '/home/wallet': t('walletUi.subtitle'),
     '/home/profile': t('profileUi.subtitle'),
     '/home/payment-methods': t('paymentUi.subtitle'),
+    '/home/notifications': t('pagesUi.notifSubtitle'),
+    '/home/leaderboard': t('pagesUi.lbSubtitle'),
+    '/home/faqs': t('pagesUi.helpSubtitle'),
+    '/home/reports': t('pagesUi.supportSubtitle'),
   }
-  const pageSubtitle = subtitles[pathname]
+  const pageSubtitle = subtitles[pathname] ?? (pathname.startsWith('/home/reports/') ? t('pagesUi.supportSubtitle') : undefined)
   const initials = user ? getInitials(user.name || '', user.mobileNumber) : '?'
   // Anveshan users do not use notifications or the leaderboard, so the header shows the theme toggle instead.
   const isAnveshanUser = !!user?.isAnveshanUser
   const unreadCount = useUnreadNotifications(pathname, !isAnveshanUser)
   // On small screens the home page (non-Anveshan) uses the Figma dark-green top band behind the header.
   const darkBand = pathname === '/home' && !isAnveshanUser
-  // The mobile Ask page draws its own back-arrow header, so the shared one is hidden below `md`.
-  const hideOnMobile = pathname === '/home/ask' && !isAnveshanUser
+  // Below `md` only Home uses this header; other pages get `MobilePageHeader`.
+  const hideOnMobile = pathname !== '/home'
 
   useEffect(() => {
     function handleClick(e: MouseEvent) {
@@ -75,6 +81,8 @@ export function PublicHeader({ onOpenMobileNav }: PublicHeaderProps = {}) {
   }
 
   return (
+    <>
+    <MobilePageHeader />
     <header
       className={cn(
         'relative z-30 flex h-14 items-center justify-between border-b border-border-subtle bg-white/80 backdrop-blur px-4 sm:px-6 md:h-[76px] md:bg-[#F6F5EF]/80 md:dark:bg-surface/80 md:px-8 dark:border-border-subtle dark:bg-surface/80',
@@ -188,5 +196,6 @@ export function PublicHeader({ onOpenMobileNav }: PublicHeaderProps = {}) {
       />
       <LanguageSwitcher open={languageOpen} onClose={() => setLanguageOpen(false)} />
     </header>
+    </>
   )
 }

@@ -8,6 +8,7 @@ import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import { useAuth } from '@/context/AuthContext'
+import { useTheme } from '@/context/ThemeContext'
 import { authApi, leaderboardApi, questionApi, userApi, getErrorMessage } from '@/api/client'
 import { canAccessPayments } from '@/utils/paymentAccess'
 import { Button } from '@/components/ui/button'
@@ -16,13 +17,10 @@ import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog'
 import { LinkEmailDialog } from '@/components/profile/LinkEmailDialog'
 import { LinkEmailButton } from '@/components/profile/LinkEmailButton'
 import { VerifiedEmail } from '@/components/profile/VerifiedEmail'
-import {
-  ChevronRight, LogOut, Flag, ShieldCheck, X, FileText, MessageSquarePlus,
-  HelpCircle, Globe, Bell, CreditCard, LifeBuoy, RefreshCw, BadgeCheck,
-} from 'lucide-react'
+import { ChevronRight, LogOut, Flag, ShieldCheck, X, FileText, MessageSquarePlus, HelpCircle, Globe, Bell, CreditCard, LifeBuoy, RefreshCw, BadgeCheck, Trophy, Sun, Moon } from 'lucide-react'
 import { LanguageSwitcher } from '@/components/LanguageSwitcher'
 import { toast } from 'sonner'
-import { REWARD_TIERS, RAISE_TICKET_URL, categoryLabel } from '@/constants/public'
+import { REWARD_TIERS, categoryLabel } from '@/constants/public'
 import { cn, getInitials } from '@/lib/utils'
 
 const FONT_HEADING = "font-['Plus_Jakarta_Sans',system-ui,sans-serif]"
@@ -39,9 +37,9 @@ function currentTierIndex(approved: number): number {
 
 function InfoCard({ title, children, className }: { title: string; children: ReactNode; className?: string }) {
   return (
-    <section className={cn('rounded-2xl border border-border-subtle bg-card p-5', className)}>
-      <h2 className={cn('text-lg font-bold text-foreground', FONT_HEADING)}>{title}</h2>
-      <div className="mt-2">{children}</div>
+    <section className={cn('md:rounded-2xl md:border md:border-border-subtle md:bg-card md:p-5', className)}>
+      <h2 className={cn('text-lg font-bold text-foreground max-md:mb-2 max-md:px-1 max-md:text-xs max-md:uppercase max-md:tracking-wide max-md:text-text-secondary', FONT_HEADING)}>{title}</h2>
+      <div className="max-md:rounded-2xl max-md:border max-md:border-border-subtle max-md:bg-card max-md:px-4 md:mt-2">{children}</div>
     </section>
   )
 }
@@ -101,6 +99,7 @@ export function PublicProfilePage() {
   const { t, i18n } = useTranslation()
   const { user, logout, updateUser } = useAuth()
   const navigate = useNavigate()
+  const { theme, toggleTheme } = useTheme()
 
   const showPayments = canAccessPayments(user)
   const [totalApproved, setTotalApproved] = useState<number>(0)
@@ -167,6 +166,12 @@ export function PublicProfilePage() {
     }
   }
 
+  const contactAdmin = () => {
+    const email = ((import.meta as any).env?.VITE_SUPPORT_EMAIL as string | undefined)?.trim()
+    if (!email) { toast.error(t('publicProfilePage.supportEmailNotConfigured')); return }
+    window.location.href = `mailto:${email}?subject=${encodeURIComponent('AnnaDatha Support')}`
+  }
+
   const handleLogout = () => {
     setLogoutOpen(false)
     logout()
@@ -182,28 +187,24 @@ export function PublicProfilePage() {
 
   return (
     <div className="mx-auto max-w-6xl pb-6">
-      {/* Mobile title (the shared header shows it from md up) */}
-      <div className="mb-4 md:hidden">
-        <h1 className={cn('text-2xl font-bold text-foreground', FONT_HEADING)}>{t('nav.profile')}</h1>
-        <p className="mt-0.5 text-[13px] text-text-secondary">{t('profileUi.subtitle')}</p>
-      </div>
-
       <div className="grid gap-5 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] lg:items-start">
         {/* ── Identity card ── */}
-        <section className="rounded-2xl border border-border-subtle bg-card p-6">
-          <div className="flex flex-col items-center text-center">
-            <div className={cn('flex h-24 w-24 items-center justify-center rounded-full bg-[#0B3B27] text-4xl font-bold text-[#F2B544]', FONT_HEADING)}>
+        <section className="rounded-2xl border border-border-subtle bg-card p-4 md:p-6">
+          <div className="flex items-center gap-3 md:flex-col md:gap-0 md:text-center">
+            <div className={cn('flex h-14 w-14 shrink-0 items-center justify-center rounded-full bg-[#0B3B27] text-xl font-bold text-[#F2B544] md:h-24 md:w-24 md:text-4xl', FONT_HEADING)}>
               {initials}
             </div>
-            <h1 className={cn('mt-3 flex items-center gap-2 text-[26px] font-bold leading-tight text-foreground max-md:text-2xl', FONT_HEADING)}>
+            <div className="min-w-0 md:contents">
+            <h2 className={cn('flex items-center gap-2 text-lg font-bold leading-tight text-foreground md:mt-3 md:text-[26px]', FONT_HEADING)}>
               <span className="truncate">{user.name || em}</span>
               {isVerified && <BadgeCheck className="h-5 w-5 shrink-0 text-primary" aria-label={t('status.verified')} />}
-            </h1>
+            </h2>
             {subtitleParts.length > 0 && <p className="mt-1 text-sm text-text-secondary">{subtitleParts.join(' · ')}</p>}
             {contactParts.length > 0 && <p className="text-sm text-text-secondary">{contactParts.join(' · ')}</p>}
             {!user.email && (
               <div className="mt-2"><LinkEmailButton onClick={() => setLinkEmailOpen(true)} /></div>
             )}
+            </div>
           </div>
 
           {!isAnveshanUser && (
@@ -222,7 +223,7 @@ export function PublicProfilePage() {
           )}
 
           {!isAnveshanUser && (
-            <div className="mt-5 border-t border-border-subtle pt-4">
+            <div className="mt-4 rounded-xl bg-[#F6F5EF] p-3 dark:bg-surface-variant/40 md:mt-5 md:rounded-none md:border-t md:border-border-subtle md:bg-transparent md:px-0 md:pb-0 md:pt-4 md:dark:bg-transparent">
               <div className="flex items-center justify-between text-sm">
                 <span className="font-bold text-foreground">{t(`home.${TIER_KEYS[tierIdx]}`)} {t('profileUi.tier')}</span>
                 <span className="text-text-secondary">
@@ -306,6 +307,7 @@ export function PublicProfilePage() {
             </InfoCard>
           )}
 
+          <div className="hidden md:contents">
           <InfoCard title={t('profile.preferences')}>
             <LinkRow icon={Globe} label={t('profileUi.language')} value={langLabel} onClick={() => setLanguageOpen(true)} />
             <LinkRow icon={Bell} label={t('nav.notifications')} onClick={() => navigate('/home/notifications')} isLast />
@@ -328,18 +330,14 @@ export function PublicProfilePage() {
             <LinkRow
               icon={LifeBuoy}
               label={t('profileUi.supportTickets')}
-              onClick={() => window.open(RAISE_TICKET_URL, '_blank', 'noopener,noreferrer')}
+              onClick={() => navigate('/home/reports')}
             />
             <LinkRow icon={Flag} label={t('report.title')} onClick={() => navigate('/home/reports')} />
             <LinkRow
               icon={MessageSquarePlus}
               label={t('profile.contactAdmin')}
               isLast
-              onClick={() => {
-                const email = ((import.meta as any).env?.VITE_SUPPORT_EMAIL as string | undefined)?.trim()
-                if (!email) { toast.error(t('publicProfilePage.supportEmailNotConfigured')); return }
-                window.location.href = `mailto:${email}?subject=${encodeURIComponent('AnnaDatha Support')}`
-              }}
+              onClick={contactAdmin}
             />
             <button
               type="button"
@@ -350,6 +348,28 @@ export function PublicProfilePage() {
               {t('profile.signOut')}
             </button>
           </InfoCard>
+          </div>
+
+          <div className="space-y-5 md:hidden">
+            <InfoCard title={t('profile.account')}>
+              <LinkRow icon={CreditCard} label={t('profile.paymentMethods')} badge={showPayments ? undefined : t('profileUi.comingSoon')} disabled={!showPayments} onClick={() => navigate('/home/payment-methods')} />
+              <LinkRow icon={Globe} label={t('profileUi.language')} value={langLabel} onClick={() => setLanguageOpen(true)} />
+              {!isAnveshanUser && <LinkRow icon={Bell} label={t('nav.notifications')} onClick={() => navigate('/home/notifications')} />}
+              {!isAnveshanUser && <LinkRow icon={Trophy} label={t('leaderboard.title')} onClick={() => navigate('/home/leaderboard')} />}
+              <LinkRow icon={theme === 'dark' ? Sun : Moon} label={t('profile.theme')} value={theme === 'dark' ? t('profile.themeDark') : t('profile.themeLight')} onClick={toggleTheme} isLast />
+            </InfoCard>
+            <InfoCard title={t('nav.support')}>
+              <LinkRow icon={HelpCircle} label={t('profileUi.helpFaqs')} onClick={() => navigate('/home/faqs')} newFeature="faq" />
+              <LinkRow icon={LifeBuoy} label={t('profileUi.supportTickets')} onClick={() => navigate('/home/reports')} />
+              <LinkRow icon={MessageSquarePlus} label={t('profile.contactAdmin')} onClick={contactAdmin} />
+              <LinkRow icon={FileText} label={t('profile.termsOfService')} onClick={() => navigate('/home/terms')} />
+              <LinkRow icon={ShieldCheck} label={t('profile.privacyPolicy')} onClick={() => navigate('/home/privacy')} isLast />
+            </InfoCard>
+            <button type="button" onClick={() => setLogoutOpen(true)} className="flex h-12 w-full items-center justify-center gap-2 rounded-2xl border border-[#F0C9C3] bg-card text-sm font-bold text-[#B42318] dark:border-rose-900/60 dark:text-rose-300">
+              <LogOut className="h-4 w-4" />
+              {t('profile.signOut')}
+            </button>
+          </div>
         </div>
       </div>
 

@@ -756,7 +756,7 @@ if (activeTab !== 'question') {
         </div>
       ) : (
         // Mobile header: back arrow, title and the daily-limit chip (the shared header is hidden here on small screens).
-        <div className="-mx-4 -mt-4 mb-4 flex items-center gap-3 bg-[#F6F5EF] px-4 py-3 sm:-mx-6 sm:-mt-6 sm:px-6 md:hidden dark:bg-background">
+        <div className="-mx-4 -mt-4 mb-4 flex h-14 items-center gap-3 border-b border-border-subtle bg-[#F6F5EF] px-4 sm:-mx-6 sm:-mt-6 sm:px-6 md:hidden dark:bg-background">
           <button type="button" onClick={() => navigate(-1)} aria-label={t('common.back')} className="-ml-1 flex h-9 w-9 items-center justify-center rounded-full text-foreground hover:bg-surface-variant">
             <ArrowLeft className="h-5 w-5" />
           </button>

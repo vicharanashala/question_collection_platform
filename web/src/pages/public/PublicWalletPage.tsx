@@ -300,12 +300,6 @@ export function PublicWalletPage() {
   return (
     <>
       <div className="mx-auto max-w-6xl space-y-5">
-        {/* Mobile title (the shared header shows it from md up) */}
-        <div className="md:hidden">
-          <h1 className={cn('text-2xl font-bold text-foreground', FONT_HEADING)}>{t('wallet.title')}</h1>
-          <p className="mt-0.5 text-[13px] text-text-secondary">{t('walletUi.subtitle')}</p>
-        </div>
-
         <div className="flex items-start gap-3 rounded-xl border border-warning/30 bg-warning/10 p-4 text-warning">
           <Info className="mt-0.5 h-5 w-5 shrink-0" />
           <div>
