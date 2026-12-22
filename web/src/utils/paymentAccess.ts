@@ -9,10 +9,8 @@ export function canAccessPayments(_user: Pick<AuthUser, 'isAnveshanUser'> | null
   return false
 }
 
-/**
- * The Wallet nav entry is shown (dimmed, with a "coming soon" badge) to every non-Anveshan user,
- * even though wallet pages stay locked by `canAccessPayments`.
- */
-export function showWalletNav(user: Pick<AuthUser, 'isAnveshanUser'> | null | undefined): boolean {
-  return !user?.isAnveshanUser
+// The Wallet nav entry and wallet cards are hidden for every user until payments launch. To bring
+// back the dimmed "coming soon" versions for non-Anveshan users, return !user?.isAnveshanUser.
+export function showWalletNav(_user: Pick<AuthUser, 'isAnveshanUser'> | null | undefined): boolean {
+  return false
 }

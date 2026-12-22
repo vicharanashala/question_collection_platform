@@ -314,13 +314,13 @@ export function PublicProfilePage() {
           </InfoCard>
 
           <InfoCard title={t('profile.account')}>
-            <LinkRow
-              icon={CreditCard}
-              label={t('profile.paymentMethods')}
-              badge={showPayments ? undefined : t('profileUi.comingSoon')}
-              disabled={!showPayments}
-              onClick={() => navigate('/home/payment-methods')}
-            />
+            {showPayments && (
+              <LinkRow
+                icon={CreditCard}
+                label={t('profile.paymentMethods')}
+                onClick={() => navigate('/home/payment-methods')}
+              />
+            )}
             <LinkRow icon={FileText} label={t('profile.termsOfService')} onClick={() => navigate('/home/terms')} />
             <LinkRow icon={ShieldCheck} label={t('profile.privacyPolicy')} onClick={() => navigate('/home/privacy')} isLast />
           </InfoCard>
@@ -352,7 +352,7 @@ export function PublicProfilePage() {
 
           <div className="space-y-5 md:hidden">
             <InfoCard title={t('profile.account')}>
-              <LinkRow icon={CreditCard} label={t('profile.paymentMethods')} badge={showPayments ? undefined : t('profileUi.comingSoon')} disabled={!showPayments} onClick={() => navigate('/home/payment-methods')} />
+              {showPayments && <LinkRow icon={CreditCard} label={t('profile.paymentMethods')} onClick={() => navigate('/home/payment-methods')} />}
               <LinkRow icon={Globe} label={t('profileUi.language')} value={langLabel} onClick={() => setLanguageOpen(true)} />
               {!isAnveshanUser && <LinkRow icon={Bell} label={t('nav.notifications')} onClick={() => navigate('/home/notifications')} />}
               {!isAnveshanUser && <LinkRow icon={Trophy} label={t('leaderboard.title')} onClick={() => navigate('/home/leaderboard')} />}
