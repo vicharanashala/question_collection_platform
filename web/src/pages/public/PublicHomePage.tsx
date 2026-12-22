@@ -352,12 +352,7 @@ export function PublicHomePage() {
       {/* ── Mobile layout (Figma "Home" mobile frame); md and above use the desktop layout below ── */}
       {!isAnveshanUser && (
         <div className="md:hidden">
-          <div
-            className={cn(
-              "-mx-4 -mt-4 bg-[#0B3B27] px-4 pt-1 sm:-mx-6 sm:-mt-6 sm:px-6",
-              showWalletCard ? "pb-16" : "pb-6",
-            )}
-          >
+          <div className="-mx-4 -mt-4 bg-[#0B3B27] px-4 pb-16 pt-1 sm:-mx-6 sm:-mt-6 sm:px-6">
             <p className="text-sm text-[#C4D6CA]">{greeting},</p>
             <div className="mt-0.5 flex flex-wrap items-center gap-x-2.5 gap-y-1">
               <h2 className={cn("text-[26px] font-bold leading-tight text-[#F1F5EE]", FONT_HEADING)}>
@@ -372,7 +367,7 @@ export function PublicHomePage() {
             </div>
           </div>
 
-          <div className={cn("relative space-y-5", showWalletCard ? "-mt-12" : "mt-5")}>
+          <div className="relative -mt-12 space-y-5">
             {showWalletCard && (
               <div
                 aria-disabled="true"
@@ -418,22 +413,34 @@ export function PublicHomePage() {
               </div>
             )}
 
-            <div className="rounded-2xl bg-[#0A4A30] p-5 text-white">
+            <div
+              className={cn(
+                "rounded-2xl p-5",
+                showWalletCard ? "bg-[#0A4A30] text-white" : "border border-border-subtle bg-card text-foreground shadow-sm",
+              )}
+            >
               <div className="flex items-center justify-between text-[13px] font-bold">
-                <span className="text-[#CFE3D4]">{t("home.today")}</span>
+                <span className={showWalletCard ? "text-[#CFE3D4]" : "text-text-secondary"}>{t("home.today")}</span>
                 {questionsLeft != null && (
                   <span>{t("home.leftOfLimit", { count: questionsLeft, limit: dailyLimit })}</span>
                 )}
               </div>
               <div className="mt-4 flex items-start gap-3">
-                <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-white text-[#0A4A30]">
+                <span
+                  className={cn(
+                    "flex h-11 w-11 shrink-0 items-center justify-center rounded-full",
+                    showWalletCard ? "bg-white text-[#0A4A30]" : "bg-[#E3EFE5] text-primary dark:bg-primary/20",
+                  )}
+                >
                   <Mic className="h-5 w-5" />
                 </span>
                 <div className="min-w-0">
                   <h3 className={cn("text-xl font-bold leading-snug", FONT_HEADING)}>
                     {t("home.heroHeadline")}
                   </h3>
-                  <p className="mt-0.5 text-sm text-[#CFE3D4]">{t("home.heroSubtitle")}</p>
+                  <p className={cn("mt-0.5 text-sm", showWalletCard ? "text-[#CFE3D4]" : "text-text-secondary")}>
+                    {t("home.heroSubtitle")}
+                  </p>
                 </div>
               </div>
               <button
