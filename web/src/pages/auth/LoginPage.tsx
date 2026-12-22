@@ -1,24 +1,25 @@
-import { useState, useEffect, useRef, type KeyboardEvent } from "react";
-import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
+import { useState, useEffect, useRef } from "react";
+import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { ANVESHAN_PLATFORM_URL, ANVESHAN_TAGLINE } from "@/constants/public";
 import { motion, AnimatePresence } from "framer-motion";
 import { authApi, getErrorMessage, setRegistrationToken } from "@/api/client";
 import { useAuth } from "@/context/AuthContext";
 import { useTheme } from "@/context/ThemeContext";
 import { Button } from "@/components/ui/button";
-import { Card } from "@/components/ui/card";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 import {
   Loader2,
   ArrowLeft,
-  CheckCircle,
+  ArrowRight,
+  Clock,
   Smartphone,
+  Mic,
   MicVocal,
   Languages,
-  Wallet,
-  BookOpen,
+  Globe,
+  CreditCard,
+  Landmark,
   Sun,
   Moon,
   Sprout,
@@ -28,7 +29,8 @@ import {
   AlertCircle,
   ExternalLink,
 } from "lucide-react";
-import { BrandLogo } from "@/components/BrandLogo";
+import markUrl from "@/assets/annadatha-mark-light.svg";
+import loginWavesUrl from "@/assets/login-waves.svg";
 import { LegalDocumentModal } from "@/components/ui/legal-document-modal";
 import { toast } from "sonner";
 import { useTranslation } from 'react-i18next';
@@ -74,19 +76,6 @@ function useCountdown(initial = 0) {
   return { secs, active, start, stop };
 }
 
-// ─── Decorative orb ────────────────────────────────────────────────────────
-
-function Orb({ className }: { className?: string }) {
-  return (
-    <div
-      className={cn(
-        "absolute rounded-full bg-[hsl(var(--primary))]/10 blur-3xl pointer-events-none",
-        className,
-      )}
-    />
-  );
-}
-
 // ─── Branding panel features ───────────────────────────────────────────────
 
 const LANGUAGES_FEATURE = {
@@ -97,21 +86,25 @@ const LANGUAGES_FEATURE = {
 
 const FEATURES = [
   {
-    icon: MicVocal,
-    heading: "Voice & Text Questions",
-    body: "Ask in your own language — Hindi, Tamil, Telugu, and 19 more Indian languages.",
+    icon: Mic,
+    heading: "Voice & text",
+    body: "Speak or type your question",
   },
   {
-    icon: Wallet,
-    heading: "Earn Rewards",
-    body: "Get points for every approved question. Withdraw earnings via UPI or bank.",
+    icon: Globe,
+    heading: "22 Indian languages",
+    body: "Hindi, Tamil, Telugu and more",
   },
   {
-    icon: BookOpen,
-    heading: "Expert Answers",
-    body: "Curated FAQ knowledge base built by agricultural experts and community moderators.",
+    icon: CreditCard,
+    heading: "Rewards for unique questions",
+    body: "₹1 to ₹10 per approved question",
   },
-  LANGUAGES_FEATURE,
+  {
+    icon: Landmark,
+    heading: "Paid to UPI or bank",
+    body: "Withdraw from ₹100",
+  },
 ];
 
 // Shown instead of FEATURES when the page is opened with ?isAnveshan=true.
@@ -139,6 +132,44 @@ const ANVESHAN_FEATURES = [
   LANGUAGES_FEATURE,
 ];
 
+// ─── Shared styling (AnnaDatha login design) ───────────────────────────────
+
+const FONT_HEADING = "font-['Plus_Jakarta_Sans',system-ui,sans-serif]";
+const PRIMARY_BUTTON =
+  "h-14 w-full gap-2 rounded-xl text-base font-bold sm:text-base";
+
+function formatCountdown(secs: number) {
+  return `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, "0")}`;
+}
+
+function ThemeToggle({
+  theme,
+  onToggle,
+  className,
+}: {
+  theme: string;
+  onToggle: () => void;
+  className?: string;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onToggle}
+      aria-label={`Switch to ${theme === "light" ? "dark" : "light"} mode`}
+      className={cn(
+        "flex h-11 w-11 items-center justify-center rounded-xl border transition-colors",
+        className,
+      )}
+    >
+      {theme === "light" ? (
+        <Moon className="h-[18px] w-[18px]" />
+      ) : (
+        <Sun className="h-[18px] w-[18px]" />
+      )}
+    </button>
+  );
+}
+
 // ─── Step 1: Mobile number ─────────────────────────────────────────────────
 
 function StepMobile({
@@ -146,47 +177,78 @@ function StepMobile({
   setMobile,
   loading,
   onSubmit,
+  onUseEmail,
 }: {
   mobile: string;
   setMobile: (v: string) => void;
   loading: boolean;
   onSubmit: (e: React.FormEvent) => void;
+  onUseEmail: () => void;
 }) {
   const { t } = useTranslation();
   return (
-    <form onSubmit={onSubmit} className="space-y-4">
-      <div className="space-y-1.5">
-        <label className="text-xs sm:text-sm font-medium text-[hsl(var(--text))]">{t('loginPhone.mobileNumber')}</label>
-        <div className="flex gap-1.5 sm:gap-2">
-          <div className="flex items-center rounded-lg border border-[hsl(var(--border-subtle))] bg-[hsl(var(--surface-variant))] px-3 sm:px-4 text-sm font-semibold text-[hsl(var(--text-secondary))]">
-            +91
-          </div>
-          <Input
-            type="tel"
-            inputMode="tel"
-            placeholder={t('loginPage.10DigitNumber')}
-            value={mobile}
-            onChange={(e) =>
-              setMobile(e.target.value.replace(/\D/g, "").slice(0, 10))
-            }
-            className="flex-1 text-sm sm:text-base font-medium"
-            maxLength={10}
-            autoComplete="tel"
-          />
+    <form onSubmit={onSubmit}>
+      <label
+        htmlFor="login-mobile"
+        className="mb-2 block text-sm font-bold text-[#14201A] dark:text-[hsl(var(--text))]"
+      >
+        {t('loginPhone.mobileNumber')}
+      </label>
+      <div className="flex h-[58px] overflow-hidden rounded-xl border border-[#E4E2D8] bg-white transition-shadow focus-within:border-primary focus-within:ring-4 focus-within:ring-primary/15 dark:border-[hsl(var(--border-subtle))] dark:bg-[hsl(var(--surface))]">
+        <div className="flex items-center border-r border-[#E4E2D8] bg-[#F1F5EE] px-5 text-base font-bold text-[#36413B] dark:border-[hsl(var(--border-subtle))] dark:bg-[hsl(var(--surface-variant))] dark:text-[hsl(var(--text-secondary))]">
+          +91
         </div>
+        <input
+          id="login-mobile"
+          type="tel"
+          inputMode="tel"
+          placeholder={t('loginPage.10DigitNumber')}
+          value={mobile}
+          onChange={(e) =>
+            setMobile(e.target.value.replace(/\D/g, "").slice(0, 10))
+          }
+          className="min-w-0 flex-1 bg-transparent px-4 text-[17px] text-[#14201A] outline-none placeholder:text-[#6B746E] dark:text-[hsl(var(--text))]"
+          maxLength={10}
+          autoComplete="tel"
+        />
       </div>
+      <p className="mt-2 text-[13px] text-[#6B746E] dark:text-[hsl(var(--text-tertiary))]">
+        Use the number registered with your account.
+      </p>
 
-      <Button type="submit" className="w-full" size="lg" disabled={loading}>
+      <Button
+        type="submit"
+        size="lg"
+        className={cn(PRIMARY_BUTTON, "mt-5")}
+        disabled={loading}
+      >
         {loading ? (
           <>
-            <Loader2 className="mr-1.5 h-4 w-4 animate-spin" /> Sending OTP...
+            <Loader2 className="h-4 w-4 animate-spin" /> Sending OTP...
           </>
         ) : (
-          "Send OTP"
+          <>
+            {t('loginPhone.sendOtp')} <ArrowRight className="h-[18px] w-[18px]" />
+          </>
         )}
       </Button>
 
-      <p className="text-center text-[11px] sm:text-xs text-[hsl(var(--text-tertiary))]">{t('loginPage.digitCodeWillBe')}</p>
+      <div className="my-4 flex items-center gap-4 text-[13px] text-[#6B746E] dark:text-[hsl(var(--text-tertiary))]">
+        <span className="h-px flex-1 bg-[#E4E2D8] dark:bg-[hsl(var(--border-subtle))]" />
+        or
+        <span className="h-px flex-1 bg-[#E4E2D8] dark:bg-[hsl(var(--border-subtle))]" />
+      </div>
+
+      <Button
+        type="button"
+        variant="outline"
+        onClick={onUseEmail}
+        disabled={loading}
+        className="h-[52px] w-full gap-2.5 rounded-xl border-[#E4E2D8] bg-white text-[15px] font-bold text-[#14201A] hover:bg-white/70 sm:text-[15px] dark:border-[hsl(var(--border-subtle))] dark:bg-[hsl(var(--surface))] dark:text-[hsl(var(--text))] dark:hover:bg-[hsl(var(--surface-variant))]"
+      >
+        <Mail className="h-[18px] w-[18px]" aria-hidden="true" />
+        Continue with email
+      </Button>
     </form>
   );
 }
@@ -194,25 +256,19 @@ function StepMobile({
 // ─── Step 2: OTP ───────────────────────────────────────────────────────────
 
 function StepOtp({
-  identifier,
-  method,
   otp,
   setOtp,
   loading,
   countdown,
   onSubmit,
-  onBack,
   onResend,
   onUseEmail,
 }: {
-  identifier: string;
-  method: "phone" | "email";
   otp: string;
   setOtp: (v: string) => void;
   loading: boolean;
   countdown: ReturnType<typeof useCountdown>;
   onSubmit: (e: React.FormEvent) => void;
-  onBack: () => void;
   onResend: () => void;
   onUseEmail?: () => void;
 }) {
@@ -224,125 +280,113 @@ function StepOtp({
     inputRef.current?.focus();
   }, []);
 
-  const handleKeyDown = (e: KeyboardEvent<HTMLInputElement>, idx: number) => {
-    if (e.key === "Backspace" && otp[idx] === "" && idx > 0) {
-      // Move focus to previous box when backspacing an empty box
-      const prev = inputRef.current?.parentElement?.children[idx - 1] as
-        | HTMLInputElement
-        | undefined;
-      prev?.focus();
-    }
-  };
-
   const digits = otp.padEnd(6, " ").split("");
+  const activeIndex = Math.min(otp.length, 5);
 
   return (
-    <form onSubmit={onSubmit} className="space-y-4">
-      {/* Delivery address badge */}
-      <div className="flex items-center gap-2 rounded-lg border border-[hsl(var(--border-subtle))] bg-[hsl(var(--surface-variant))] px-3 py-2.5">
-        {method === "phone" ? <Smartphone className="h-3.5 w-3.5 text-[hsl(var(--primary))] shrink-0" /> : <Mail className="h-3.5 w-3.5 text-[hsl(var(--primary))] shrink-0" />}
-        <span className="min-w-0 flex-1 truncate text-xs font-medium text-[hsl(var(--text))]">
-          {method === "phone" ? `+91 ${identifier}` : identifier}
-        </span>
-        <button
-          type="button"
-          onClick={onBack}
-          className="flex items-center gap-1 text-[11px] text-[hsl(var(--primary))] hover:underline shrink-0"
-        >
-          <ArrowLeft className="h-3 w-3" /> {t('loginPage.change')}
-        </button>
-      </div>
-
+    <form onSubmit={onSubmit}>
       {/* OTP boxes */}
-      <div className="space-y-1.5">
-        <label className="text-xs font-medium text-[hsl(var(--text))]">{t('loginPage.oneTimePassword')}</label>
-        <div className="flex gap-1.5 justify-center">
-          {digits.map((d, i) => (
+      <label className="mb-2 block text-sm font-bold text-[#14201A] dark:text-[hsl(var(--text))]">
+        {t('loginPage.oneTimePassword')}
+      </label>
+      <div className="grid grid-cols-6 gap-2 sm:gap-3">
+        {digits.map((d, i) => {
+          const filled = d !== " ";
+          const active = i === activeIndex;
+          return (
             <button
               key={i}
               type="button"
               onClick={() => inputRef.current?.focus()}
               className={cn(
-                "flex h-10 w-9 items-center justify-center rounded-lg border text-lg font-bold font-mono transition-colors focus:outline-none focus:ring-2 focus:ring-[hsl(var(--primary))] focus:ring-offset-1",
-                d && d !== " "
-                  ? "border-[hsl(var(--primary))] bg-[hsl(var(--primary))]/5 text-[hsl(var(--text))]"
-                  : "border-[hsl(var(--border-subtle))] bg-[hsl(var(--surface))] text-[hsl(var(--text-tertiary))]",
+                "flex h-14 items-center justify-center rounded-xl border text-2xl font-bold text-[#14201A] transition-shadow focus:outline-none dark:text-[hsl(var(--text))]",
+                active
+                  ? "border-primary bg-white ring-4 ring-primary/15 dark:bg-[hsl(var(--surface))]"
+                  : filled
+                    ? "border-[#E4E2D8] bg-white dark:border-[hsl(var(--border-subtle))] dark:bg-[hsl(var(--surface))]"
+                    : "border-[#E4E2D8] bg-[#FAF9F5] dark:border-[hsl(var(--border-subtle))] dark:bg-[hsl(var(--surface-variant))]",
               )}
             >
-              {d && d !== " " ? d : ""}
+              {filled ? d : ""}
             </button>
-          ))}
-        </div>
-        <input
-          ref={inputRef}
-          type="tel"
-          inputMode="numeric"
-          pattern="[0-9]*"
-          name="otp"
-          value={otp}
-          onChange={(e) =>
-            setOtp(e.target.value.replace(/\D/g, "").slice(0, 6))
-          }
-          onKeyDown={(e) => {
-            const idx = otp.length;
-            handleKeyDown(e as unknown as KeyboardEvent<HTMLInputElement>, idx);
-          }}
-          autoComplete="one-time-code"
-          className="sr-only"
-          maxLength={6}
-        />
-        <p className="text-[11px] text-[hsl(var(--text-tertiary))] text-center">
-          {method === "email" ? "Enter the 6-digit code sent to your email" : t('loginPage.enterTheDigitCode')}
-        </p>
+          );
+        })}
       </div>
+      <input
+        ref={inputRef}
+        type="tel"
+        inputMode="numeric"
+        pattern="[0-9]*"
+        name="otp"
+        value={otp}
+        onChange={(e) =>
+          setOtp(e.target.value.replace(/\D/g, "").slice(0, 6))
+        }
+        autoComplete="one-time-code"
+        className="sr-only"
+        maxLength={6}
+      />
 
-      <Button
-        type="submit"
-        className="w-full"
-        size="lg"
-        disabled={loading || otp.length < 6}
-      >
-        {loading ? (
-          <>
-            <Loader2 className="mr-1.5 h-4 w-4 animate-spin" /> Verifying...
-          </>
-        ) : (
-          <>
-            <CheckCircle className="mr-1.5 h-4 w-4" /> Verify & Sign In
-          </>
-        )}
-      </Button>
-
-      <div className="flex items-center justify-center">
+      {/* Resend row */}
+      <div className="mt-4 flex items-center justify-between text-sm">
+        <span className="flex items-center gap-1.5 text-[13px] text-[#55605A] dark:text-[hsl(var(--text-secondary))]">
+          <Clock className="h-3.5 w-3.5" aria-hidden="true" />
+          {countdown.active ? (
+            <>
+              Resend code in{" "}
+              <strong className="font-bold text-[#14201A] dark:text-[hsl(var(--text))]">
+                {formatCountdown(countdown.secs)}
+              </strong>
+            </>
+          ) : (
+            t('loginPage.didnReceiveItResend')
+          )}
+        </span>
         <button
           type="button"
           onClick={onResend}
           disabled={countdown.active || loading}
           className={cn(
-            "text-xs sm:text-sm font-medium transition-colors",
+            "text-[13px] font-bold transition-colors",
             countdown.active
-              ? "text-[hsl(var(--text-tertiary))] cursor-not-allowed"
-              : "text-[hsl(var(--primary))] hover:underline",
+              ? "cursor-not-allowed text-[#7A827C]"
+              : "text-primary hover:underline dark:text-emerald-300",
           )}
         >
-          {countdown.active
-            ? `Resend in ${countdown.secs}s`
-            : t('loginPage.didnReceiveItResend')}
+          {t('auth.resendOtp')}
         </button>
       </div>
 
+      <Button
+        type="submit"
+        size="lg"
+        className={cn(PRIMARY_BUTTON, "mt-5")}
+        disabled={loading || otp.length < 6}
+      >
+        {loading ? (
+          <>
+            <Loader2 className="h-4 w-4 animate-spin" /> {t('userDetailPage.verifying')}
+          </>
+        ) : (
+          "Verify & continue"
+        )}
+      </Button>
+
       {/* SMS can be accepted by the gateway and still never arrive, so the email code is always offered. */}
       {onUseEmail && (
-        <div className="flex items-center justify-center border-t border-[hsl(var(--border-subtle))] pt-3">
-          <button
-            type="button"
-            onClick={onUseEmail}
-            disabled={loading}
-            className="inline-flex items-center gap-1.5 text-xs font-medium text-[hsl(var(--primary))] hover:underline disabled:cursor-not-allowed disabled:opacity-60 sm:text-sm"
-          >
-            <Mail className="h-3.5 w-3.5" aria-hidden="true" />
-            Get the code by email instead
-          </button>
+        <div className="mt-4 flex items-center gap-3 rounded-xl border border-[#F2B544]/50 bg-[#FFF6DD] px-4 py-3 text-sm text-[#5C3D00] dark:border-amber-500/30 dark:bg-amber-950/30 dark:text-amber-200">
+          <Mail className="h-4 w-4 shrink-0" aria-hidden="true" />
+          <span>
+            SMS not arriving?{" "}
+            <button
+              type="button"
+              onClick={onUseEmail}
+              disabled={loading}
+              className="font-bold underline underline-offset-2 hover:opacity-80 disabled:cursor-not-allowed disabled:opacity-60"
+            >
+              {t('loginPage.getthecodebyemailinstead')}
+            </button>
+          </span>
         </div>
       )}
     </form>
@@ -384,6 +428,8 @@ export function LoginPage() {
   const [otp, setOtp] = useState("");
   const [loading, setLoading] = useState(false);
   const [emailFallbackOpen, setEmailFallbackOpen] = useState(false);
+  // True when the user picked "Continue with email" instead of SMS failing first.
+  const [emailChosenFirst, setEmailChosenFirst] = useState(false);
   const [emailFallbackLoading, setEmailFallbackLoading] = useState(false);
   // Masked address from the server, shown on the code screen.
   const [linkedEmail, setLinkedEmail] = useState("");
@@ -414,10 +460,24 @@ export function LoginPage() {
       toast.success(t('loginPage.otpSentToYour'));
     } catch (err) {
       toast.error(getErrorMessage(err, "Failed to send OTP"));
-      if (canUseEmailFallback(err)) setEmailFallbackOpen(true);
+      if (canUseEmailFallback(err)) {
+        setEmailChosenFirst(false);
+        setEmailFallbackOpen(true);
+      }
     } finally {
       setLoading(false);
     }
+  }
+
+  // "Continue with email" on the first screen: needs a valid number to look up the linked email.
+  function handleChooseEmail() {
+    const cleaned = mobile.replace(/\D/g, "").slice(0, 10);
+    if (!/^[6-9]\d{9}$/.test(cleaned)) {
+      toast.error(t('loginPage.mobileNumberMustBe'));
+      return;
+    }
+    setEmailChosenFirst(true);
+    setEmailFallbackOpen(true);
   }
 
   // Leaves the email option: tries the SMS again from the first screen, or returns to the
@@ -625,148 +685,209 @@ export function LoginPage() {
     countdown.stop();
   }
 
-  return (
-    <div className="relative flex h-screen w-screen overflow-hidden bg-background">
-      {/* ── Theme toggle — fixed top right of the entire page ─────────── */}
-      <button
-        type="button"
-        onClick={toggleTheme}
-        aria-label={`Switch to ${theme === "light" ? "dark" : "light"} mode`}
-        className="fixed top-4 right-4 z-50 flex h-9 w-9 items-center justify-center rounded-lg text-[hsl(var(--text-secondary))] transition-colors hover:bg-[hsl(var(--surface-variant))] hover:text-[hsl(var(--text))]"
-      >
-        {theme === "light" ? (
-          <Moon className="h-4 w-4" />
-        ) : (
-          <Sun className="h-4 w-4" />
-        )}
-      </button>
+  const otpTarget = otpDelivery === "phone" ? `+91 ${mobile}` : linkedEmail;
 
-      {/* ── Left branding panel ─────────────────────────────────────── */}
-      <div className="hidden lg:flex relative flex-col justify-between shrink-0 w-[46%] max-w-[480px] overflow-hidden bg-[hsl(var(--primary))] px-10 py-12 xl:px-14">
-        {/* Top: logo + brand name */}
-        <div className="flex items-center gap-4">
-          <div className="h-12 w-12 rounded-2xl bg-white/15 p-2">
-            <BrandLogo className="h-full w-full" />
+  return (
+    <div className="relative flex min-h-screen w-screen flex-col bg-[#0B3B27] lg:h-screen lg:flex-row lg:overflow-hidden lg:bg-[#F6F5EF] dark:lg:bg-background">
+      {/* ── Mobile header (brand + headline) ──────────────────────────── */}
+      <header className="relative overflow-hidden px-6 pb-14 pt-6 text-[#F1F5EE] lg:hidden">
+        <img
+          src={loginWavesUrl}
+          alt=""
+          aria-hidden="true"
+          className="pointer-events-none absolute -right-24 top-6 w-[640px] max-w-none opacity-[0.14]"
+        />
+        <div className="relative flex items-center justify-between">
+          <div className="flex items-center gap-3">
+            <img src={markUrl} alt="" className="h-11 w-11" draggable={false} />
+            <span className={cn(FONT_HEADING, "text-xl font-bold")}>{t('app.name')}</span>
           </div>
-          <div>
-            <h1 className="text-2xl font-extrabold text-white tracking-tight leading-tight">{t('app.name')}</h1>
-            <p className="text-white/60 text-sm">{isAnveshanLogin ? ANVESHAN_TAGLINE : t('loginPage.farmingQuestionsPlatform')}</p>
-          </div>
+          <ThemeToggle
+            theme={theme}
+            onToggle={toggleTheme}
+            className="border-white/25 bg-white/10 text-[#F1F5EE] hover:bg-white/20"
+          />
+        </div>
+        <h1 className={cn(FONT_HEADING, "relative mt-7 text-[28px] font-bold leading-tight")}>
+          Submit questions.
+          <br />
+          Earn rewards.
+        </h1>
+        <p className="relative mt-2 max-w-xs text-[15px] leading-snug text-[#C4D6CA]">
+          {isAnveshanLogin ? ANVESHAN_TAGLINE : "Unique questions earn ₹1–₹10 each, in 22 Indian languages."}
+        </p>
+      </header>
+
+      {/* ── Desktop brand panel ───────────────────────────────────────── */}
+      <aside className="relative hidden w-1/2 shrink-0 flex-col overflow-hidden bg-[#0B3B27] px-14 py-12 text-[#F1F5EE] lg:flex">
+        <img
+          src={loginWavesUrl}
+          alt=""
+          aria-hidden="true"
+          className="pointer-events-none absolute left-[18%] top-[51%] w-[640px] max-w-none opacity-[0.14]"
+        />
+
+        <div className="relative flex items-center gap-3">
+          <img src={markUrl} alt="" className="h-11 w-11" draggable={false} />
+          <span className={cn(FONT_HEADING, "text-[22px] font-bold")}>{t('app.name')}</span>
         </div>
 
-        {/* Centre: 4 feature bullets, clean and well-spaced */}
-        <div className="flex flex-col justify-center flex-1 py-10">
-          <ul className="space-y-6">
+        <div className="relative flex flex-1 flex-col justify-center py-10">
+          <p className="text-[13px] font-bold uppercase tracking-wide text-[#F2B544]">
+            {isAnveshanLogin ? ANVESHAN_TAGLINE : "Question collection platform"}
+          </p>
+          <h1 className={cn(FONT_HEADING, "mt-5 text-[44px] font-bold leading-[1.15]")}>
+            Your farming questions
+            <br />
+            are worth rewards.
+          </h1>
+          <p className="mt-6 max-w-md text-[17px] leading-relaxed text-[#C4D6CA]">
+            Submit the questions you face in the field, by voice or text, in your own language. Every unique question
+            that gets approved earns you money.
+          </p>
+
+          <ul className="mt-10 grid max-w-xl grid-cols-2 gap-4">
             {brandFeatures.map(({ icon: Icon, heading, body }) => (
-              <li key={heading} className="flex items-start gap-4">
-                <div className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-white/10">
-                  <Icon className="h-4 w-4 text-white" />
-                </div>
+              <li
+                key={heading}
+                className="flex items-start gap-3 rounded-xl border border-white/10 bg-white/[0.06] p-4"
+              >
+                <Icon className="mt-0.5 h-[18px] w-[18px] shrink-0 text-[#F2B544]" aria-hidden="true" />
                 <div>
-                  <p className="text-sm font-semibold text-white leading-tight">
-                    {heading}
-                  </p>
-                  <p className="mt-0.5 text-xs text-white/55 leading-relaxed">
-                    {body}
-                  </p>
+                  <p className="text-[15px] font-bold leading-tight">{heading}</p>
+                  <p className="mt-1 text-[13px] leading-snug text-[#B9CBBF]">{body}</p>
                 </div>
               </li>
             ))}
           </ul>
         </div>
 
-        {/* Bottom: simple footer */}
-        <p className="text-xs text-white/30">
-          &copy; {new Date().getFullYear()} {isAnveshanLogin ? t('anveshanCompletionScreen.annadathaAnveshan') : t('app.name')}
+        <p className="relative text-[13px] text-[#9FB5A7]">
+          &copy; {new Date().getFullYear()} {isAnveshanLogin ? t('anveshanCompletionScreen.annadathaAnveshan') : t('app.name')} · Built for India's farmers
         </p>
-      </div>
+      </aside>
 
-      {/* ── Right form panel ─────────────────────────────────────────── */}
-      <div className="flex flex-1 flex-col items-center justify-center px-5 py-8 relative overflow-hidden">
-        {/* Background gradient orbs — mobile only */}
-        <Orb className="-right-20 -top-24 w-[340px] h-[340px] lg:hidden opacity-50" />
-        <Orb className="-left-16 bottom-0 w-[260px] h-[260px] lg:hidden opacity-50" />
+      {/* ── Form panel ────────────────────────────────────────────────── */}
+      <section className="relative -mt-8 flex flex-1 flex-col rounded-t-[32px] bg-[#F6F5EF] px-6 pb-6 pt-8 dark:bg-background lg:mt-0 lg:rounded-none lg:px-14 lg:py-8">
+        {/* Top row: back link (step 2) + theme toggle (desktop) */}
+        <div className={cn("min-h-11 items-center justify-between", step === 2 ? "flex" : "hidden lg:flex")}>
+          {step === 2 ? (
+            <button
+              type="button"
+              onClick={handleBack}
+              className="inline-flex items-center gap-2 text-sm text-[#14201A] hover:underline dark:text-[hsl(var(--text))]"
+            >
+              <ArrowLeft className="h-4 w-4" aria-hidden="true" /> {t('common.back')}
+            </button>
+          ) : (
+            <span />
+          )}
+          <ThemeToggle
+            theme={theme}
+            onToggle={toggleTheme}
+            className="hidden border-[#E4E2D8] bg-white text-[#14201A] hover:bg-white/70 dark:border-[hsl(var(--border-subtle))] dark:bg-[hsl(var(--surface))] dark:text-[hsl(var(--text))] lg:flex"
+          />
+        </div>
 
-        <div className="relative z-10 w-full max-w-sm">
-          {/* ── Mobile card ── */}
-          <Card className="w-full overflow-hidden shadow-lg border border-[hsl(var(--border-subtle))]">
-            {/* Card header — logo + title + tagline */}
-            <div className="flex flex-col items-center px-6 pt-7 pb-5 bg-[hsl(var(--primary))]">
-              <div className="mb-2.5 h-14 w-14 rounded-2xl bg-white/20 p-2 shadow-sm">
-                <BrandLogo className="h-full w-full" />
-              </div>
-              <h1 className="text-lg font-extrabold text-white tracking-tight">{t('app.name')}</h1>
-              <p className="mt-0.5 text-xs text-white/70">
-                {isAnveshanLogin ? ANVESHAN_TAGLINE : t('loginPage.farmingQuestionsPlatform')}
-              </p>
-            </div>
-
-            {/* Card body — form */}
-            <div className="px-6 py-5">
-              {/* Step heading */}
-              <div className="mb-4">
-                <h2 className="text-xl font-bold text-[hsl(var(--text))]">
-                  {step === 1 ? t('loginPage.signIn') : t('auth.verifyOtp')}
-                </h2>
-                <p className="mt-0.5 text-xs text-[hsl(var(--text-secondary))]">
-                  {step === 1
-                    ? t('loginPhone.signInDesc')
-                    : `OTP sent to ${otpDelivery === "phone" ? `+91 ${mobile}` : linkedEmail}`}
-                </p>
-              </div>
-
-              {/* Animated step forms */}
-              <AnimatePresence mode="wait">
-                <motion.div
-                  key={step}
-                  initial={{ opacity: 0, y: 6 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  exit={{ opacity: 0, y: -6 }}
-                  transition={{ duration: 0.14 }}
-                >
-                  {step === 1 ? (
+        <main className="flex flex-1 flex-col lg:items-center lg:justify-center">
+          <div className="flex w-full max-w-[420px] flex-1 flex-col lg:flex-none">
+            <AnimatePresence mode="wait">
+              <motion.div
+                key={step}
+                initial={{ opacity: 0, y: 6 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -6 }}
+                transition={{ duration: 0.14 }}
+              >
+                {step === 1 ? (
+                  <>
+                    <h2 className={cn(FONT_HEADING, "text-2xl font-bold text-[#14201A] dark:text-[hsl(var(--text))] lg:text-[32px]")}>
+                      Welcome back
+                    </h2>
+                    <p className="mb-6 mt-1 text-[15px] text-[#55605A] dark:text-[hsl(var(--text-secondary))] lg:text-base">
+                      Sign in with your mobile number. We'll text you a one-time code.
+                    </p>
                     <StepMobile
                       mobile={mobile}
                       setMobile={setMobile}
                       loading={loading}
                       onSubmit={handleSendOtp}
+                      onUseEmail={handleChooseEmail}
                     />
-                  ) : (
+                  </>
+                ) : (
+                  <>
+                    <span
+                      aria-hidden="true"
+                      className="mb-5 flex h-[52px] w-[52px] items-center justify-center rounded-xl bg-primary/[0.12] text-primary dark:text-emerald-300"
+                    >
+                      {otpDelivery === "phone" ? <Smartphone className="h-6 w-6" /> : <Mail className="h-6 w-6" />}
+                    </span>
+                    <h2 className={cn(FONT_HEADING, "text-2xl font-bold text-[#14201A] dark:text-[hsl(var(--text))] lg:text-[32px]")}>
+                      Enter verification code
+                    </h2>
+                    <p className="mt-1 text-[15px] text-[#55605A] dark:text-[hsl(var(--text-secondary))] lg:text-base">
+                      {otpDelivery === "phone" ? "We sent a 6-digit code by SMS to " : "We sent a 6-digit code to "}
+                      <strong className="font-bold text-[#14201A] dark:text-[hsl(var(--text))]">{otpTarget}</strong>.
+                    </p>
+                    <button
+                      type="button"
+                      onClick={handleBack}
+                      className="mb-6 mt-0.5 text-[15px] font-bold text-primary underline underline-offset-2 dark:text-emerald-300 lg:text-base"
+                    >
+                      {t('loginPage.change')}
+                    </button>
                     <StepOtp
-                      identifier={otpDelivery === "phone" ? mobile : linkedEmail}
-                      method={otpDelivery}
                       otp={otp}
                       setOtp={setOtp}
                       loading={loading}
                       countdown={countdown}
                       onSubmit={handleVerifyOtp}
-                      onBack={handleBack}
                       onResend={handleResend}
                       onUseEmail={otpDelivery === "phone" ? () => setEmailFallbackOpen(true) : undefined}
                     />
-                  )}
-                </motion.div>
-              </AnimatePresence>
+                  </>
+                )}
+              </motion.div>
+            </AnimatePresence>
 
-              {/* Legal */}
-              <p className="mt-4 text-center text-[10px] text-[hsl(var(--text-tertiary))]">
-                By continuing, you agree to our{" "}
+            {/* Legal (step 1 only — step 2 has it in the footer) */}
+            {step === 1 && (
+              <p className="mt-auto pt-8 text-center text-xs text-[#55605A] dark:text-[hsl(var(--text-tertiary))] lg:mt-0 lg:text-left lg:text-[13px]">
+                By continuing you agree to our{" "}
                 <button
                   type="button"
                   onClick={() => setLegalDoc("terms")}
-                  className="underline hover:text-[hsl(var(--text-secondary))]"
+                  className="text-primary underline underline-offset-2 dark:text-emerald-300"
                 >{t('loginPage.terms')}</button>{" "}
                 and{" "}
                 <button
                   type="button"
                   onClick={() => setLegalDoc("privacy")}
-                  className="underline hover:text-[hsl(var(--text-secondary))]"
-                >{t('profile.privacyPolicy')}</button>
+                  className="text-primary underline underline-offset-2 dark:text-emerald-300"
+                >{t('profile.privacyPolicy')}</button>.
               </p>
-            </div>
-          </Card>
-        </div>
-      </div>
+            )}
+          </div>
+        </main>
+
+        {/* Footer links */}
+        <footer className="flex items-center justify-center gap-6 pt-6 text-[13px] text-[#55605A] dark:text-[hsl(var(--text-secondary))]">
+          {step === 2 && (
+            <>
+              <button type="button" onClick={() => setLegalDoc("terms")} className="hover:underline">
+                {t('loginPage.terms')}
+              </button>
+              <button type="button" onClick={() => setLegalDoc("privacy")} className="hover:underline">
+                {t('profile.privacyPolicy')}
+              </button>
+            </>
+          )}
+          <Link to={isAnveshanLogin ? "/login" : "/login?isAnveshan=true"} className="hover:underline">
+            {isAnveshanLogin ? "Back to farmer login" : "Field researcher (Anveshan) login"}
+          </Link>
+        </footer>
+      </section>
 
       {/* Legal document modals */}
       <LegalDocumentModal
@@ -803,9 +924,11 @@ export function LoginPage() {
               </span>
               <DialogTitle className="text-lg sm:text-xl">Get your code by email</DialogTitle>
               <DialogDescription className="max-w-sm text-sm leading-relaxed">
-                {step === 1
-                  ? `We could not send an SMS to +91 ${mobile} right now. `
-                  : "SMS not arriving? "}
+                {step === 2
+                  ? "SMS not arriving? "
+                  : emailChosenFirst
+                    ? ""
+                    : `We could not send an SMS to +91 ${mobile} right now. `}
                 We can send the sign-in code to the email linked to this account instead.
               </DialogDescription>
             </DialogHeader>

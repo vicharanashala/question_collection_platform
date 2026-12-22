@@ -1,5 +1,5 @@
 import { X, Home, MessageSquarePlus, ListChecks, Wallet, User, LogOut } from 'lucide-react'
-import { canAccessPayments, PAYMENT_ROUTES } from '@/utils/paymentAccess'
+import { showWalletNav, PAYMENT_ROUTES } from '@/utils/paymentAccess'
 import { BrandLogo } from '@/components/BrandLogo'
 import { NavLink, useLocation } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
@@ -27,7 +27,7 @@ export function PublicMobileNav({ open, onClose }: PublicMobileNavProps) {
   const { pathname } = useLocation()
   const { t } = useTranslation()
   const { user } = useAuth()
-  const visibleItems = canAccessPayments(user) ? items : items.filter((item) => !PAYMENT_ROUTES.includes(item.to))
+  const visibleItems = showWalletNav(user) ? items : items.filter((item) => !PAYMENT_ROUTES.includes(item.to))
   const [logoutOpen, setLogoutOpen] = useState(false)
 
   return (
