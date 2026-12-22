@@ -47,6 +47,7 @@ import { TransactionDetailScreen } from '../screens/Transaction/TransactionDetai
 import { LeaderboardScreen } from '../screens/Leaderboard/LeaderboardScreen';
 import { ReportScreen } from '../screens/Report/ReportScreen';
 import { ReportDetailScreen } from '../screens/Report/ReportDetailScreen';
+import { SHOW_WALLET } from '../utils/paymentAccess';
 import { FaqsListScreen } from '../screens/Faqs/FaqsListScreen';
 import { SpeechToTextScreen } from '../screens/Speech/SpeechToTextScreen';
 
@@ -411,11 +412,13 @@ function MainNavigator() {
           return <QuestionScreen route={route} />;
         }}
       </MainTab.Screen>
-      <MainTab.Screen
-        name="Wallet"
-        component={WalletScreen}
-        options={{ tabBarIcon: ({ focused }) => <TabIcon icon="wallet" label="nav.wallet" focused={focused} /> }}
-      />
+      {SHOW_WALLET && (
+        <MainTab.Screen
+          name="Wallet"
+          component={WalletScreen}
+          options={{ tabBarIcon: ({ focused }) => <TabIcon icon="wallet" label="nav.wallet" focused={focused} /> }}
+        />
+      )}
       <MainTab.Screen
         name="Profile"
         component={ProfileScreen}

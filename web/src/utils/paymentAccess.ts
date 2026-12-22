@@ -8,3 +8,9 @@ export const PAYMENT_ROUTES = ['/home/wallet', '/home/payment-methods']
 export function canAccessPayments(_user: Pick<AuthUser, 'isAnveshanUser'> | null | undefined): boolean {
   return false
 }
+
+// The Wallet nav entry and wallet cards are hidden for every user until payments launch. To bring
+// back the dimmed "coming soon" versions for non-Anveshan users, return !user?.isAnveshanUser.
+export function showWalletNav(_user: Pick<AuthUser, 'isAnveshanUser'> | null | undefined): boolean {
+  return false
+}

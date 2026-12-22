@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { motion } from 'framer-motion'
 import { useTranslation } from 'react-i18next'
 import { Loader2, Mic, MicOff, Square, CheckCircle2 } from 'lucide-react'
 import { toast } from 'sonner'
@@ -58,7 +59,11 @@ interface MicButtonProps {
    */
   maxDurationMs?: number
   /** 'large' is the round button with a hint used on the Ask page; 'compact' is a small pill for tight layouts. */
-  variant?: 'large' | 'compact'
+  variant?: 'large' | 'compact' | 'bare'
+  /** Reports the live status text and recording flag, so a host layout can show its own caption (used by the 'bare' variant). */
+  onStatusChange?: (status: { label: string; recording: boolean; busy: boolean }) => void
+  /** Size classes for the round button in the 'bare' variant. */
+  bareButtonClassName?: string
 }
 
 /**
@@ -94,6 +99,8 @@ export function MicButton({
   languageCode = 'unknown',
   maxDurationMs = DEFAULT_MAX_RECORDING_MS,
   variant = 'large',
+  onStatusChange,
+  bareButtonClassName,
 }: MicButtonProps) {
   const { t } = useTranslation()
   const [state, setState] = useState<MicState>('idle')
@@ -411,6 +418,63 @@ export function MicButton({
         : isRecording
           ? t('audio.tapToStopRecording')
           : t('question.tapMicHint')
+
+  const onStatusChangeRef = useRef(onStatusChange)
+  useEffect(() => {
+    onStatusChangeRef.current = onStatusChange
+  }, [onStatusChange])
+  useEffect(() => {
+    onStatusChangeRef.current?.({ label, recording: isRecording, busy: isUploading })
+  }, [label, isRecording, isUploading])
+
+  if (variant === 'bare') {
+    return (
+      <>
+        {disclaimerModal}
+        <span className="relative flex shrink-0 items-center justify-center">
+          {isRecording && (
+            // A short pulse that stays within the card (animate-ping scales to 2x and spills out of it).
+            <motion.span
+              aria-hidden
+              className="absolute inset-0 rounded-full bg-destructive/30"
+              animate={{ scale: [1, 1.3], opacity: [0.6, 0] }}
+              transition={{ duration: 1.4, repeat: Infinity, ease: 'easeOut' }}
+            />
+          )}
+          <Button
+            type="button"
+            onClick={handleClick}
+            disabled={isDisabled}
+            aria-label={isRecording ? t('audio.stopRecordingAria') : t('audio.startRecordingAria')}
+            aria-pressed={isRecording}
+            className={cn(
+              'relative h-16 w-16 rounded-full shadow-none ring-8 ring-primary/10 transition-all duration-200',
+              'hover:scale-105 active:scale-95 focus-visible:outline-none focus-visible:ring-primary/30',
+              bg,
+              bareButtonClassName,
+            )}
+          >
+            {isUploading ? (
+              <Loader2 className="h-7 w-7 animate-spin text-white" />
+            ) : isFinal ? (
+              <CheckCircle2 className="h-7 w-7 text-white" />
+            ) : isRecording ? (
+              <Square className="h-6 w-6 text-white" />
+            ) : !supported ? (
+              <MicOff className="h-7 w-7" />
+            ) : (
+              <Mic className="h-7 w-7 text-white" />
+            )}
+            {isRecording && (
+              <span className="absolute -bottom-2 -right-2 rounded-md bg-destructive px-1.5 py-0.5 text-[10px] font-extrabold text-white shadow-md">
+                {fmtElapsed(elapsedMs)}
+              </span>
+            )}
+          </Button>
+        </span>
+      </>
+    )
+  }
 
   if (variant === 'compact') {
     const compactLabel = !supported
