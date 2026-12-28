@@ -92,6 +92,32 @@ export class QuestionController {
     return this.questionService.list(req.user.id, dto, isStaff, canViewContact);
   }
 
+  // GET /questions/status-counts — counts per status tab matching current filters
+  @Get('status-counts')
+  @UseGuards(JwtAuthGuard)
+  async statusCounts(
+    @Query() dto: ListQuestionsDto,
+    @Req() req: AuthenticatedRequest,
+  ) {
+    const isStaff =
+      req.user.role === 'admin' ||
+      req.user.role === 'super_admin' ||
+      req.user.role === 'curator';
+    if (dto.userIds?.length && req.user.role !== 'super_admin') {
+      throw new ForbiddenException('Only Super Admins can filter by users');
+    }
+    return this.questionService.getStatusCounts(req.user.id, dto, isStaff);
+  }
+
+  // GET /questions/filter-options — distinct crops, domains and languages for dropdowns
+  @Get('filter-options')
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(UserRole.ADMIN, UserRole.SUPER_ADMIN, UserRole.CURATOR)
+  @Cacheable('question_filter_options', 300)
+  async filterOptions() {
+    return this.questionService.getFilterOptions();
+  }
+
   // GET /questions/:id — Get single question
   @Get(':id')
   @UseGuards(JwtAuthGuard, RolesGuard)

@@ -1,15 +1,16 @@
-import { NewBadge } from '@/components/ui/new-badge'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { NavLink, useLocation, useNavigate } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import { cn } from '@/lib/utils'
 import { useAuth } from '@/context/AuthContext'
+import { adminApi } from '@/api/client'
+import type { SidebarCounts } from '@/types'
 import {
-  LayoutDashboard,
+  LayoutGrid,
   Users,
   MessageSquare,
   CheckSquare,
-  Settings2,
+  Settings,
   CreditCard,
   LogOut,
   Wallet,
@@ -23,38 +24,73 @@ import {
   PanelLeftOpen,
   FileText,
 } from 'lucide-react'
-import { BrandLogo } from '@/components/BrandLogo'
+import annadathaMarkLight from '@/assets/annadatha-mark-light.svg'
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
 import { SignOutDialog } from '@/components/SignOutDialog'
 
-// Nav items use a translation key (`labelKey`) instead of a literal so the
-// sidebar re-renders in the active language via i18next's `t()`.
-const navItems = [
-  { to: '/dashboard',      labelKey: 'nav.dashboard',      icon: LayoutDashboard, roles: ['curator', 'finance', 'distributor', 'admin', 'super_admin'] },
-  { to: '/users',          labelKey: 'nav.userManagement', icon: Users,           roles: ['finance', 'admin', 'super_admin'] },
-  { to: '/questions',      labelKey: 'nav.questions',      icon: MessageSquare,   roles: ['curator', 'admin', 'super_admin'] },
-  { to: '/agri-entities',  labelKey: 'nav.agriEntities',   icon: Sprout,          roles: ['curator', 'admin', 'super_admin'], defaultLabel: 'Agri Entities' },
-  { to: '/reviews',        labelKey: 'nav.reviewQueue',    icon: CheckSquare,     roles: ['curator', 'super_admin'] },
-  { to: '/feedbacks',      labelKey: 'nav.feedbacks',      icon: Star,            roles: ['admin', 'super_admin'], defaultLabel: 'App Feedback' },
-  { to: '/distributions',  labelKey: 'nav.distributions',  icon: Send,            roles: ['distributor', 'admin', 'super_admin'] },
-  { to: '/withdrawals',    labelKey: 'nav.withdrawals',    icon: CreditCard,      roles: ['finance', 'admin', 'super_admin'] },
-  { to: '/wallets',        labelKey: 'nav.wallets',        icon: Wallet,          roles: ['finance', 'admin', 'super_admin'] },
-  { to: '/settings',       labelKey: 'nav.settings',       icon: Settings2,       roles: ['super_admin'] },
-  { to: '/audit-logs',     labelKey: 'nav.auditLogs',      icon: ScrollText,      roles: ['super_admin', 'admin', 'finance', 'curator', 'distributor'] },
-  { to: '/reports',        labelKey: 'nav.reports',        icon: Flag,            roles: ['admin', 'super_admin', 'curator'] },
-  { to: '/admin/faqs',     labelKey: 'nav.faqManagement',  icon: HelpCircle,      roles: ['admin', 'super_admin'], newFeature: 'faqAdmin' as const },
-  { to: '/admin/legal-documents', labelKey: 'nav.legalPolicies', icon: FileText, roles: ['super_admin'], defaultLabel: 'Legal Policies' },
+interface NavItem {
+  to: string
+  label: string
+  labelKey: string
+  icon: React.ElementType
+  roles: string[]
+  badgeKey?: 'pendingReviews' | 'pendingWithdrawals' | 'openReports'
+}
+
+interface NavGroup {
+  title: string
+  items: NavItem[]
+}
+
+const NAV_GROUPS: NavGroup[] = [
+  {
+    title: 'OVERVIEW',
+    items: [
+      { to: '/dashboard', label: 'Dashboard', labelKey: 'nav.dashboard', icon: LayoutGrid, roles: ['curator', 'finance', 'distributor', 'admin', 'super_admin'] },
+    ],
+  },
+  {
+    title: 'CONTENT',
+    items: [
+      { to: '/questions', label: 'Questions', labelKey: 'nav.questions', icon: MessageSquare, roles: ['curator', 'admin', 'super_admin'] },
+      { to: '/reviews', label: 'Review queue', labelKey: 'nav.reviewQueue', icon: CheckSquare, roles: ['curator', 'super_admin'], badgeKey: 'pendingReviews' },
+      { to: '/agri-entities', label: 'Agri entities', labelKey: 'nav.agriEntities', icon: Sprout, roles: ['curator', 'admin', 'super_admin'] },
+      { to: '/distributions', label: 'Distributions', labelKey: 'nav.distributions', icon: Send, roles: ['distributor', 'admin', 'super_admin'] },
+      { to: '/admin/faqs', label: 'FAQ management', labelKey: 'nav.faqManagement', icon: HelpCircle, roles: ['admin', 'super_admin'] },
+    ],
+  },
+  {
+    title: 'PEOPLE & MONEY',
+    items: [
+      { to: '/users', label: 'User management', labelKey: 'nav.userManagement', icon: Users, roles: ['finance', 'admin', 'super_admin'] },
+      { to: '/wallets', label: 'Wallets', labelKey: 'nav.wallets', icon: Wallet, roles: ['finance', 'admin', 'super_admin'] },
+      { to: '/withdrawals', label: 'Withdrawals', labelKey: 'nav.withdrawals', icon: CreditCard, roles: ['finance', 'admin', 'super_admin'], badgeKey: 'pendingWithdrawals' },
+    ],
+  },
+  {
+    title: 'SUPPORT',
+    items: [
+      { to: '/reports', label: 'Reports', labelKey: 'nav.reports', icon: Flag, roles: ['admin', 'super_admin', 'curator'], badgeKey: 'openReports' },
+      { to: '/feedbacks', label: 'App feedback', labelKey: 'nav.feedbacks', icon: Star, roles: ['admin', 'super_admin'] },
+    ],
+  },
+  {
+    title: 'SYSTEM',
+    items: [
+      { to: '/settings', label: 'Settings', labelKey: 'nav.settings', icon: Settings, roles: ['super_admin'] },
+      { to: '/audit-logs', label: 'Audit logs', labelKey: 'nav.auditLogs', icon: ScrollText, roles: ['super_admin', 'admin', 'finance', 'curator', 'distributor'] },
+      { to: '/admin/legal-documents', label: 'Legal policies', labelKey: 'nav.legalPolicies', icon: FileText, roles: ['super_admin'] },
+    ],
+  },
 ]
 
 const COLLAPSED_KEY = 'staff-sidebar-collapsed'
 const HINT_DURATION_MS = 2500
 
-// True when the key event comes from a field where arrow keys have their own meaning.
 function isEditableTarget(target: EventTarget | null): boolean {
   return target instanceof Element && !!target.closest('input, textarea, select, [contenteditable="true"], [role="combobox"]')
 }
 
-// Reads the saved collapsed state, treating blocked storage as expanded.
 function readCollapsed(): boolean {
   try {
     return localStorage.getItem(COLLAPSED_KEY) === '1'
@@ -69,23 +105,43 @@ export function Sidebar() {
   const [logoutConfirmOpen, setLogoutConfirmOpen] = useState(false)
   const [collapsed, setCollapsed] = useState(readCollapsed)
   const [hintTo, setHintTo] = useState<string | null>(null)
+  const [counts, setCounts] = useState<SidebarCounts | null>(null)
   const navigate = useNavigate()
   const { pathname } = useLocation()
   const navRef = useRef<HTMLElement>(null)
   const hintTimer = useRef<ReturnType<typeof setTimeout>>()
 
-  const visibleItems = navItems.filter((item) => item.roles.includes(user?.role as string))
+  const visibleGroups = NAV_GROUPS
+    .map((group) => ({
+      ...group,
+      items: group.items.filter((item) => item.roles.includes(user?.role as string)),
+    }))
+    .filter((group) => group.items.length > 0)
 
-  // Shows the tooltip of the given item for a short time, restarting the timer on every switch.
+  const visibleItems = visibleGroups.flatMap((g) => g.items)
+
+  // Load live sidebar badge counts periodically
+  useEffect(() => {
+    let cancelled = false
+    const load = () => {
+      adminApi.getSidebarCounts()
+        .then((res) => { if (!cancelled) setCounts(res) })
+        .catch(() => { /* silently ignore count badge failures */ })
+    }
+    load()
+    const timer = window.setInterval(load, 60_000)
+    return () => {
+      cancelled = true
+      window.clearInterval(timer)
+    }
+  }, [pathname])
+
   const showHint = useCallback((to: string) => {
     clearTimeout(hintTimer.current)
     setHintTo(to)
     hintTimer.current = setTimeout(() => setHintTo(null), HINT_DURATION_MS)
   }, [])
 
-  // Moves to the previous or next sidebar page with the arrow keys and shows its tooltip.
-  // Plain arrows work while focus is inside the sidebar; Alt with an arrow works anywhere,
-  // so normal page scrolling and form fields are not affected.
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return
@@ -112,108 +168,184 @@ export function Sidebar() {
 
   useEffect(() => () => clearTimeout(hintTimer.current), [])
 
-  // Flips the collapsed state and remembers it for the next visit.
   const toggleCollapsed = () => {
     const next = !collapsed
     setCollapsed(next)
     try {
       localStorage.setItem(COLLAPSED_KEY, next ? '1' : '0')
     } catch {
-      // Storage can be unavailable; the choice then lasts until the page reloads.
+      // ignore storage failure
     }
   }
 
-  // Role label is a translation key so each role renders in the active
-  // language. Falls back to the raw role string for unknown roles.
-  const roleKey = user?.role ? `roles.${user.role}` : null
-  const roleLabel = roleKey ? t(roleKey) : ''
+  const roleLabel = user?.role
+    ? user.role === 'super_admin'
+      ? 'Super admin'
+      : t(`roles.${user.role}`, { defaultValue: user.role.replace(/_/g, ' ') })
+    : 'Admin'
+
+  const initials = (user?.name || user?.mobileNumber || 'AD')
+    .trim()
+    .split(/\s+/)
+    .map((p) => p[0])
+    .join('')
+    .slice(0, 2)
+    .toUpperCase()
 
   return (
-    <aside className={cn('flex h-full flex-col border-r border-sidebar-border bg-sidebar transition-[width] duration-200', collapsed ? 'w-16' : 'w-56')}>
-      {/* Logo / Brand */}
-      <div className={cn('flex h-14 items-center border-b border-sidebar-border', collapsed ? 'justify-center px-2' : 'px-4')}>
-        <div className="flex h-8 w-8 shrink-0 items-center justify-center">
-          <BrandLogo className="h-8 w-8" />
-        </div>
-        <div className={cn('ml-3 min-w-0', collapsed && 'hidden')}>
-          <p className="text-xs sm:text-xs sm:text-sm font-bold text-sidebar-foreground">{t('app.staffPortal')}</p>
-          {roleLabel && (
-            <p className="text-[11px] sm:text-[11px] sm:text-xs text-sidebar-foreground/60 capitalize">{roleLabel}</p>
-          )}
-        </div>
+    <aside
+      className={cn(
+        'flex h-full flex-col bg-[#083A25] text-white transition-[width] duration-200 select-none',
+        collapsed ? 'w-[72px]' : 'w-[256px]',
+      )}
+    >
+      {/* Brand Header */}
+      <div
+        className={cn(
+          'flex items-center pt-5 pb-4 shrink-0',
+          collapsed ? 'justify-center px-2' : 'px-6 gap-3',
+        )}
+      >
+        <img
+          src={annadathaMarkLight}
+          alt="AnnaDatha"
+          draggable={false}
+          className="h-[34px] w-[34px] shrink-0 object-contain"
+        />
+        {!collapsed && (
+          <div className="min-w-0">
+            <p className="font-heading text-[17px] font-bold leading-tight text-white tracking-[-0.01em]">
+              AnnaDatha
+            </p>
+            <p className="text-[12px] font-normal leading-tight text-[#8FAA99] mt-0.5">
+              Admin console
+            </p>
+          </div>
+        )}
       </div>
 
-      {/* Navigation */}
+      {/* Grouped Navigation */}
       <TooltipProvider>
-      <nav ref={navRef} className={cn('flex-1 space-y-1 overflow-y-auto', collapsed ? 'p-2' : 'p-3')}>
-        {visibleItems.map(({ to, labelKey, icon: Icon, defaultLabel, newFeature }) => {
-          const label = t(labelKey, { defaultValue: defaultLabel })
-          return (
-            <Tooltip key={to} open={hintTo === to}>
-            <TooltipTrigger asChild>
-            <div>
-            <NavLink
-              to={to}
-              title={collapsed ? label : undefined}
-              aria-label={collapsed ? label : undefined}
-              className={({ isActive }) =>
-                cn(
-                  'flex items-center gap-3 rounded-md px-3 py-2 text-xs sm:text-xs sm:text-sm font-medium transition-colors',
-                  collapsed && 'justify-center px-0',
-                  isActive
-                    ? 'bg-primary text-primary-foreground shadow-sm'
-                    : 'text-sidebar-foreground/70 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground'
-                )
-              }
-            >
-              <Icon className="h-4 w-4 shrink-0" />
-              {!collapsed && label}
-              {!collapsed && newFeature && <NewBadge feature={newFeature} className="ml-auto" />}
-            </NavLink>
-            </div>
-            </TooltipTrigger>
-            <TooltipContent side="right">{label}</TooltipContent>
-            </Tooltip>
-          )
-        })}
-      </nav>
-      </TooltipProvider>
-
-      {/* User + Logout */}
-      <div className={cn('border-t border-sidebar-border', collapsed ? 'p-2' : 'p-3')}>
-        <div className={cn('mb-2 flex items-center gap-2 rounded-md px-3 py-2', collapsed && 'justify-center px-0')} title={collapsed ? user?.name || user?.mobileNumber : undefined}>
-          <div className="flex h-7 w-7 items-center justify-center rounded-full bg-primary text-[11px] sm:text-[11px] sm:text-xs font-bold text-primary-foreground">
-            {(user?.name || user?.mobileNumber || '?').slice(0, 2).toUpperCase()}
-          </div>
-          <div className={cn('min-w-0 flex-1', collapsed && 'hidden')}>
-            <p className="truncate text-[11px] sm:text-[11px] sm:text-xs font-semibold text-sidebar-foreground">{user?.name || t('roles.admin')}</p>
-            <p className="truncate text-[11px] sm:text-[11px] sm:text-xs text-sidebar-foreground/80">{user?.mobileNumber}</p>
-          </div>
-        </div>
-        <button
-          onClick={() => setLogoutConfirmOpen(true)}
-          title={collapsed ? t('profile.signOut') : undefined}
-          aria-label={collapsed ? t('profile.signOut') : undefined}
+        <nav
+          ref={navRef}
           className={cn(
-            'flex w-full items-center gap-3 rounded-md px-3 py-2 text-xs sm:text-xs sm:text-sm font-medium text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground transition-colors',
-            collapsed && 'justify-center px-0',
+            'flex-1 overflow-y-auto pt-2 pb-4 space-y-5',
+            collapsed ? 'px-2' : 'px-3',
           )}
         >
-          <LogOut className="h-4 w-4 shrink-0" />
-          {!collapsed && t('profile.signOut')}
-        </button>
+          {visibleGroups.map((group) => (
+            <div key={group.title} className="space-y-1">
+              {!collapsed && (
+                <p className="px-3 pb-1 text-[10.5px] font-semibold uppercase tracking-[0.08em] text-[#7D9E8A]">
+                  {group.title}
+                </p>
+              )}
+              {group.items.map(({ to, label, icon: Icon, badgeKey }) => {
+                const badgeValue = badgeKey && counts ? counts[badgeKey] : 0
+                return (
+                  <Tooltip key={to} open={hintTo === to}>
+                    <TooltipTrigger asChild>
+                      <div>
+                        <NavLink
+                          to={to}
+                          title={collapsed ? label : undefined}
+                          aria-label={collapsed ? label : undefined}
+                          className={({ isActive }) =>
+                            cn(
+                              'group relative flex items-center rounded-[10px] text-[13.5px] transition-colors',
+                              collapsed ? 'justify-center p-2.5' : 'gap-3 px-3 py-2.5',
+                              isActive
+                                ? 'bg-[#1D4E39] font-semibold text-white'
+                                : 'font-normal text-[#C6D8CD] hover:bg-white/[0.07] hover:text-white',
+                            )
+                          }
+                        >
+                          {({ isActive }) => (
+                            <>
+                              {isActive && !collapsed && (
+                                <span
+                                  className="absolute -left-3 top-1/2 h-5 w-[3px] -translate-y-1/2 rounded-r bg-[#F2B544]"
+                                  aria-hidden="true"
+                                />
+                              )}
+                              <Icon
+                                className={cn(
+                                  'h-[17px] w-[17px] shrink-0',
+                                  isActive ? 'text-white' : 'text-[#8FAA99] group-hover:text-white',
+                                )}
+                              />
+                              {!collapsed && (
+                                <>
+                                  <span className="truncate">{label}</span>
+                                  {badgeValue > 0 && (
+                                    <span className="ml-auto inline-flex h-5 min-w-[24px] items-center justify-center rounded-full bg-[#F2B544] px-1.5 text-[11px] font-bold text-[#2B1D00] tabular-nums">
+                                      {badgeValue > 99 ? '99+' : badgeValue}
+                                    </span>
+                                  )}
+                                </>
+                              )}
+                            </>
+                          )}
+                        </NavLink>
+                      </div>
+                    </TooltipTrigger>
+                    <TooltipContent side="right">{label}</TooltipContent>
+                  </Tooltip>
+                )
+              })}
+            </div>
+          ))}
+        </nav>
+      </TooltipProvider>
+
+      {/* Bottom User Card + Collapse */}
+      <div className={cn('shrink-0 pb-3 pt-2', collapsed ? 'px-2' : 'px-3')}>
+        <div
+          className={cn(
+            'flex items-center rounded-xl bg-white/[0.06] transition-colors',
+            collapsed ? 'justify-center p-2' : 'gap-2.5 px-3 py-2.5',
+          )}
+          title={collapsed ? user?.name || user?.mobileNumber : undefined}
+        >
+          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#F2B544] text-[12px] font-bold text-[#2B1D00]">
+            {initials}
+          </div>
+          {!collapsed && (
+            <>
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-[13px] font-semibold leading-tight text-white">
+                  {user?.name || 'Admin'}
+                </p>
+                <p className="truncate text-[11.5px] leading-tight text-[#8FAA99] mt-0.5 capitalize">
+                  {roleLabel}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setLogoutConfirmOpen(true)}
+                title={t('profile.signOut')}
+                aria-label={t('profile.signOut')}
+                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-[#9CB5A6] transition-colors hover:bg-white/10 hover:text-white"
+              >
+                <LogOut className="h-[17px] w-[17px]" />
+              </button>
+            </>
+          )}
+        </div>
+
         <button
+          type="button"
           onClick={toggleCollapsed}
           aria-expanded={!collapsed}
-          title={collapsed ? t('sidebar.expandSidebar') : undefined}
-          aria-label={collapsed ? t('sidebar.expandSidebar') : t('sidebar.collapseSidebar')}
+          title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+          aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
           className={cn(
-            'mt-1 flex w-full items-center gap-3 rounded-md px-3 py-2 text-xs sm:text-xs sm:text-sm font-medium text-sidebar-foreground/70 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground transition-colors',
-            collapsed && 'justify-center px-0',
+            'mt-1.5 flex w-full items-center rounded-lg py-1.5 text-[12px] font-medium text-[#7D9E8A] transition-colors hover:bg-white/[0.05] hover:text-white',
+            collapsed ? 'justify-center px-0' : 'gap-2 px-3',
           )}
         >
           {collapsed ? <PanelLeftOpen className="h-4 w-4 shrink-0" /> : <PanelLeftClose className="h-4 w-4 shrink-0" />}
-          {!collapsed && 'Collapse'}
+          {!collapsed && <span>Collapse</span>}
         </button>
       </div>
 

@@ -4,76 +4,77 @@
 
 @layer base {
   :root {
-    --font-sans: 'system-ui', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+    --font-sans: 'Inter', 'system-ui', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+    --font-heading: 'Plus Jakarta Sans', 'Inter', 'system-ui', sans-serif;
 
-    /* ── Light theme — Annam.ai brand palette (emerald green on near-white) ── */
-    --background:       0 0% 98%;    /* #FAFAFA */
-    --foreground:       0 0% 9%;     /* #171717 */
+    /* ── Light theme — AnnaDatha Admin Console palette ── */
+    --background:       48 33% 96%;  /* #F8F7F2 — warm cream canvas */
+    --foreground:       150 23% 10%; /* #14201A — deep forest ink */
 
     /* Card / Popover */
     --card:             0 0% 100%;   /* #FFFFFF */
-    --card-foreground:  0 0% 9%;
+    --card-foreground:  150 23% 10%;
     --popover:          0 0% 100%;
-    --popover-foreground: 0 0% 9%;
+    --popover-foreground: 150 23% 10%;
 
-    /* Primary — dark forest green (active tab highlight, primary action) */
-    --primary:          155 100% 19%; /* #006239 — saturated dark forest green */
+    /* Primary — deep AnnaDatha forest green */
+    --primary:          154 100% 17%; /* #00552F */
     --primary-foreground: 0 0% 100%;
 
     /* Secondary */
-    --secondary:        0 0% 96%;    /* #F5F5F5 */
-    --secondary-foreground: 0 0% 9%;
+    --secondary:        96 27% 95%;  /* #F1F5EE */
+    --secondary-foreground: 144 7% 27%; /* #3F4943 */
 
     /* Muted */
-    --muted:            0 0% 96%;    /* #F5F5F5 */
-    --muted-foreground: 0 0% 45%;    /* #737373 */
+    --muted:            96 27% 95%;  /* #F1F5EE */
+    --muted-foreground: 147 6% 35%;  /* #55605A */
 
     /* Accent */
-    --accent:           0 0% 96%;    /* #F5F5F5 */
-    --accent-foreground: 0 0% 9%;
+    --accent:           96 27% 95%;  /* #F1F5EE */
+    --accent-foreground: 150 23% 10%;
 
     /* Destructive */
-    --destructive:      0 84% 60%;   /* #EF4444 */
+    --destructive:      3 72% 37%;   /* #A3221B */
     --destructive-foreground: 0 0% 100%;
 
     /* Border / Input / Ring */
-    --border:           0 0% 90%;    /* #E5E5E5 */
-    --input:            0 0% 96%;    /* #F5F5F5 */
-    --ring:             155 100% 19%; /* #006239 — matches primary */
+    --border:           140 20% 80%; /* #C4D6CA / subtle warm green-gray */
+    --input:            96 27% 95%;  /* #F1F5EE */
+    --ring:             154 100% 17%; /* #00552F */
 
-    /* Semantic status — Success kept as vibrant emerald (independent of primary) */
-    --success:          160 84% 39%; /* #10b981 — vibrant "OK" indicator */
+    /* Semantic status */
+    --success:          154 100% 17%; /* #00552F */
     --success-foreground: 0 0% 100%;
-    --warning:          38 92% 50%;  /* #F59E0B */
-    --warning-foreground: 0 0% 100%;
+    --warning:          40 87% 61%;  /* #F2B544 */
+    --warning-foreground: 40 100% 8%; /* #2B1D00 */
 
-    /* Semantic aliases — Annam.ai light theme */
-    --surface:          0 0% 100%;   /* #FFFFFF — main card/sheet bg */
-    --surface-variant:  0 0% 96%;    /* #F5F5F5 — input bg, badge bg */
-    --hero-bg:          155 100% 19%; /* #006239 — hero/header card bg (matches primary) */
-    --hero-fg:          0 0% 100%;   /* white — hero card foreground */
-    --text:             0 0% 9%;     /* #171717 — primary readable text */
-    --text-secondary:   0 0% 45%;    /* #737373 — muted/secondary text */
-    --text-tertiary:    0 0% 60%;    /* #999999 — placeholder, disabled */
-    --border-subtle:    0 0% 90%;    /* #E5E5E5 — dividers, input borders */
-    --focus:            155 100% 19%; /* #006239 — focus ring (matches primary) */
+    /* Semantic aliases */
+    --surface:          0 0% 100%;   /* #FFFFFF */
+    --surface-variant:  96 27% 95%;  /* #F1F5EE */
+    --hero-bg:          154 100% 17%; /* #00552F */
+    --hero-fg:          0 0% 100%;
+    --text:             150 23% 10%; /* #14201A */
+    --text-secondary:   147 6% 35%;  /* #55605A */
+    --text-tertiary:    142 4% 44%;  /* #6B746E */
+    --border-subtle:    120 12% 88%; /* #E0E5DF */
+    --focus:            154 100% 17%;
 
-    /* Charts — emerald palette kept vibrant for chart legibility */
-    --chart-1: 160 84% 39%;          /* #10b981 — emerald green */
-    --chart-2: 217 91% 60%;          /* #3B82F6 — blue */
-    --chart-3: 0 84% 60%;            /* #EF4444 — red */
-    --chart-4: 38 92% 50%;           /* #F59E0B — amber */
-    --chart-5: 158 64% 52%;          /* #34D399 — Tailwind emerald-400 (lighter accent) */
+    /* Charts */
+    --chart-1: 154 100% 17%;         /* #00552F */
+    --chart-2: 217 91% 60%;          /* #3B82F6 */
+    --chart-3: 18 76% 42%;           /* #BC4419 */
+    --chart-4: 40 87% 50%;           /* #E49E1A */
+    --chart-5: 141 16% 62%;          /* #8FAA99 */
 
-    /* Sidebar */
-    --sidebar:              0 0% 100%; /* #FFFFFF */
-    --sidebar-foreground:   0 0% 25%;  /* #404040 */
-    --sidebar-primary:      155 100% 19%; /* #006239 */
-    --sidebar-primary-foreground: 0 0% 100%;
-    --sidebar-accent:       0 0% 96%;    /* #F5F5F5 */
-    --sidebar-accent-foreground: 0 0% 9%; /* #171717 */
-    --sidebar-border:       0 0% 90%;    /* #E5E5E5 */
-    --sidebar-ring:         155 100% 19%;
+    /* Sidebar — deep forest green */
+    --sidebar:              155 76% 13%; /* #083A25 */
+    --sidebar-foreground:   140 20% 85%; /* soft light green-white */
+    --sidebar-primary:      40 87% 61%;  /* #F2B544 */
+    --sidebar-primary-foreground: 40 100% 8%;
+    --sidebar-accent:       154 45% 20%; /* translucent hover/active */
+    --sidebar-accent-foreground: 0 0% 100%;
+    --sidebar-border:       155 50% 18%;
+    --sidebar-ring:         40 87% 61%;
 
     /* Radius — matches mobile tokens */
     --radius-sm:   0.25rem;  /* 4px  — mobile tokens.radiusXs */
@@ -251,6 +252,10 @@
   ::-webkit-scrollbar-track { @apply bg-transparent; }
   ::-webkit-scrollbar-thumb { @apply bg-border rounded-full; }
   ::-webkit-scrollbar-thumb:hover { @apply bg-muted-foreground/40; }
+}
+
+.font-heading {
+  font-family: var(--font-heading);
 }
 
 /* Text balance utility */

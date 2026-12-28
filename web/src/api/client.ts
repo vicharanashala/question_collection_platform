@@ -743,10 +743,18 @@ export interface UserStats {
   testers: number;
   anveshan: number;
   nonAnveshan: number;
+  activeToday?: number;
+  awaitingVerification?: number;
+  suspendedOrBanned?: number;
+  totalGrowthPercent?: number;
+  activeTodayGrowthPercent?: number;
 }
 
 export const adminApi = {
   getStats: () => request<AdminStats>("/admin/stats", {}, true),
+
+  getSidebarCounts: () =>
+    request<import("@/types").SidebarCounts>("/admin/sidebar-counts", {}, false),
 
   getUsers: (params = {} as Record<string, string | number | undefined>) => {
     const p = Object.fromEntries(
@@ -777,11 +785,30 @@ export const adminApi = {
   },
 
   getUserDetail: (userId: string | undefined) =>
-    request<{
-      user: User;
-      questions: Question[];
-      paymentDetails: import("@/types").PaymentDetail[];
-    }>(`/admin/users/${userId}`, {}, false),
+    request<import("@/types").UserDetailResponse>(`/admin/users/${userId}`, {}, false),
+
+  updateUser: (
+    userId: string,
+    body: {
+      name?: string;
+      email?: string;
+      category?: string;
+      state?: string;
+      district?: string;
+      block?: string;
+      village?: string;
+      languagePreference?: string;
+      farmSize?: string;
+    },
+  ) =>
+    request<import("@/types").UserDetailResponse>(
+      `/admin/users/${userId}`,
+      {
+        method: "PATCH",
+        body: JSON.stringify(body),
+      },
+      false,
+    ).finally(() => invalidateCache("/admin/users")),
 
   getAnveshanUserDetail: (userId: string | undefined) =>
     request<import("@/types").AnveshanUserDetail>(
@@ -1183,6 +1210,28 @@ export const questionApi = {
   },
 
   getQuestion: (id: string) => request<Question>(`/questions/${id}`),
+
+  getStatusCounts: (params = {} as Record<string, string | number | undefined>) => {
+    const p = Object.fromEntries(
+      Object.entries(params).filter(([, v]) => v !== undefined && v !== ""),
+    ) as Record<string, string>;
+    const qs = new URLSearchParams(p).toString();
+    return request<{
+      all: number;
+      pending: number;
+      approved: number;
+      held: number;
+      rejected: number;
+      duplicate: number;
+    }>(`/questions/status-counts${qs ? `?${qs}` : ""}`, {}, false);
+  },
+
+  getFilterOptions: () =>
+    request<{ crops: string[]; domains: string[]; languages: string[] }>(
+      "/questions/filter-options",
+      {},
+      true,
+    ),
 
   /** Staff only: the answer an Anveshan user submitted for this question, or null. */
   getAnveshanAnswer: (id: string) =>
@@ -1589,9 +1638,12 @@ export const curatorApi = {
       }
     }
     const qs = sp.toString();
-    return request<PaginatedResponse<Question>>(
-      `/admin/questions/queue${qs ? `?${qs}` : ""}`,
-    );
+    return request<
+      PaginatedResponse<Question> & {
+        oldestPendingAt?: string | null;
+        oldestPendingHours?: number;
+      }
+    >(`/admin/questions/queue${qs ? `?${qs}` : ""}`, {}, false);
   },
 
   getQuestion: (id: string) => request<Question>(`/admin/questions/${id}`),
@@ -1603,6 +1655,10 @@ export const curatorApi = {
       matchedAnswer?: string | null;
       similarityScore?: number | null;
       matchedUserName?: string | null;
+      matchedCrop?: string | null;
+      matchedStatus?: string | null;
+      matchedReviewedAt?: string | null;
+      matchedReviewerName?: string | null;
     }>(`/admin/questions/${id}/check-duplicate`, { method: "POST" }),
 
   reviewQuestion: (

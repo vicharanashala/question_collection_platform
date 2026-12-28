@@ -45,6 +45,7 @@ export interface QuestionAnalyticsResult {
     approved: number;
     rejected: number;
     pending: number;
+    duplicate?: number;
   };
 
   dailyVolume: Array<{
@@ -234,4 +235,26 @@ topDomains(
   filter: Record<string, unknown>,
   limit: number,
 ): Promise<Array<{ domain: string; count: number }>>
+
+  /** Counts approved (incl. moved_to_final) questions for each user id. */
+  countApprovedByUsers(userIds: string[]): Promise<Map<string, number>>;
+
+  /** Counts a single user's questions by status. */
+  getUserQuestionStatusCounts(
+    userId: string,
+    onlyDeleted?: boolean,
+  ): Promise<{ total: number; approved: number; rejected: number; pending: number }>;
+
+  /** Counts questions across all status tabs matching the given filters. */
+  getStatusCounts(
+    userId: string,
+    dto: ListQuestionsDto,
+    isAdmin: boolean,
+  ): Promise<{ all: number; pending: number; approved: number; held: number; rejected: number; duplicate: number }>;
+
+  /** Distinct crops, domains and languages for filter dropdowns. */
+  getFilterOptions(): Promise<{ crops: string[]; domains: string[]; languages: string[] }>;
+
+  /** Earliest submittedAt timestamp among pending/held questions. */
+  getOldestPendingSubmittedAt(match?: Record<string, unknown>): Promise<Date | null>;
 }

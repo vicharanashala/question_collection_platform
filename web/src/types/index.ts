@@ -68,6 +68,10 @@ export interface User {
   lastActivityAt?: string | null;
   /** Admin-list-only flag; the address itself is never returned in the list. */
   emailLinked?: boolean;
+  /** Admin-detail-only email address. */
+  email?: string | null;
+  /** Admin-list-only approved question count. */
+  approvedQuestionCount?: number;
 }
 
 
@@ -119,9 +123,12 @@ export interface Question {
     name: string;
     username?: string;
     mobileNumber?: string;
+    category?: UserCategory | null;
     isAnveshanUser?: boolean;
     isTester?: boolean;
   } | null;
+  /** Reward credited in INR when approved (admin user detail). */
+  rewardAmount?: number | null;
   createdAt?: string;
   updatedAt?: string;
   /** Alias for user.name, returned by some endpoints */
@@ -238,8 +245,49 @@ export interface ActivityLogEntry {
   action: string;
   description: string;
   performedBy: string;
+  actorRole?: string;
   performedAt: string;
   targetUser?: string;
+}
+
+export interface SidebarCounts {
+  pendingReviews: number;
+  oldestPendingHours: number;
+  pendingWithdrawals: number;
+  pendingWithdrawalsAmount: number;
+  openReports: number;
+  openReportsOlderThan48h: number;
+  awaitingVerification: number;
+}
+
+export interface UserDetailResponse {
+  user: User;
+  questions: Question[];
+  paymentDetails: PaymentDetail[];
+  crops?: string[];
+  stats?: {
+    totalQuestions: number;
+    approvedQuestions: number;
+    rejectedQuestions: number;
+    pendingQuestions: number;
+  };
+  wallet?: {
+    id: string | null;
+    balance: number;
+    totalEarned: number;
+    totalWithdrawn: number;
+    payoutStatus: string | null;
+    payoutMethod: string | null;
+  };
+  tier?: {
+    name: string;
+    rewardPerQuestion: number;
+  };
+  accountHistory?: Array<{
+    date: string;
+    description: string;
+    actionType?: string;
+  }>;
 }
 
 export interface ConfigItem {
@@ -407,6 +455,7 @@ export interface QuestionSummary {
   approved: number
   rejected: number
   pending: number
+  duplicate?: number
   approvalRate: number
   growthRate: number
 }
@@ -446,6 +495,11 @@ export interface AnalyticsDashboard {
   stateParticipationRate: number
   statesWithApprovedQuestions: number
   avgReviewTurnaroundMinutes: number | null
+  approvalRateDelta?: number
+  rewardsGrowth?: number
+  turnaroundDeltaMinutes?: number | null
+  needsAttention?: SidebarCounts
+  recentActivity?: ActivityLogEntry[]
   // Sub-sections
   users: UserAnalytics
   questions: QuestionAnalytics

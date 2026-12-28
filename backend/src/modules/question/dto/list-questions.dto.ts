@@ -40,6 +40,10 @@ export class ListQuestionsDto {
 
   @IsOptional()
   @IsString()
+  language?: string;
+
+  @IsOptional()
+  @IsString()
   search?: string;
 
   @IsOptional()

@@ -3,20 +3,95 @@ import { Link, useLocation } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import { useAuth } from '@/context/AuthContext'
 import { useTheme } from '@/context/ThemeContext'
-import { LogOut, User, Sun, Moon, Languages, Menu, Sprout, FlaskConical } from 'lucide-react'
+import {
+  LogOut,
+  User,
+  Sun,
+  Moon,
+  Languages,
+  Menu,
+  Sprout,
+  FlaskConical,
+  Bell,
+} from 'lucide-react'
 import { setAnveshanScope, useAnveshanScope } from '@/lib/anveshanMode'
 import { setTesterScope, useTesterScope } from '@/lib/testerMode'
 import { ModeSelect } from './ModeSelect'
 import { getInitials } from '@/lib/utils'
-import { BrandLogo } from '@/components/BrandLogo'
 import { useLanguage } from '@/hooks/useLanguage'
 import { LanguageSwitcher } from '@/components/LanguageSwitcher'
 import { SignOutDialog } from '@/components/SignOutDialog'
 import { isEndUser } from '@/lib/roles'
 
 interface HeaderProps {
-  /** Open the mobile drawer. Wired up by `AppLayout`; only used on small screens. */
   onOpenMobileNav?: () => void
+}
+
+function getPageHeaderMeta(pathname: string): { title: string; subtitle: string } {
+  if (pathname === '/dashboard') {
+    return {
+      title: 'Dashboard',
+      subtitle: 'Platform health across questions, users and payouts.',
+    }
+  }
+  if (pathname === '/users') {
+    return {
+      title: 'User management',
+      subtitle: 'Farmers, staff and test accounts.',
+    }
+  }
+  if (/^\/users\/[^/]+/.test(pathname)) {
+    return {
+      title: 'User detail',
+      subtitle: 'Profile, activity and wallet for one user.',
+    }
+  }
+  if (pathname === '/questions') {
+    return {
+      title: 'Questions',
+      subtitle: 'Every question submitted by users, across all statuses.',
+    }
+  }
+  if (pathname === '/reviews') {
+    return {
+      title: 'Review queue',
+      subtitle: 'Approve, reject or hold questions before they reach the knowledge base.',
+    }
+  }
+  if (pathname === '/wallets') {
+    return { title: 'Wallets', subtitle: 'User balances, earnings and adjustments.' }
+  }
+  if (pathname === '/withdrawals') {
+    return { title: 'Withdrawals', subtitle: 'Pending and processed payout requests.' }
+  }
+  if (pathname === '/reports') {
+    return { title: 'Reports', subtitle: 'Open tickets and user-submitted issues.' }
+  }
+  if (pathname === '/audit-logs') {
+    return { title: 'Audit logs', subtitle: 'Track every staff action across the platform.' }
+  }
+  if (pathname === '/settings') {
+    return { title: 'Settings', subtitle: 'System limits, payouts and configuration.' }
+  }
+  if (pathname === '/distributions') {
+    return { title: 'Distributions', subtitle: 'Assign approved questions across states.' }
+  }
+  if (pathname === '/agri-entities') {
+    return { title: 'Agri entities', subtitle: 'Manage crops, weeds, pests and diseases.' }
+  }
+  if (pathname === '/admin/faqs') {
+    return { title: 'FAQ management', subtitle: 'Help articles shown to users and staff.' }
+  }
+  if (pathname === '/admin/legal-documents') {
+    return { title: 'Legal policies', subtitle: 'Terms of service and privacy policy versions.' }
+  }
+  if (pathname === '/feedbacks') {
+    return { title: 'App feedback', subtitle: 'Feedback collected from Anveshan participants.' }
+  }
+  if (pathname === '/profile') {
+    return { title: 'Profile', subtitle: 'Manage your account information.' }
+  }
+  return { title: 'AnnaDatha', subtitle: 'Admin console' }
 }
 
 export function Header({ onOpenMobileNav }: HeaderProps) {
@@ -32,19 +107,9 @@ export function Header({ onOpenMobileNav }: HeaderProps) {
   useLanguage()
   const menuRef = useRef<HTMLDivElement>(null)
 
-  // Title map keyed by route — translated via t() (i18next) so it re-renders
-  // on language change. Unknown routes fall back to the platform name.
-  const titles: Record<string, string> = {
-    '/dashboard': t('pageTitle.dashboard'),
-    '/users': t('pageTitle.userManagement'),
-    '/questions': t('pageTitle.questions'),
-    '/reviews': t('pageTitle.reviewQueue'),
-    '/profile': t('pageTitle.profile'),
-  }
-  titles[pathname]
+  const { title, subtitle } = getPageHeaderMeta(pathname)
   const initials = user ? getInitials(user.name || '', user.mobileNumber) : '?'
 
-  // Close dropdown on outside click
   useEffect(() => {
     function handleClick(e: MouseEvent) {
       if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
@@ -61,51 +126,41 @@ export function Header({ onOpenMobileNav }: HeaderProps) {
   }
 
   return (
-    <header className="flex h-14 items-center justify-between border-b border-border-subtle bg-surface px-4 sm:px-6">
-      <div className="flex items-center gap-2">
-        {/* Hamburger — opens the mobile drawer. Hidden on `md` and above
-            where the desktop sidebar is always visible. */}
+    <header className="flex min-h-[78px] shrink-0 items-center justify-between gap-4 border-b border-[#E6EBE5] bg-white px-4 py-3 sm:px-8">
+      <div className="flex min-w-0 items-center gap-3">
         {onOpenMobileNav && (
           <button
             type="button"
             onClick={onOpenMobileNav}
-            className="flex h-9 w-9 items-center justify-center rounded-md text-text-secondary hover:bg-accent hover:text-text transition-colors md:hidden"
+            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-[#DCE4DD] text-[#3F4943] hover:bg-[#F1F5EE] transition-colors md:hidden"
             aria-label={t('chrome.openMenu')}
             title={t('chrome.openMenu')}
           >
             <Menu className="h-5 w-5" />
           </button>
         )}
-        <BrandLogo className="h-8 w-8 shrink-0" />
-        <span className="text-sm sm:text-base font-bold text-text leading-tight">{t('app.name')}</span>
+        <div className="min-w-0">
+          <h1 className="font-heading truncate text-[22px] sm:text-[24px] font-bold leading-tight tracking-[-0.02em] text-[#14201A]">
+            {title}
+          </h1>
+          <p className="truncate text-[13px] font-normal text-[#55605A] mt-0.5">
+            {subtitle}
+          </p>
+        </div>
       </div>
 
-      <div className="flex items-center gap-2">
-        {/* Theme toggle */}
-        {/* <button
-          onClick={toggleTheme}
-          className="flex items-center justify-center rounded-md p-1.5 text-text-secondary hover:bg-accent hover:text-text transition-colors"
-          aria-label={theme === 'dark' ? t('profile.themeLight') : t('profile.themeDark')}
-          title={theme === 'dark' ? t('profile.themeLight') : t('profile.themeDark')}
-        >
-          {theme === 'dark' ? (
-            <Sun className="h-4 w-4" />
-          ) : (
-            <Moon className="h-4 w-4" />
-          )}
-        </button> */}
-
-        {/* Staff data scopes: Anveshan users and tester accounts. Each limits every supported page. */}
+      <div className="flex shrink-0 items-center gap-2">
+        {/* Staff data scopes: Anveshan users and tester accounts */}
         {!isEndUser(user) && (
-          <>
+          <div className="hidden lg:flex items-center gap-2 mr-1">
             <ModeSelect
               ariaLabel="Anveshan mode"
               icon={Sprout}
               value={anveshanScope}
               onChange={setAnveshanScope}
               labels={{ all: 'All users', only: 'Anveshan users', exclude: 'Non-Anveshan users' }}
-              activeClass="text-emerald-500"
-              activeTint="rgba(16, 185, 129, 0.15)"
+              activeClass="text-emerald-600"
+              activeTint="rgba(0, 85, 47, 0.1)"
             />
             <ModeSelect
               ariaLabel="Tester mode"
@@ -113,74 +168,77 @@ export function Header({ onOpenMobileNav }: HeaderProps) {
               value={testerScope}
               onChange={setTesterScope}
               labels={{ all: 'All accounts', only: 'Testers', exclude: 'Non-testers' }}
-              activeClass="text-amber-500"
-              activeTint="rgba(245, 158, 11, 0.15)"
+              activeClass="text-amber-600"
+              activeTint="rgba(242, 181, 68, 0.18)"
             />
-          </>
+          </div>
         )}
 
-        {/* Language switcher — only visible to end users. Staff roles
-            (admin, curator, finance, super_admin, distributor) are locked
-            to English. */}
         {isEndUser(user) && (
           <button
             onClick={() => setLanguageOpen(true)}
-            className="flex items-center justify-center rounded-md p-1.5 text-text-secondary hover:bg-accent hover:text-text transition-colors"
+            className="flex h-10 w-10 items-center justify-center rounded-[10px] border border-[#DCE4DD] bg-white text-[#55605A] hover:bg-[#F1F5EE] hover:text-[#14201A] transition-colors"
             aria-label={t('auth.selectLanguage')}
             title={t('auth.selectLanguage')}
           >
-            <Languages className="h-4 w-4" />
+            <Languages className="h-[18px] w-[18px]" />
           </button>
         )}
 
-        {/* Profile dropdown */}
-        <div className="relative" ref={menuRef}>
+        {/* Notification bell button (matches AnnaDatha Figma design) */}
+        <Link
+          to="/audit-logs"
+          title="Recent activity & notifications"
+          aria-label="Recent activity & notifications"
+          className="relative flex h-10 w-10 items-center justify-center rounded-[10px] border border-[#DCE4DD] bg-white text-[#14201A] transition-colors hover:bg-[#F1F5EE]"
+        >
+          <Bell className="h-[18px] w-[18px]" />
+          <span
+            className="absolute right-2 top-2 h-2 w-2 rounded-full bg-[#C95623] ring-2 ring-white"
+            aria-hidden="true"
+          />
+        </Link>
+
+        {/* Compact profile dropdown (mobile/quick settings access) */}
+        <div className="relative md:hidden" ref={menuRef}>
           <button
             onClick={() => setProfileOpen((o) => !o)}
-            className="flex items-center gap-2 rounded-md p-1.5 hover:bg-accent transition-colors"
+            className="flex h-10 w-10 items-center justify-center rounded-[10px] bg-[#F2B544] text-[12px] font-bold text-[#2B1D00]"
+            aria-label="Account menu"
           >
-            <div className="flex h-7 w-7 items-center justify-center rounded-full bg-primary text-[11px] sm:text-[11px] sm:text-xs font-bold text-primary-foreground">
-              {initials}
-            </div>
-            {user?.name && (
-              <span className="text-xs sm:text-xs sm:text-sm font-medium text-text hidden sm:block truncate max-w-[150px]">{user.name}</span>
-            )}
+            {initials}
           </button>
 
           {profileOpen && (
-            <div className="absolute right-0 top-full mt-1.5 w-52 rounded-lg border border-border-subtle bg-surface shadow-md z-50 overflow-hidden">
-              {/* User info */}
-              <div className="border-b border-border-subtle px-3 py-2.5">
-                <p className="text-xs sm:text-xs sm:text-sm font-semibold text-text truncate">{user?.name || 'User'}</p>
-                <p className="text-[11px] sm:text-[11px] sm:text-xs text-text-tertiary truncate">{user?.mobileNumber}</p>
+            <div className="absolute right-0 top-full mt-1.5 w-52 rounded-xl border border-[#DCE4DD] bg-white shadow-md z-50 overflow-hidden">
+              <div className="border-b border-[#E6EBE5] px-3 py-2.5">
+                <p className="text-sm font-semibold text-[#14201A] truncate">{user?.name || 'User'}</p>
+                <p className="text-xs text-[#6B746E] truncate">{user?.mobileNumber}</p>
               </div>
-
-              {/* Menu items */}
               <div className="py-1">
                 <button
                   onClick={() => { toggleTheme(); setProfileOpen(false) }}
-                  className="flex w-full items-center gap-2.5 px-3 py-2 text-xs sm:text-xs sm:text-sm text-text hover:bg-accent transition-colors"
+                  className="flex w-full items-center gap-2.5 px-3 py-2 text-sm text-[#14201A] hover:bg-[#F1F5EE] transition-colors"
                 >
                   {theme === 'dark' ? (
-                    <><Sun className="h-4 w-4 text-text-tertiary" />{t('profile.themeLight')}</>
+                    <><Sun className="h-4 w-4 text-[#6B746E]" />{t('profile.themeLight')}</>
                   ) : (
-                    <><Moon className="h-4 w-4 text-text-tertiary" />{t('profile.themeDark')}</>
+                    <><Moon className="h-4 w-4 text-[#6B746E]" />{t('profile.themeDark')}</>
                   )}
                 </button>
                 <Link
                   to="/profile"
                   onClick={() => setProfileOpen(false)}
-                  className="flex items-center gap-2.5 px-3 py-2 text-xs sm:text-xs sm:text-sm text-text hover:bg-accent transition-colors"
+                  className="flex items-center gap-2.5 px-3 py-2 text-sm text-[#14201A] hover:bg-[#F1F5EE] transition-colors"
                 >
-                  <User className="h-4 w-4 text-text-tertiary" />
+                  <User className="h-4 w-4 text-[#6B746E]" />
                   {t('nav.profile')}
                 </Link>
               </div>
-
-              <div className="border-t border-border-subtle py-1">
+              <div className="border-t border-[#E6EBE5] py-1">
                 <button
                   onClick={handleLogout}
-                  className="flex w-full items-center gap-2.5 px-3 py-2 text-xs sm:text-xs sm:text-sm text-destructive hover:bg-destructive/5 transition-colors"
+                  className="flex w-full items-center gap-2.5 px-3 py-2 text-sm text-[#A3221B] hover:bg-[#FCEAE8] transition-colors"
                 >
                   <LogOut className="h-4 w-4" />
                   {t('profile.signOut')}
