@@ -1,4 +1,4 @@
-import { Module } from '@nestjs/common';
+import { Module, forwardRef } from '@nestjs/common';
 import { ServeStaticModule } from '@nestjs/serve-static';
 import { MulterModule } from '@nestjs/platform-express';
 import { join } from 'path';
@@ -9,7 +9,7 @@ import { isDevelopment } from '../../config/environment';
 
 @Module({
   imports: [
-    AdminModule,
+    forwardRef(() => AdminModule),
     MulterModule.register({
       limits: {
         fileSize: 10 * 1024 * 1024,

@@ -247,6 +247,18 @@ export class User {
   @Prop({ type: Date, default: null })
   deletedAt: Date | null;
 
+  @Prop({ type: String, default: null })
+  deletionReason: string | null;
+
+  @Prop({ type: String, enum: ["user", "admin"], default: null })
+  deletionRequestedBy: "user" | "admin" | null;
+
+  @Prop({ type: Date, default: null, index: true })
+  anonymizedAt: Date | null;
+
+  @Prop({ type: Date, default: null, index: true })
+  purgeScheduledAt: Date | null;
+
   createdAt: Date;
   updatedAt: Date;
 }
