@@ -8,7 +8,11 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import type {
+  FarmerIdMatchSummary,
+  FarmerIdOcrSnapshot,
   FieldMatchDetail,
+  StudentIdMatchSummary,
+  StudentIdOcrSnapshot,
   VerificationDocumentResponse,
 } from "@/types";
 import {
@@ -25,17 +29,26 @@ import {
 import { cn, formatDateTime } from "@/lib/utils";
 
 interface StudentIdVerificationCardProps {
+  mode?: "student" | "farmer";
   document: VerificationDocumentResponse | null;
   loading: boolean;
-  studentProfile: {
+  studentProfile?: {
     name?: string | null;
     courseName?: string | null;
     collegeName?: string | null;
     universityName?: string | null;
     hasStudentIdCard?: boolean;
   };
+  farmerProfile?: {
+    name?: string | null;
+    farmerIdNumber?: string | null;
+    state?: string | null;
+    district?: string | null;
+    village?: string | null;
+    hasFarmerIdCard?: boolean;
+  };
   compact?: boolean;
-  /** When true, renders only the Student ID card photo + rotate/zoom controls without repeating OCR/profile fields. */
+  /** When true, renders only the ID card photo + rotate/zoom controls without repeating OCR/profile fields. */
   photoOnly?: boolean;
 }
 
@@ -104,9 +117,11 @@ function OverallBadge({
 }
 
 export function StudentIdVerificationCard({
+  mode = "student",
   document,
   loading,
   studentProfile,
+  farmerProfile,
   compact = false,
   photoOnly = false,
 }: StudentIdVerificationCardProps) {
@@ -114,29 +129,48 @@ export function StudentIdVerificationCard({
   const [lightboxOpen, setLightboxOpen] = useState(false);
   const [showRawText, setShowRawText] = useState(false);
 
+  const isFarmer = mode === "farmer" || document?.documentType === "farmer_id";
+  const cardLabel = isFarmer ? "Farmer ID Card" : "Student ID Card";
+  const holderName = isFarmer
+    ? farmerProfile?.name || "Farmer"
+    : studentProfile?.name || "Student";
+
   if (loading) {
     return (
       <div className="flex items-center gap-2 rounded-lg border border-border p-4 text-xs text-muted-foreground">
         <Loader2 className="h-4 w-4 animate-spin" />
-        Loading Student ID card &amp; Indic-OCR verification details...
+        Loading {cardLabel} &amp; Indic-OCR verification details...
       </div>
     );
   }
 
-  const hasDoc = Boolean(document?.hasDocument || studentProfile.hasStudentIdCard);
+  const hasDoc = Boolean(
+    document?.hasDocument ||
+      (isFarmer
+        ? farmerProfile?.hasFarmerIdCard
+        : studentProfile?.hasStudentIdCard),
+  );
   const docUrl = document?.documentUrl ?? null;
   const ocr = document?.ocrData ?? null;
-  const match = ocr?.matchSummary ?? null;
-  const extracted = ocr?.extracted ?? null;
+  const studentOcr = !isFarmer ? (ocr as StudentIdOcrSnapshot | null) : null;
+  const farmerOcr = isFarmer ? (ocr as FarmerIdOcrSnapshot | null) : null;
+  const studentMatch: StudentIdMatchSummary | null =
+    studentOcr?.matchSummary ?? null;
+  const farmerMatch: FarmerIdMatchSummary | null =
+    farmerOcr?.matchSummary ?? null;
+  const overallMatch = isFarmer ? farmerMatch : studentMatch;
+  const studentExtracted = studentOcr?.extracted ?? null;
+  const farmerExtracted = farmerOcr?.extracted ?? null;
 
   if (!hasDoc) {
     return (
       <div className="rounded-lg border border-amber-300/70 bg-amber-50/60 p-3.5 text-xs text-amber-900 dark:border-amber-800/70 dark:bg-amber-950/25 dark:text-amber-200 flex items-start gap-2">
         <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5 text-amber-600 dark:text-amber-400" />
         <div>
-          <p className="font-semibold">No Student ID card uploaded</p>
+          <p className="font-semibold">No {cardLabel} uploaded</p>
           <p className="mt-0.5 text-[11px] opacity-90">
-            This student account does not have a Student ID card photo attached.
+            This {isFarmer ? "farmer" : "student"} account does not have a{" "}
+            {cardLabel} photo attached.
           </p>
         </div>
       </div>
@@ -144,14 +178,31 @@ export function StudentIdVerificationCard({
   }
 
   const comparisonRows: Array<{ label: string; detail: FieldMatchDetail }> = [];
-  if (match) {
+  if (isFarmer && farmerMatch) {
     comparisonRows.push(
-      { label: "Name", detail: match.name },
-      { label: "Course", detail: match.course },
-      { label: "College", detail: match.college },
+      { label: "Farmer ID", detail: farmerMatch.farmerIdNumber },
+      { label: "Name", detail: farmerMatch.name },
     );
-    if (match.university) {
-      comparisonRows.push({ label: "University", detail: match.university });
+    if (farmerMatch.district) {
+      comparisonRows.push({ label: "District", detail: farmerMatch.district });
+    }
+    if (farmerMatch.state) {
+      comparisonRows.push({ label: "State", detail: farmerMatch.state });
+    }
+    if (farmerMatch.village) {
+      comparisonRows.push({ label: "Village", detail: farmerMatch.village });
+    }
+  } else if (!isFarmer && studentMatch) {
+    comparisonRows.push(
+      { label: "Name", detail: studentMatch.name },
+      { label: "Course", detail: studentMatch.course },
+      { label: "College", detail: studentMatch.college },
+    );
+    if (studentMatch.university) {
+      comparisonRows.push({
+        label: "University",
+        detail: studentMatch.university,
+      });
     }
   }
 
@@ -161,12 +212,15 @@ export function StudentIdVerificationCard({
         <div className="flex items-center gap-2">
           <IdCard className="h-4 w-4 text-primary" />
           <span className="text-xs font-bold uppercase tracking-wider text-foreground">
-            {photoOnly ? "Student ID Card" : "Student ID Card Verification"}
+            {photoOnly ? cardLabel : `${cardLabel} Verification`}
           </span>
         </div>
         <div className="flex items-center gap-2">
-          {!photoOnly && match && (
-            <OverallBadge overall={match.overall} score={match.overallScore} />
+          {!photoOnly && overallMatch && (
+            <OverallBadge
+              overall={overallMatch.overall}
+              score={overallMatch.overallScore}
+            />
           )}
           {document?.uploadedAt && (
             <span className="text-[11px] text-muted-foreground">
@@ -192,7 +246,7 @@ export function StudentIdVerificationCard({
             {docUrl ? (
               <img
                 src={docUrl}
-                alt="Student ID Card"
+                alt={cardLabel}
                 onClick={() => setLightboxOpen(true)}
                 style={{ transform: `rotate(${rotation}deg)` }}
                 className="max-h-64 w-auto cursor-zoom-in rounded object-contain transition-transform duration-200"
@@ -283,26 +337,54 @@ export function StudentIdVerificationCard({
             </div>
           )}
 
-          {(extracted?.rollNumber || extracted?.validUntil) && (
-            <div className="flex flex-wrap gap-3 rounded-lg border border-border bg-background px-3 py-2 text-[11px]">
-              {extracted.rollNumber && (
-                <div>
-                  <span className="text-muted-foreground">Roll / ID No:</span>{" "}
-                  <strong className="text-foreground">
-                    {extracted.rollNumber}
-                  </strong>
-                </div>
-              )}
-              {extracted.validUntil && (
-                <div>
-                  <span className="text-muted-foreground">Valid Until:</span>{" "}
-                  <strong className="text-foreground">
-                    {extracted.validUntil}
-                  </strong>
-                </div>
-              )}
-            </div>
-          )}
+          {!isFarmer &&
+            (studentExtracted?.rollNumber || studentExtracted?.validUntil) && (
+              <div className="flex flex-wrap gap-3 rounded-lg border border-border bg-background px-3 py-2 text-[11px]">
+                {studentExtracted.rollNumber && (
+                  <div>
+                    <span className="text-muted-foreground">Roll / ID No:</span>{" "}
+                    <strong className="text-foreground">
+                      {studentExtracted.rollNumber}
+                    </strong>
+                  </div>
+                )}
+                {studentExtracted.validUntil && (
+                  <div>
+                    <span className="text-muted-foreground">Valid Until:</span>{" "}
+                    <strong className="text-foreground">
+                      {studentExtracted.validUntil}
+                    </strong>
+                  </div>
+                )}
+              </div>
+            )}
+
+          {isFarmer &&
+            (farmerProfile?.farmerIdNumber ||
+              farmerExtracted?.farmerIdNumber) && (
+              <div className="flex flex-wrap gap-3 rounded-lg border border-border bg-background px-3 py-2 text-[11px]">
+                {farmerProfile?.farmerIdNumber && (
+                  <div>
+                    <span className="text-muted-foreground">
+                      Entered Farmer ID:
+                    </span>{" "}
+                    <strong className="font-mono text-foreground">
+                      {farmerProfile.farmerIdNumber}
+                    </strong>
+                  </div>
+                )}
+                {farmerExtracted?.farmerIdNumber && (
+                  <div>
+                    <span className="text-muted-foreground">
+                      Detected on Card:
+                    </span>{" "}
+                    <strong className="font-mono text-foreground">
+                      {farmerExtracted.farmerIdNumber}
+                    </strong>
+                  </div>
+                )}
+              </div>
+            )}
 
           {ocr?.rawText && (
             <div>
@@ -334,7 +416,9 @@ export function StudentIdVerificationCard({
         <DialogContent className="max-w-3xl p-4">
           <DialogHeader>
             <DialogTitle className="flex items-center justify-between pr-8 text-sm">
-              <span>Student ID Card — {studentProfile.name || "Student"}</span>
+              <span>
+                {cardLabel} — {holderName}
+              </span>
               <Button
                 type="button"
                 size="sm"
@@ -351,7 +435,7 @@ export function StudentIdVerificationCard({
             <div className="flex max-h-[75vh] items-center justify-center overflow-auto rounded-lg bg-muted/40 p-4">
               <img
                 src={docUrl}
-                alt="Student ID Card Full Size"
+                alt={`${cardLabel} Full Size`}
                 style={{ transform: `rotate(${rotation}deg)` }}
                 className="max-h-[70vh] w-auto rounded object-contain transition-transform duration-200"
               />

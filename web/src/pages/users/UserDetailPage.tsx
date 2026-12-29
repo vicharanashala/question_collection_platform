@@ -79,6 +79,9 @@ interface UserSession {
 const OTHER_REJECTION_REASON = "__other__";
 
 const PROFILE_REJECTION_REASONS = [
+  "Farmer ID card photo is blurry or unreadable",
+  "Entered Farmer ID number or name does not match Farmer ID card",
+  "Farmer ID card is cropped, missing details, or appears invalid",
   "Student ID card photo is blurry or unreadable",
   "Profile details (name, college, or course) do not match Student ID card",
   "Student ID card is cropped, missing details, or appears expired/invalid",
@@ -536,12 +539,22 @@ export function UserDetailPage() {
   }
 
   useEffect(() => {
-    if (isSuperAdmin && user?.category === "student" && userId) {
+    if (
+      isSuperAdmin &&
+      (user?.category === "student" || user?.category === "farmer") &&
+      userId
+    ) {
       void loadVerificationDoc();
     } else {
       setVerificationDoc(null);
     }
-  }, [userId, isSuperAdmin, user?.category, user?.studentIdCardUploadedAt]);
+  }, [
+    userId,
+    isSuperAdmin,
+    user?.category,
+    user?.studentIdCardUploadedAt,
+    user?.farmerIdCardUploadedAt,
+  ]);
 
   async function handleRevokeSession() {
     if (!userId) return;
@@ -711,6 +724,10 @@ export function UserDetailPage() {
     if (user.category === "farmer" && !user.farmSize) missing.push("Farm size");
     if (user.category === "farmer" && (!user.crops || user.crops.length === 0))
       missing.push("Crops");
+    if (user.category === "farmer" && !user.farmerIdNumber)
+      missing.push("Farmer ID Number");
+    if (user.category === "farmer" && !user.hasFarmerIdCard)
+      missing.push("Farmer ID Card");
     if (user.category === "student" && !user.courseName)
       missing.push("Course");
     if (user.category === "student" && !user.collegeName)
@@ -1204,22 +1221,50 @@ export function UserDetailPage() {
 
               {/* Category-specific */}
               {user.category === "farmer" && (
-                <div className="space-y-1">
-                  <p className="text-[10px] font-semibold uppercase tracking-widest text-muted-foreground mb-2">{t('profile.farming')}</p>
-                  <div className="grid grid-cols-2 gap-x-6 gap-y-0">
-                    {user.farmSize && (
-                      <DetailRow
-                        label={t('profile.completion.fieldFarmSize')}
-                        value={`${user.farmSize} acres`}
-                      />
-                    )}
-                    {user.cropType && (
-                      <DetailRow label={t('profile.crop')} value={user.cropType} />
-                    )}
-                    {user.season && (
-                      <DetailRow label={t('profile.season')} value={user.season} />
-                    )}
+                <div className="space-y-3">
+                  <div className="space-y-1">
+                    <p className="text-[10px] font-semibold uppercase tracking-widest text-muted-foreground mb-2">{t('profile.farming')}</p>
+                    <div className="grid grid-cols-2 gap-x-6 gap-y-0">
+                      {user.farmerIdNumber && (
+                        <DetailRow
+                          label="Farmer ID"
+                          value={
+                            <span className="font-mono">
+                              {user.farmerIdNumber}
+                            </span>
+                          }
+                        />
+                      )}
+                      {user.farmSize && (
+                        <DetailRow
+                          label={t('profile.completion.fieldFarmSize')}
+                          value={`${user.farmSize} acres`}
+                        />
+                      )}
+                      {user.cropType && (
+                        <DetailRow label={t('profile.crop')} value={user.cropType} />
+                      )}
+                      {user.season && (
+                        <DetailRow label={t('profile.season')} value={user.season} />
+                      )}
+                    </div>
                   </div>
+                  {isSuperAdmin && (
+                    <StudentIdVerificationCard
+                      mode="farmer"
+                      document={verificationDoc}
+                      loading={loadingVerificationDoc}
+                      photoOnly
+                      farmerProfile={{
+                        name: user.name,
+                        farmerIdNumber: user.farmerIdNumber,
+                        state: user.state,
+                        district: user.district,
+                        village: user.village,
+                        hasFarmerIdCard: user.hasFarmerIdCard,
+                      }}
+                    />
+                  )}
                 </div>
               )}
               {user.category === "student" && (
@@ -1597,7 +1642,9 @@ export function UserDetailPage() {
         <DialogContent
           className={cn(
             "max-h-[85vh] overflow-y-auto",
-            user?.category === "student" ? "max-w-3xl p-4 sm:p-5" : "p-2",
+            user?.category === "student" || user?.category === "farmer"
+              ? "max-w-3xl p-4 sm:p-5"
+              : "p-2",
           )}
         >
           <DialogHeader>
@@ -1609,6 +1656,7 @@ export function UserDetailPage() {
             <div className="space-y-5 py-2">
               {user.category === "student" && isSuperAdmin && (
                 <StudentIdVerificationCard
+                  mode="student"
                   document={verificationDoc}
                   loading={loadingVerificationDoc}
                   compact
@@ -1618,6 +1666,22 @@ export function UserDetailPage() {
                     collegeName: user.collegeName,
                     universityName: user.universityName,
                     hasStudentIdCard: user.hasStudentIdCard,
+                  }}
+                />
+              )}
+              {user.category === "farmer" && isSuperAdmin && (
+                <StudentIdVerificationCard
+                  mode="farmer"
+                  document={verificationDoc}
+                  loading={loadingVerificationDoc}
+                  compact
+                  farmerProfile={{
+                    name: user.name,
+                    farmerIdNumber: user.farmerIdNumber,
+                    state: user.state,
+                    district: user.district,
+                    village: user.village,
+                    hasFarmerIdCard: user.hasFarmerIdCard,
                   }}
                 />
               )}
@@ -1719,6 +1783,10 @@ export function UserDetailPage() {
                   <p className="text-[10px] font-semibold uppercase tracking-widest text-muted-foreground mb-2">{t('profile.farming')}</p>
                   <div className="rounded-lg border border-border">
                     {[
+                      {
+                        label: "Farmer ID",
+                        value: user.farmerIdNumber || "—",
+                      },
                       {
                         label: "Farm Size",
                         value: user.farmSize ? `${user.farmSize} acres` : "—",

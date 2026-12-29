@@ -542,6 +542,8 @@ export const authApi = {
     kvk?: string | null;
     farmSize?: string | null;
     cropType?: string | null;
+    farmerIdNumber?: string | null;
+    farmerIdCardUrl?: string | null;
     courseName?: string | null;
     collegeName?: string | null;
     universityName?: string | null;
@@ -594,6 +596,8 @@ export const authApi = {
     gender?: string;
     farmSize?: string;
     cropType?: string;
+    farmerIdNumber?: string;
+    farmerIdCardUrl?: string;
     courseName?: string;
     collegeName?: string;
     universityName?: string;
@@ -669,6 +673,51 @@ export const authApi = {
       );
     }
     return data as import("@/types").StudentIdUploadResponse;
+  },
+
+  /** Upload Farmer ID card image during initial registration (uses registration temp token). */
+  uploadRegistrationFarmerId: async (
+    file: File,
+    tempToken?: string,
+  ): Promise<import("@/types").FarmerIdUploadResponse> => {
+    const regToken = tempToken || getRegistrationToken();
+    const formData = new FormData();
+    formData.append("file", file);
+    const res = await fetch(`${BASE}/auth/register/upload-farmer-id`, {
+      method: "POST",
+      headers: regToken ? { Authorization: `Bearer ${regToken}` } : {},
+      body: formData,
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      throw Object.assign(
+        new Error(data?.message || "Failed to upload Farmer ID card"),
+        { status: res.status, data },
+      );
+    }
+    return data as import("@/types").FarmerIdUploadResponse;
+  },
+
+  /** Upload/replace Farmer ID card image for a PENDING or REJECTED farmer. */
+  uploadMyFarmerId: async (
+    file: File,
+  ): Promise<import("@/types").FarmerIdUploadResponse> => {
+    const token = getAccessToken();
+    const formData = new FormData();
+    formData.append("file", file);
+    const res = await fetch(`${BASE}/auth/me/upload-farmer-id`, {
+      method: "POST",
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+      body: formData,
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      throw Object.assign(
+        new Error(data?.message || "Failed to upload Farmer ID card"),
+        { status: res.status, data },
+      );
+    }
+    return data as import("@/types").FarmerIdUploadResponse;
   },
 
   /** Check whether a username is available. */

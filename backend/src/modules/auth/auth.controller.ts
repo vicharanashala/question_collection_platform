@@ -178,27 +178,75 @@ async register(
     @UploadedFile() file: UploadedImageFile | undefined,
     @Req() req: AuthenticatedRequest,
   ) {
-    const validated = this.assertValidStudentIdImage(file);
+    const validated = this.assertValidIdCardImage(file, 'Student ID card');
     return this.authService.uploadStudentIdCard(req.user.id, validated, {
       isRegistration: false,
     });
   }
 
+  /**
+   * POST /auth/register/upload-farmer-id
+   * Uploads a Farmer ID card image (JPEG/PNG/WEBP, <= 5 MB) during registration,
+   * stores it privately in GCS, and runs Bodhan AI `indic-ocr`.
+   */
+  @Public()
+  @SkipConsentCheck()
+  @UseGuards(RegistrationAuthGuard)
+  @Post('register/upload-farmer-id')
+  @HttpCode(HttpStatus.OK)
+  @UseInterceptors(FileInterceptor('file', STUDENT_ID_UPLOAD_OPTIONS))
+  async uploadRegistrationFarmerId(
+    @UploadedFile() file: UploadedImageFile | undefined,
+    @Req() req: { user: { id: string } },
+  ) {
+    const validated = this.assertValidIdCardImage(file, 'Farmer ID card');
+    return this.authService.uploadFarmerIdCard(req.user.id, validated, {
+      isRegistration: true,
+    });
+  }
+
+  /**
+   * POST /auth/me/upload-farmer-id
+   * Allows a PENDING or REJECTED farmer to upload/replace their Farmer ID card
+   * and re-run Bodhan AI `indic-ocr` before resubmitting for Super Admin review.
+   */
+  @SkipConsentCheck()
+  @UseGuards(JwtAuthGuard)
+  @Post('me/upload-farmer-id')
+  @HttpCode(HttpStatus.OK)
+  @UseInterceptors(FileInterceptor('file', STUDENT_ID_UPLOAD_OPTIONS))
+  async uploadMyFarmerId(
+    @UploadedFile() file: UploadedImageFile | undefined,
+    @Req() req: AuthenticatedRequest,
+  ) {
+    const validated = this.assertValidIdCardImage(file, 'Farmer ID card');
+    return this.authService.uploadFarmerIdCard(req.user.id, validated, {
+      isRegistration: false,
+    });
+  }
+
   private assertValidStudentIdImage(file: UploadedImageFile | undefined) {
+    return this.assertValidIdCardImage(file, 'Student ID card');
+  }
+
+  private assertValidIdCardImage(
+    file: UploadedImageFile | undefined,
+    label: string,
+  ) {
     if (!file) {
       throw new BadRequestException(
-        'No Student ID card image provided — expected field named "file".',
+        `No ${label} image provided — expected field named "file".`,
       );
     }
     if (file.size > STUDENT_ID_MAX_BYTES) {
       throw new PayloadTooLargeException(
-        'Student ID card image must be 5 MB or smaller.',
+        `${label} image must be 5 MB or smaller.`,
       );
     }
     const detected = detectImage(file.buffer);
     if (!detected || !STUDENT_ID_ALLOWED_MIMES.has(detected.mime)) {
       throw new BadRequestException(
-        'Only JPEG, PNG, and WEBP images are supported for Student ID cards.',
+        `Only JPEG, PNG, and WEBP images are supported for ${label}s.`,
       );
     }
     return {

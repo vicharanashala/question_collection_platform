@@ -300,7 +300,7 @@ export function PublicProfilePage() {
   );
   const showFarming =
     (cat === "farmer" || cat === "volunteer") &&
-    !!(user.farmSize || user.cropType || user.season);
+    !!(user.farmerIdNumber || user.farmSize || user.cropType || user.season);
   const showEducation =
     cat === "student" &&
     !!(user.courseName || user.collegeName || user.universityName);
@@ -477,6 +477,16 @@ export function PublicProfilePage() {
                   : t("profile.farming")
               }
             >
+              {cat === "farmer" && (
+                <InfoRow
+                  label="Farmer ID"
+                  value={
+                    user.farmerIdNumber ? (
+                      <span className="font-mono">{user.farmerIdNumber}</span>
+                    ) : null
+                  }
+                />
+              )}
               <InfoRow label={t("profile.crop")} value={user.cropType} />
               {cat === "farmer" && (
                 <InfoRow

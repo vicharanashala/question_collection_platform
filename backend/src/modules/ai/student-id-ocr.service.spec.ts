@@ -241,4 +241,97 @@ describe("StudentIdOcrService", () => {
       expect(summary.college.status).toBe("mismatch");
     });
   });
+
+  describe("parseFarmerHeuristically & buildFarmerMatchSummary", () => {
+    const service = new StudentIdOcrService(createConfig({}));
+
+    it("extracts 11-digit AgriStack Farmer ID, name, and location heuristically", () => {
+      const raw = [
+        "AGRISTACK FARMER REGISTRY - KISAN ID CARD",
+        "Farmer Name: Ramesh Kumar Verma",
+        "Farmer ID: 98765432109",
+        "Village: Rampur",
+        "District: Ludhiana",
+        "State: Punjab",
+      ].join("\n");
+
+      const parsed = service.parseFarmerHeuristically(raw);
+      expect(parsed.isFarmerIdCard).toBe(true);
+      expect(parsed.farmerName).toBe("Ramesh Kumar Verma");
+      expect(parsed.farmerIdNumber).toBe("98765432109");
+      expect(parsed.village).toBe("Rampur");
+      expect(parsed.district).toBe("Ludhiana");
+      expect(parsed.state).toBe("Punjab");
+    });
+
+    it("computes high match when Farmer ID number, name, and district match", () => {
+      const summary = service.buildFarmerMatchSummary(
+        {
+          name: "Ramesh Kumar Verma",
+          farmerIdNumber: "9876 5432 109",
+          district: "Ludhiana",
+          state: "Punjab",
+          village: "Rampur",
+        },
+        {
+          status: "success",
+          provider: "bodhan-indic-ocr",
+          parser: "llm",
+          rawText:
+            "AGRISTACK FARMER ID\nFarmer Name: RAMESH KUMAR VERMA\nFarmer ID: 98765432109\nVillage: Rampur\nDistrict: Ludhiana\nState: Punjab",
+          extracted: {
+            isFarmerIdCard: true,
+            farmerName: "RAMESH KUMAR VERMA",
+            farmerIdNumber: "98765432109",
+            village: "Rampur",
+            district: "Ludhiana",
+            state: "Punjab",
+            confidence: 0.96,
+          },
+          warnings: [],
+          matchSummary: null,
+          extractedAt: new Date().toISOString(),
+        },
+      );
+
+      expect(summary.overall).toBe("high");
+      expect(summary.farmerIdNumber.status).toBe("match");
+      expect(summary.name.status).toBe("match");
+      expect(summary.district?.status).toBe("match");
+      expect(summary.state?.status).toBe("match");
+    });
+
+    it("computes low match when Farmer ID number and name mismatch", () => {
+      const summary = service.buildFarmerMatchSummary(
+        {
+          name: "Suresh Patel",
+          farmerIdNumber: "11122233344",
+          district: "Anand",
+          state: "Gujarat",
+        },
+        {
+          status: "success",
+          provider: "bodhan-indic-ocr",
+          parser: "heuristic",
+          rawText: "Kisan Card\nFarmer Name: Ramesh Kumar\nFarmer ID: 98765432109\nDistrict: Ludhiana",
+          extracted: {
+            isFarmerIdCard: true,
+            farmerName: "Ramesh Kumar",
+            farmerIdNumber: "98765432109",
+            village: null,
+            district: "Ludhiana",
+            state: null,
+            confidence: null,
+          },
+          warnings: [],
+          matchSummary: null,
+          extractedAt: new Date().toISOString(),
+        },
+      );
+
+      expect(summary.overall).toBe("low");
+      expect(summary.farmerIdNumber.status).toBe("mismatch");
+      expect(summary.name.status).toBe("mismatch");
+    });
+  });
 });

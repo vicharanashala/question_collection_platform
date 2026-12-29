@@ -133,6 +133,18 @@ export class RegisterDto {
   @IsString()
   cropType?: string;
 
+  /** Farmer ID number (e.g. 11-digit AgriStack / Kisan Farmer ID) — required for farmer registration. */
+  @IsOptional()
+  @IsString()
+  @MaxLength(50)
+  farmerIdNumber?: string;
+
+  /** Uploaded Farmer ID card storage URI (`gs://...`) — required for farmer registration. */
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  farmerIdCardUrl?: string;
+
   // ── Student-specific ────────────────────────────────────────────────────────
 
   /** Course name — student only. */

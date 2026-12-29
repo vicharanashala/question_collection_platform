@@ -51,6 +51,7 @@ import { EmailService } from "./email.service";
 import { LegalDocumentsService } from "../legal-documents/legal-documents.service";
 import { StorageService } from "../storage/storage.service";
 import {
+  FarmerIdOcrSnapshot,
   StudentIdOcrService,
   StudentIdOcrSnapshot,
 } from "../ai/student-id-ocr.service";
@@ -116,6 +117,9 @@ export interface PublicUser {
   farmSize: string | null;
   season: string | null;
   cropType: string | null;
+  farmerIdNumber?: string | null;
+  hasFarmerIdCard?: boolean;
+  farmerIdCardUploadedAt?: Date | null;
   courseName: string | null;
   collegeName: string | null;
   universityName: string | null;
@@ -703,6 +707,11 @@ export class AuthService {
       );
     }
 
+    let resolvedFarmerIdNumber: string | null = null;
+    let resolvedFarmerIdCardUrl: string | null = null;
+    let resolvedFarmerIdOcrData: Record<string, unknown> | null =
+      (user.farmerIdOcrData as Record<string, unknown> | null) ?? null;
+
     if (dto.category === UserCategory.FARMER) {
       if (!dto.block?.trim())
         throw new BadRequestException(
@@ -712,6 +721,44 @@ export class AuthService {
         throw new BadRequestException(
           "Village is required for farmer registration.",
         );
+
+      resolvedFarmerIdNumber = this.normalizeAndValidateFarmerId(
+        dto.farmerIdNumber,
+      );
+
+      const candidateFarmerUri = dto.farmerIdCardUrl?.trim()
+        ? this.storageService
+          ? this.storageService.toStorageUri(dto.farmerIdCardUrl.trim())
+          : dto.farmerIdCardUrl.trim()
+        : user.farmerIdCardUrl ?? null;
+
+      if (
+        !candidateFarmerUri ||
+        !this.isOwnedFarmerIdUri(candidateFarmerUri, userId)
+      ) {
+        throw new BadRequestException(
+          "Please upload a valid Farmer ID card photo to register as a farmer.",
+        );
+      }
+      resolvedFarmerIdCardUrl = candidateFarmerUri;
+
+      if (resolvedFarmerIdOcrData && this.studentIdOcrService) {
+        const snapshot =
+          resolvedFarmerIdOcrData as unknown as FarmerIdOcrSnapshot;
+        resolvedFarmerIdOcrData = {
+          ...snapshot,
+          matchSummary: this.studentIdOcrService.buildFarmerMatchSummary(
+            {
+              name: dto.name.trim(),
+              farmerIdNumber: resolvedFarmerIdNumber,
+              state: dto.state?.trim() || null,
+              district: dto.district?.trim() || null,
+              village: dto.village?.trim() || null,
+            },
+            snapshot,
+          ),
+        };
+      }
     }
 
     let resolvedStudentIdCardUrl: string | null = null;
@@ -819,6 +866,16 @@ export class AuthService {
       farmSize: dto.farmSize ?? null,
       season: dto.season ?? null,
       cropType: actualCropType ?? null,
+      farmerIdNumber:
+        dto.category === UserCategory.FARMER ? resolvedFarmerIdNumber : null,
+      farmerIdCardUrl:
+        dto.category === UserCategory.FARMER ? resolvedFarmerIdCardUrl : null,
+      farmerIdCardUploadedAt:
+        dto.category === UserCategory.FARMER
+          ? user.farmerIdCardUploadedAt ?? new Date()
+          : null,
+      farmerIdOcrData:
+        dto.category === UserCategory.FARMER ? resolvedFarmerIdOcrData : null,
       courseName: dto.courseName ?? null,
       collegeName: dto.collegeName ?? null,
       universityName: dto.universityName ?? null,
@@ -1083,6 +1140,8 @@ async logout(userId: string, sid: string): Promise<void> {
       kvk?: string | null;
       farmSize?: string | null;
       cropType?: string | null;
+      farmerIdNumber?: string | null;
+      farmerIdCardUrl?: string | null;
       courseName?: string | null;
       collegeName?: string | null;
       universityName?: string | null;
@@ -1141,6 +1200,39 @@ async logout(userId: string, sid: string): Promise<void> {
           );
         }
       }
+    }
+
+    // Verified farmers cannot alter identity details that were verified from their Farmer ID card.
+    if (
+      user.category === UserCategory.FARMER &&
+      user.verificationStatus === VerificationStatus.VERIFIED
+    ) {
+      const normalizedIncomingFarmerId =
+        dto.farmerIdNumber !== undefined
+          ? (dto.farmerIdNumber ?? "").replace(/\s+/g, "").toUpperCase()
+          : undefined;
+      const lockedFarmerChecks: Array<[string | null | undefined, string | null | undefined]> = [
+        [dto.name?.trim(), user.name?.trim()],
+        [normalizedIncomingFarmerId, (user.farmerIdNumber ?? "").replace(/\s+/g, "").toUpperCase()],
+      ];
+      for (const [incoming, existingVal] of lockedFarmerChecks) {
+        if (incoming !== undefined && (incoming ?? "") !== (existingVal ?? "")) {
+          throw new BadRequestException(
+            "Verified farmer identity details cannot be modified. Please contact support if a correction is needed.",
+          );
+        }
+      }
+    }
+
+    if (
+      dto.farmerIdNumber !== undefined &&
+      user.category === UserCategory.FARMER &&
+      (user.verificationStatus === VerificationStatus.PENDING ||
+        user.verificationStatus === VerificationStatus.REJECTED)
+    ) {
+      user.farmerIdNumber = this.normalizeAndValidateFarmerId(
+        dto.farmerIdNumber ?? undefined,
+      );
     }
 
     // Only assign fields that were explicitly provided (not undefined)
@@ -1226,6 +1318,47 @@ async logout(userId: string, sid: string): Promise<void> {
             courseName: user.courseName,
             collegeName: user.collegeName,
             universityName: user.universityName,
+          },
+          snapshot,
+        ),
+      } as unknown as Record<string, unknown>;
+    }
+
+    if (
+      dto.farmerIdCardUrl !== undefined &&
+      user.category === UserCategory.FARMER &&
+      (user.verificationStatus === VerificationStatus.PENDING ||
+        user.verificationStatus === VerificationStatus.REJECTED)
+    ) {
+      const normalizedUri = dto.farmerIdCardUrl
+        ? this.storageService
+          ? this.storageService.toStorageUri(dto.farmerIdCardUrl.trim())
+          : dto.farmerIdCardUrl.trim()
+        : null;
+      if (normalizedUri) {
+        if (!this.isOwnedFarmerIdUri(normalizedUri, userId)) {
+          throw new BadRequestException("Invalid Farmer ID card reference.");
+        }
+        user.farmerIdCardUrl = normalizedUri;
+      }
+    }
+
+    // Recompute Farmer ID OCR match summary whenever farmer profile details are updated.
+    if (
+      user.category === UserCategory.FARMER &&
+      user.farmerIdOcrData &&
+      this.studentIdOcrService
+    ) {
+      const snapshot = user.farmerIdOcrData as unknown as FarmerIdOcrSnapshot;
+      user.farmerIdOcrData = {
+        ...snapshot,
+        matchSummary: this.studentIdOcrService.buildFarmerMatchSummary(
+          {
+            name: user.name,
+            farmerIdNumber: user.farmerIdNumber,
+            state: user.state,
+            district: user.district,
+            village: user.village,
           },
           snapshot,
         ),
@@ -1874,6 +2007,141 @@ async logout(userId: string, sid: string): Promise<void> {
     );
   }
 
+  /**
+   * Uploads a Farmer ID card photo privately to GCS, runs Bodhan AI `indic-ocr`,
+   * and persists the URI + OCR snapshot on the user record.
+   */
+  async uploadFarmerIdCard(
+    userId: string,
+    file: {
+      buffer: Buffer;
+      size: number;
+      originalname: string;
+      mime: string;
+      ext: string;
+    },
+    opts: { isRegistration: boolean },
+  ) {
+    if (!this.storageService) {
+      throw new BadRequestException("File storage service is not available.");
+    }
+
+    const user = await this.userRepo.findOne({ where: { _id: userId } });
+    if (!user) {
+      throw new UnauthorizedException("User not found");
+    }
+
+    if (opts.isRegistration) {
+      if (user.name && user.name.trim().length > 0) {
+        throw new BadRequestException("User is already registered.");
+      }
+    } else {
+      if (user.category !== UserCategory.FARMER) {
+        throw new BadRequestException(
+          "Farmer ID card upload is only available for farmer accounts.",
+        );
+      }
+      if (
+        user.verificationStatus !== VerificationStatus.PENDING &&
+        user.verificationStatus !== VerificationStatus.REJECTED
+      ) {
+        throw new BadRequestException(
+          "Farmer ID card cannot be modified after account verification.",
+        );
+      }
+    }
+
+    const previousUri = user.farmerIdCardUrl ?? null;
+    const safeBase =
+      file.originalname
+        .replace(/\.[^/.]+$/, "")
+        .replace(/[^a-zA-Z0-9_-]/g, "_") || "farmer_id";
+    const storageUri = await this.storageService.upload(
+      file.buffer,
+      file.mime,
+      `${safeBase}.${file.ext}`,
+      userId,
+      "farmer-id-cards",
+    );
+
+    const ocrSnapshot: FarmerIdOcrSnapshot | null = this.studentIdOcrService
+      ? await this.studentIdOcrService.extractFarmerIdFromImage(
+          file.buffer,
+          file.mime,
+        )
+      : null;
+
+    if (ocrSnapshot && this.studentIdOcrService && !opts.isRegistration) {
+      ocrSnapshot.matchSummary =
+        this.studentIdOcrService.buildFarmerMatchSummary(
+          {
+            name: user.name,
+            farmerIdNumber: user.farmerIdNumber,
+            state: user.state,
+            district: user.district,
+            village: user.village,
+          },
+          ocrSnapshot,
+        );
+    }
+
+    const uploadedAt = new Date();
+    await this.userRepo.update(userId, {
+      farmerIdCardUrl: storageUri,
+      farmerIdCardUploadedAt: uploadedAt,
+      farmerIdOcrData: ocrSnapshot as unknown as Record<string, unknown> | null,
+    });
+
+    // Clean up replaced unverified Farmer ID card photo in GCS best-effort.
+    if (previousUri && previousUri !== storageUri) {
+      await this.storageService.delete(previousUri).catch((err) => {
+        this.logger.warn(
+          `Failed to delete replaced Farmer ID image ${previousUri}: ${err instanceof Error ? err.message : String(err)}`,
+        );
+      });
+    }
+
+    const previewUrl = await this.storageService.getSignedUrl(storageUri);
+
+    return {
+      storageUri,
+      previewUrl,
+      sizeBytes: file.size,
+      uploadedAt: uploadedAt.toISOString(),
+      ocr: ocrSnapshot
+        ? {
+            status: ocrSnapshot.status,
+            provider: ocrSnapshot.provider,
+            extracted: ocrSnapshot.extracted,
+            warnings: ocrSnapshot.warnings,
+          }
+        : null,
+    };
+  }
+
+  private isOwnedFarmerIdUri(uri: string, userId: string): boolean {
+    return (
+      typeof uri === "string" &&
+      uri.startsWith("gs://") &&
+      uri.includes(`/farmer-id-cards/${userId}/`)
+    );
+  }
+
+  private normalizeAndValidateFarmerId(raw: string | undefined): string {
+    const normalized = (raw ?? "").replace(/\s+/g, "").toUpperCase();
+    if (!normalized) {
+      throw new BadRequestException(
+        "Farmer ID number is required for farmer registration.",
+      );
+    }
+    if (!/^[A-Z0-9-]{6,30}$/.test(normalized)) {
+      throw new BadRequestException(
+        "Farmer ID must be 6–30 letters or digits (e.g. your 11-digit AgriStack / Kisan Farmer ID).",
+      );
+    }
+    return normalized;
+  }
+
   // ─── Helpers ────────────────────────────────────────────────────────────────
 
   private toPublicUser(user: User): PublicUser {
@@ -1900,6 +2168,9 @@ async logout(userId: string, sid: string): Promise<void> {
       farmSize: user.farmSize,
       season: user.season,
       cropType: user.cropType,
+      farmerIdNumber: user.farmerIdNumber ?? null,
+      hasFarmerIdCard: Boolean(user.farmerIdCardUrl),
+      farmerIdCardUploadedAt: user.farmerIdCardUploadedAt ?? null,
       courseName: user.courseName,
       collegeName: user.collegeName,
       universityName: user.universityName,

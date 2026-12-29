@@ -125,6 +125,11 @@ export class User {
   @Column({ name: 'crop_type', type: 'varchar', length: 200, nullable: true })
   cropType: string | null;
 
+  farmerIdNumber?: string | null;
+  farmerIdCardUrl?: string | null;
+  farmerIdCardUploadedAt?: Date | null;
+  farmerIdOcrData?: Record<string, unknown> | null;
+
   /** Student's course name */
   @Column({ name: 'course_name', type: 'varchar', length: 255, nullable: true })
   courseName: string | null;

@@ -39,6 +39,13 @@ export interface User {
   farmSize:         string | null;
   season:           string | null;
   cropType:         string | null;
+  farmerIdNumber?:  string | null;
+  hasFarmerIdCard?: boolean;
+  farmerIdCardUploadedAt?: string | null;
+  farmerIdOcrSummary?: {
+    status: StudentIdOcrStatus | null;
+    matchSummary: FarmerIdMatchSummary | null;
+  } | null;
   courseName:       string | null;
   collegeName:      string | null;
   universityName:   string | null;
@@ -199,6 +206,9 @@ export interface AuthUser {
   farmSize?:         string | null;
   season?:           string | null;
   cropType?:         string | null;
+  farmerIdNumber?:   string | null;
+  hasFarmerIdCard?:  boolean;
+  farmerIdCardUploadedAt?: string | null;
   courseName?:       string | null;
   collegeName?:      string | null;
   universityName?:   string | null;
@@ -279,11 +289,57 @@ export interface StudentIdUploadResponse {
   } | null;
 }
 
+export interface FarmerIdExtractedFields {
+  isFarmerIdCard: boolean | null;
+  farmerName: string | null;
+  farmerIdNumber: string | null;
+  village: string | null;
+  district: string | null;
+  state: string | null;
+  confidence: number | null;
+}
+
+export interface FarmerIdMatchSummary {
+  overall: "high" | "medium" | "low" | "unverified";
+  overallScore: number;
+  farmerIdNumber: FieldMatchDetail;
+  name: FieldMatchDetail;
+  district: FieldMatchDetail | null;
+  state: FieldMatchDetail | null;
+  village: FieldMatchDetail | null;
+}
+
+export interface FarmerIdOcrSnapshot {
+  status: StudentIdOcrStatus;
+  provider: string;
+  parser?: "llm" | "heuristic" | "none";
+  rawText?: string | null;
+  extracted: FarmerIdExtractedFields | null;
+  warnings: string[];
+  matchSummary?: FarmerIdMatchSummary | null;
+  extractedAt?: string;
+}
+
+export interface FarmerIdUploadResponse {
+  storageUri: string;
+  previewUrl: string;
+  sizeBytes: number;
+  uploadedAt: string;
+  ocr: {
+    status: StudentIdOcrStatus;
+    provider: string;
+    extracted: FarmerIdExtractedFields | null;
+    warnings: string[];
+  } | null;
+}
+
 export interface VerificationDocumentResponse {
+  documentType?: "student_id" | "farmer_id" | null;
   hasDocument: boolean;
   documentUrl: string | null;
   uploadedAt: string | null;
-  ocrData: StudentIdOcrSnapshot | null;
+  ocrData: StudentIdOcrSnapshot | FarmerIdOcrSnapshot | null;
+  farmerIdNumber?: string | null;
   verifiedAt: string | null;
   verifiedBy: string | null;
 }

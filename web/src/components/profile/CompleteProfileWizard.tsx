@@ -26,7 +26,10 @@ import type {
 } from "@/api/client";
 import { useAuth } from "@/context/AuthContext";
 import { StudentIdUploadField } from "@/components/profile/StudentIdUploadField";
+import { FarmerIdUploadField } from "@/components/profile/FarmerIdUploadField";
 import type {
+  FarmerIdExtractedFields,
+  FarmerIdUploadResponse,
   StudentIdExtractedFields,
   StudentIdUploadResponse,
 } from "@/types";
@@ -117,6 +120,8 @@ interface WizardFormState {
   age: string;
   farmSize: string;
   cropType: string[];
+  farmerIdNumber: string;
+  farmerIdCardUrl: string;
   courseName: string;
   courseNameOther: string;
   collegeName: string;
@@ -153,6 +158,8 @@ const INITIAL_FORM: WizardFormState = {
   age: "",
   farmSize: "",
   cropType: [],
+  farmerIdNumber: "",
+  farmerIdCardUrl: "",
   courseName: "",
   courseNameOther: "",
   collegeName: "",
@@ -265,6 +272,10 @@ interface WizardFormStateProps {
   studentIdOcr: StudentIdUploadResponse["ocr"] | null;
   onStudentIdUploaded: (res: StudentIdUploadResponse) => void;
   onApplyDetectedStudentFields: (fields: StudentIdExtractedFields) => void;
+  farmerIdPreviewUrl: string | null;
+  farmerIdOcr: FarmerIdUploadResponse["ocr"] | null;
+  onFarmerIdUploaded: (res: FarmerIdUploadResponse) => void;
+  onApplyDetectedFarmerFields: (fields: FarmerIdExtractedFields) => void;
 }
 
 const REGISTRATION_CATEGORIES = USER_CATEGORIES.filter(
@@ -601,6 +612,10 @@ function Step3({
   studentIdOcr,
   onStudentIdUploaded,
   onApplyDetectedStudentFields,
+  farmerIdPreviewUrl,
+  farmerIdOcr,
+  onFarmerIdUploaded,
+  onApplyDetectedFarmerFields,
 }: WizardFormStateProps) {
   const { t } = useTranslation();
 
@@ -986,6 +1001,38 @@ function Step3({
               </p>
             )}
           </div>
+          <div className="space-y-1.5">
+            <Label>
+              Farmer ID Number <span className="text-rose-600">*</span>
+            </Label>
+            <Input
+              value={form.farmerIdNumber}
+              maxLength={30}
+              onChange={(e) =>
+                setField(
+                  "farmerIdNumber",
+                  e.target.value.replace(/[^a-zA-Z0-9-\s]/g, "").toUpperCase(),
+                )
+              }
+              placeholder="e.g. 12345678901 (11-digit AgriStack / Kisan ID)"
+              className="font-mono tracking-wide"
+            />
+            {errors.farmerIdNumber && (
+              <p className="text-[11px] sm:text-[11px] sm:text-xs text-rose-600">
+                {errors.farmerIdNumber}
+              </p>
+            )}
+          </div>
+          <FarmerIdUploadField
+            value={form.farmerIdCardUrl}
+            previewUrl={farmerIdPreviewUrl}
+            ocr={farmerIdOcr}
+            error={errors.farmerIdCardUrl}
+            required
+            onUpload={(file) => authApi.uploadRegistrationFarmerId(file)}
+            onUploaded={onFarmerIdUploaded}
+            onApplyDetected={onApplyDetectedFarmerFields}
+          />
         </>
       )}
       {form.category === "student" && (
@@ -1548,6 +1595,11 @@ export function CompleteProfileWizard({
   );
   const [studentIdOcr, setStudentIdOcr] =
     useState<StudentIdUploadResponse["ocr"] | null>(null);
+  const [farmerIdPreviewUrl, setFarmerIdPreviewUrl] = useState<string | null>(
+    null,
+  );
+  const [farmerIdOcr, setFarmerIdOcr] =
+    useState<FarmerIdUploadResponse["ocr"] | null>(null);
   const [legalModal, setLegalModal] = useState<"terms" | "privacy" | null>(
     null,
   );
@@ -1842,6 +1894,18 @@ export function CompleteProfileWizard({
       if (form.category === "farmer") {
         if (!form.farmSize.trim()) e.farmSize = "Farm size is required";
         if (form.cropType.length === 0) e.cropType = "Pick at least one crop";
+        const normalizedFarmerId = form.farmerIdNumber
+          .replace(/\s+/g, "")
+          .toUpperCase();
+        if (!normalizedFarmerId) {
+          e.farmerIdNumber = "Farmer ID number is required";
+        } else if (!/^[A-Z0-9-]{6,30}$/.test(normalizedFarmerId)) {
+          e.farmerIdNumber =
+            "Enter a valid Farmer ID (6–30 letters or digits, e.g. 11-digit AgriStack ID)";
+        }
+        if (!form.farmerIdCardUrl.trim()) {
+          e.farmerIdCardUrl = "Please upload a photo of your Farmer ID card";
+        }
       }
       if (form.category === "student") {
         if (!form.courseName) e.courseName = "Course is required";
@@ -2029,6 +2093,10 @@ export function CompleteProfileWizard({
       if (form.category === "farmer") {
         payload.farmSize = form.farmSize.trim();
         payload.cropType = form.cropType.join(", ");
+        payload.farmerIdNumber = form.farmerIdNumber
+          .replace(/\s+/g, "")
+          .toUpperCase();
+        payload.farmerIdCardUrl = form.farmerIdCardUrl.trim();
       }
       if (form.category === "student") {
         payload.courseName =
@@ -2156,6 +2224,22 @@ export function CompleteProfileWizard({
         }
       }
       toast.success("Applied detected ID card details to empty fields");
+    },
+    farmerIdPreviewUrl,
+    farmerIdOcr,
+    onFarmerIdUploaded: (res) => {
+      setField("farmerIdCardUrl", res.storageUri);
+      setFarmerIdPreviewUrl(res.previewUrl);
+      setFarmerIdOcr(res.ocr);
+    },
+    onApplyDetectedFarmerFields: (fields) => {
+      if (!form.name.trim() && fields.farmerName) {
+        setField("name", fields.farmerName);
+      }
+      if (!form.farmerIdNumber.trim() && fields.farmerIdNumber) {
+        setField("farmerIdNumber", fields.farmerIdNumber);
+      }
+      toast.success("Applied detected Farmer ID details to empty fields");
     },
   };
 

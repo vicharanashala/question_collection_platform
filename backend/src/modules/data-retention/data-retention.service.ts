@@ -280,10 +280,14 @@ export class DataRetentionService {
     const retentionDays = this.getRetentionDays();
     const legalHoldExpiresAt = new Date(now.getTime() + retentionDays * DAY_MS);
 
-    // Capture contact info before PII is scrubbed so we can send confirmation email & clear cache.
+    // Capture contact info & private ID card URLs before PII is scrubbed.
     const priorEmail = existing.email?.trim() || null;
     const priorName = existing.name?.trim() || null;
     const priorUsername = existing.username?.trim() || null;
+    const idCardUrlsToDelete = [
+      existing.studentIdCardUrl,
+      existing.farmerIdCardUrl,
+    ].filter((u): u is string => typeof u === "string" && u.length > 0);
 
     // Collect audio URLs beforehand only if GCS audio erasure is enabled via env flag.
     let audioUrlsToDelete: string[] = [];
@@ -372,6 +376,7 @@ export class DataRetentionService {
       legalHoldExpiresAt,
       deletedBy: opts.deletedBy,
       audioUrlsToDelete,
+      idCardUrlsToDelete,
     });
 
     return {
@@ -441,9 +446,16 @@ export class DataRetentionService {
           village: null,
           kvk: null,
           farmSize: null,
+          farmerIdNumber: null,
+          farmerIdCardUrl: null,
+          farmerIdCardUploadedAt: null,
+          farmerIdOcrData: null,
           courseName: null,
           collegeName: null,
           universityName: null,
+          studentIdCardUrl: null,
+          studentIdCardUploadedAt: null,
+          studentIdOcrData: null,
           organisationType: null,
           organisationTypeOther: null,
           organizationName: null,
@@ -580,6 +592,7 @@ export class DataRetentionService {
     legalHoldExpiresAt: Date;
     deletedBy: "user" | "admin";
     audioUrlsToDelete: string[];
+    idCardUrlsToDelete: string[];
   }): Promise<void> {
     // 1. Revoke all active sessions immediately.
     if (this.sessionService) {
@@ -603,13 +616,17 @@ export class DataRetentionService {
       }
     }
 
-    // 3. Delete GCS audio objects only when RETENTION_DELETE_AUDIO_ON_ERASURE=true.
-    if (params.audioUrlsToDelete.length > 0 && this.storageService) {
+    // 3. Delete private ID card photos (always) and GCS audio objects (when enabled).
+    const storageUrlsToDelete = [
+      ...params.idCardUrlsToDelete,
+      ...params.audioUrlsToDelete,
+    ];
+    if (storageUrlsToDelete.length > 0 && this.storageService) {
       await Promise.allSettled(
-        params.audioUrlsToDelete.map((uri) =>
+        storageUrlsToDelete.map((uri) =>
           this.storageService!.delete(uri).catch((err) => {
             this.logger.warn(
-              `Failed to delete GCS audio ${uri} during erasure: ${err instanceof Error ? err.message : String(err)}`,
+              `Failed to delete GCS object ${uri} during erasure: ${err instanceof Error ? err.message : String(err)}`,
             );
           }),
         ),

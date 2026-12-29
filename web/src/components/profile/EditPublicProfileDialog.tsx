@@ -18,10 +18,13 @@ import { CropPickerModal } from "@/components/ui/crop-picker-modal";
 import { useCrops } from "@/hooks/useCrops";
 import type {
   AuthUser,
+  FarmerIdExtractedFields,
+  FarmerIdUploadResponse,
   StudentIdExtractedFields,
   StudentIdUploadResponse,
 } from "@/types";
 import { StudentIdUploadField } from "./StudentIdUploadField";
+import { FarmerIdUploadField } from "./FarmerIdUploadField";
 import { SignOutDialog } from "../SignOutDialog";
 import { useNavigate } from "react-router-dom";
 import {
@@ -54,6 +57,8 @@ interface EditableProfile {
   village: string;
   kvk: string;
   farmSize: string;
+  farmerIdNumber: string;
+  farmerIdCardUrl: string;
   crops: string[];
   season: string;
   courseName: string;
@@ -103,6 +108,8 @@ const fromUser = (
   kvk: blank(user.kvk),
 
   farmSize: blank(user.farmSize),
+  farmerIdNumber: blank(user.farmerIdNumber),
+  farmerIdCardUrl: "",
 
   crops:
     user.cropType
@@ -196,6 +203,14 @@ function validateSingleField(
       return Number.isFinite(size) && size >= 0
         ? undefined
         : "Farm size must be a positive number.";
+    }
+
+    case "farmerIdNumber": {
+      const normalized = value.replace(/\s+/g, "").toUpperCase();
+      if (!normalized) return "Farmer ID number is required.";
+      return /^[A-Z0-9-]{6,30}$/.test(normalized)
+        ? undefined
+        : "Enter a valid Farmer ID (6–30 letters or digits).";
     }
 
     default:
@@ -386,6 +401,11 @@ export function EditPublicProfileDialog({
   );
   const [studentIdOcr, setStudentIdOcr] =
     useState<StudentIdUploadResponse["ocr"] | null>(null);
+  const [farmerIdPreviewUrl, setFarmerIdPreviewUrl] = useState<string | null>(
+    null,
+  );
+  const [farmerIdOcr, setFarmerIdOcr] =
+    useState<FarmerIdUploadResponse["ocr"] | null>(null);
 
   // Field-level validation messages, keyed by EditableProfile field name
   // (plus "organisationTypeOther"), shown inline under each field instead
@@ -770,6 +790,21 @@ export function EditPublicProfileDialog({
       } else if (!(Number.isFinite(Number(form.farmSize)) && Number(form.farmSize) >= 0)) {
         nextErrors.farmSize = "Farm size must be a positive number.";
       }
+      if (user.verificationStatus !== "verified") {
+        const normalizedFarmerId = form.farmerIdNumber
+          .replace(/\s+/g, "")
+          .toUpperCase();
+        if (!normalizedFarmerId) {
+          nextErrors.farmerIdNumber = "Farmer ID number is required.";
+        } else if (!/^[A-Z0-9-]{6,30}$/.test(normalizedFarmerId)) {
+          nextErrors.farmerIdNumber =
+            "Enter a valid Farmer ID (6–30 letters or digits).";
+        }
+        if (!user.hasFarmerIdCard && !form.farmerIdCardUrl.trim()) {
+          nextErrors.farmerIdCardUrl =
+            "Please upload a photo of your Farmer ID card.";
+        }
+      }
     }
 
     if ((category === "farmer" || category === "volunteer") && form.crops.length === 0) {
@@ -826,6 +861,8 @@ export function EditPublicProfileDialog({
         "age",
         "gender",
         "farmSize",
+        "farmerIdNumber",
+        "farmerIdCardUrl",
         "crops",
         "numberOfFarmers",
         "organizationState",
@@ -950,7 +987,18 @@ export function EditPublicProfileDialog({
           crops: form.crops,
         });
       if (category === "farmer")
-        Object.assign(payload, { farmSize: emptyToNull(form.farmSize) });
+        Object.assign(payload, {
+          farmSize: emptyToNull(form.farmSize),
+          ...(user.verificationStatus !== "verified"
+            ? {
+                farmerIdNumber:
+                  form.farmerIdNumber.replace(/\s+/g, "").toUpperCase() || null,
+                ...(form.farmerIdCardUrl
+                  ? { farmerIdCardUrl: form.farmerIdCardUrl }
+                  : {}),
+              }
+            : {}),
+        });
       if (category === "volunteer") payload.season = emptyToNull(form.season);
       if (category === "student")
         Object.assign(payload, {
@@ -1233,6 +1281,73 @@ export function EditPublicProfileDialog({
                           error={errors.crops}
                         />
                       </div>
+                      <div className="space-y-1.5">
+                        <Label htmlFor="profile-farmer-id">
+                          Farmer ID Number{" "}
+                          {user.verificationStatus !== "verified" && (
+                            <span className="text-red-500">*</span>
+                          )}
+                        </Label>
+                        <Input
+                          id="profile-farmer-id"
+                          value={form.farmerIdNumber}
+                          maxLength={30}
+                          disabled={user.verificationStatus === "verified"}
+                          onChange={(event) => {
+                            const nextVal = event.target.value
+                              .replace(/[^a-zA-Z0-9-\s]/g, "")
+                              .toUpperCase();
+                            setForm((current) => ({
+                              ...current,
+                              farmerIdNumber: nextVal,
+                            }));
+                            setFieldError(
+                              "farmerIdNumber",
+                              validateSingleField("farmerIdNumber", nextVal),
+                            );
+                          }}
+                          placeholder="e.g. 12345678901 (11-digit AgriStack / Kisan ID)"
+                          className="h-10 bg-surface-variant font-mono tracking-wide disabled:opacity-70"
+                        />
+                        <FieldError message={errors.farmerIdNumber} />
+                      </div>
+                      {(user.verificationStatus === "pending" ||
+                        user.verificationStatus === "rejected") && (
+                        <div className="pt-2">
+                          <FarmerIdUploadField
+                            value={form.farmerIdCardUrl}
+                            previewUrl={farmerIdPreviewUrl}
+                            hasExistingDocument={Boolean(user.hasFarmerIdCard)}
+                            ocr={farmerIdOcr}
+                            error={errors.farmerIdCardUrl}
+                            required={!user.hasFarmerIdCard}
+                            onUpload={(file) => authApi.uploadMyFarmerId(file)}
+                            onUploaded={(res) => {
+                              setForm((current) => ({
+                                ...current,
+                                farmerIdCardUrl: res.storageUri,
+                              }));
+                              setFarmerIdPreviewUrl(res.previewUrl);
+                              setFarmerIdOcr(res.ocr);
+                              setFieldError("farmerIdCardUrl", undefined);
+                            }}
+                            onApplyDetected={(
+                              fields: FarmerIdExtractedFields,
+                            ) => {
+                              setForm((current) => ({
+                                ...current,
+                                name: current.name.trim()
+                                  ? current.name
+                                  : fields.farmerName || current.name,
+                                farmerIdNumber: current.farmerIdNumber.trim()
+                                  ? current.farmerIdNumber
+                                  : fields.farmerIdNumber ||
+                                    current.farmerIdNumber,
+                              }));
+                            }}
+                          />
+                        </div>
+                      )}
                     </section>
                   )}
                   {category === "student" && (

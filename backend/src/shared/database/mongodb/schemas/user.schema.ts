@@ -154,6 +154,18 @@ export class User {
   @Prop({ name: "cropType", type: String, default: null })
   cropType: string | null;
 
+  @Prop({ name: "farmerIdNumber", type: String, default: null })
+  farmerIdNumber: string | null;
+
+  @Prop({ name: "farmerIdCardUrl", type: String, default: null })
+  farmerIdCardUrl: string | null;
+
+  @Prop({ name: "farmerIdCardUploadedAt", type: Date, default: null })
+  farmerIdCardUploadedAt: Date | null;
+
+  @Prop({ name: "farmerIdOcrData", type: Object, default: null })
+  farmerIdOcrData: Record<string, unknown> | null;
+
   @Prop({ name: "courseName", type: String, default: null })
   courseName: string | null;
 

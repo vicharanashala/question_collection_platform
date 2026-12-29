@@ -73,6 +73,16 @@ export class UpdateMeDto {
   @MaxLength(100)
   cropType?: string;
 
+  @IsOptional()
+  @IsString()
+  @MaxLength(50)
+  farmerIdNumber?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  farmerIdCardUrl?: string;
+
   // ── Student ─────────────────────────────────────────────────────────────────
   @IsOptional()
   @IsString()

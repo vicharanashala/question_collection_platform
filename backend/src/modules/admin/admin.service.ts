@@ -700,6 +700,17 @@ async getUserStats(dto: ListUserStatsDto) {
       farmSize: user.farmSize,
       season: user.season,
       cropType: user.cropType,
+      farmerIdNumber: user.farmerIdNumber ?? null,
+      hasFarmerIdCard: Boolean(user.farmerIdCardUrl),
+      farmerIdCardUploadedAt: user.farmerIdCardUploadedAt ?? null,
+      farmerIdOcrSummary: user.farmerIdOcrData
+        ? {
+            status: (user.farmerIdOcrData as Record<string, unknown>).status ?? null,
+            matchSummary:
+              (user.farmerIdOcrData as Record<string, unknown>).matchSummary ??
+              null,
+          }
+        : null,
       courseName: user.courseName,
       collegeName: user.collegeName,
       universityName: user.universityName,
@@ -878,7 +889,7 @@ async getUserStats(dto: ListUserStatsDto) {
   }
 
   /**
-   * Returns a freshly signed URL for the user's private Student ID card image
+   * Returns a freshly signed URL for the user's private Student or Farmer ID card image
    * along with the saved Bodhan `indic-ocr` snapshot and match summary.
    * Exposed only to SUPER_ADMIN via an uncached endpoint.
    */
@@ -892,18 +903,32 @@ async getUserStats(dto: ListUserStatsDto) {
     });
     if (!user) throw new NotFoundException("User not found");
 
+    const isFarmer = user.category === UserCategory.FARMER;
+    const rawCardUri = isFarmer ? user.farmerIdCardUrl : user.studentIdCardUrl;
+    const uploadedAt = isFarmer
+      ? user.farmerIdCardUploadedAt ?? null
+      : user.studentIdCardUploadedAt ?? null;
+    const ocrData = isFarmer
+      ? user.farmerIdOcrData ?? null
+      : user.studentIdOcrData ?? null;
+    const documentType: "student_id" | "farmer_id" | null = isFarmer
+      ? "farmer_id"
+      : user.category === UserCategory.STUDENT
+        ? "student_id"
+        : null;
+
     let documentUrl: string | null = null;
-    if (user.studentIdCardUrl && this.storageService) {
-      documentUrl = await this.storageService.getSignedUrl(
-        user.studentIdCardUrl,
-      );
+    if (rawCardUri && this.storageService) {
+      documentUrl = await this.storageService.getSignedUrl(rawCardUri);
     }
 
     return {
-      hasDocument: Boolean(user.studentIdCardUrl),
+      documentType,
+      hasDocument: Boolean(rawCardUri),
       documentUrl,
-      uploadedAt: user.studentIdCardUploadedAt ?? null,
-      ocrData: user.studentIdOcrData ?? null,
+      uploadedAt,
+      ocrData,
+      farmerIdNumber: isFarmer ? user.farmerIdNumber ?? null : null,
       verifiedAt: user.verifiedAt ?? null,
       verifiedBy: user.verifiedBy ?? null,
     };
