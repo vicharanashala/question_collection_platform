@@ -18,6 +18,7 @@ import { HotDataService } from '../../shared/database/cache/hot-data.service';
 import { AnalyticsCacheService } from '../../shared/database/cache/analytics-cache.service';
 import { MongoTransactionService } from '../../shared/database/mongodb/mongo-transaction.service';
 import { EmailService } from '../auth/email.service';
+import { DataRetentionService } from '../data-retention/data-retention.service';
 import {
   User,
   Question,
@@ -218,6 +219,7 @@ describe('AdminService', () => {
           useValue: { getProgressForUsers: jest.fn().mockResolvedValue(new Map()), findCompletedUserIds: jest.fn().mockResolvedValue([]) },
         },
         { provide: EmailService, useValue: { sendSyncEmailToUser: jest.fn().mockResolvedValue(undefined) } },
+        { provide: DataRetentionService, useValue: { eraseUserAccount: jest.fn() } },
       ],
     }).compile();
 
@@ -933,6 +935,7 @@ describe('AdminService approval and rejection', () => {
           useValue: { getProgressForUsers: jest.fn().mockResolvedValue(new Map()), findCompletedUserIds: jest.fn().mockResolvedValue([]) },
         },
         { provide: EmailService, useValue: emailService },
+        { provide: DataRetentionService, useValue: { eraseUserAccount: jest.fn() } },
       ],
     }).compile();
 

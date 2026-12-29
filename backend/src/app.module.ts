@@ -52,6 +52,7 @@ import { AuditLogsModule } from './modules/audit-logs/audit-logs.module';
 import { RequestIdMiddleware } from './shared/middleware/request-id.middleware';
 import { SessionModule } from './modules/session/session.module';
 import { LegalDocumentsModule } from './modules/legal-documents/legal-documents.module';
+import { DataRetentionModule } from './modules/data-retention/data-retention.module';
 
 
 @Module({
@@ -111,6 +112,7 @@ import { LegalDocumentsModule } from './modules/legal-documents/legal-documents.
     AuditLogsModule,
     SessionModule,
     LegalDocumentsModule,
+    DataRetentionModule,
   ],
   controllers: [HealthController],
   providers: [

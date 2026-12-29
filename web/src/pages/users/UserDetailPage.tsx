@@ -54,7 +54,6 @@ import {
   Smartphone,
   Leaf,
   Trash2,
-  RotateCcw,
   LogOut,
   XCircle,
 } from "lucide-react";
@@ -448,7 +447,6 @@ export function UserDetailPage() {
   const [revokeModalOpen, setRevokeModalOpen] = useState(false);
 
   const isDeleted = !!user?.isDeleted;
-  const [restoreModalOpen, setRestoreModalOpen] = useState(false);
 
   const [suspendAction, setSuspendAction] = useState<"suspend" | "ban">(
     "suspend",
@@ -661,26 +659,11 @@ export function UserDetailPage() {
     setActionLoading(true);
     try {
       const res = await adminApi.deleteUser(userId);
-      toast.success(res.message ?? "User deleted");
+      toast.success(res.message ?? "User permanently anonymised");
       setDeleteModalOpen(false);
       await refreshUser(); // reload so isDeleted becomes true
     } catch (e) {
       toast.error(getErrorMessage(e, "Failed to delete user"));
-    } finally {
-      setActionLoading(false);
-    }
-  }
-
-  async function handleRestore() {
-    if (!userId) return;
-    setActionLoading(true);
-    try {
-      const res = await adminApi.restoreUser(userId);
-      toast.success(res.message ?? "User restored");
-      setRestoreModalOpen(false);
-      await refreshUser();
-    } catch (e) {
-      toast.error(getErrorMessage(e, "Failed to restore user"));
     } finally {
       setActionLoading(false);
     }
@@ -829,8 +812,11 @@ export function UserDetailPage() {
                   <div className="mt-2 flex flex-wrap items-center gap-2">
                     <VerificationBadge status={user.verificationStatus} />
                     {isDeleted && (
-                      <span className="inline-block rounded-full bg-gray-700 px-2.5 py-0.5 text-[11px] sm:text-xs font-semibold text-white">
-                        Deleted
+                      <span
+                        className="inline-block rounded-full bg-gray-700 px-2.5 py-0.5 text-[11px] sm:text-xs font-semibold text-white"
+                        title="Account permanently anonymised under the DPDP Act, 2023"
+                      >
+                        Deleted &amp; Anonymised
                       </span>
                     )}
                     <Badge variant="secondary" className="capitalize">
@@ -899,13 +885,9 @@ export function UserDetailPage() {
                     )}
 
                     {isSuperAdmin && user.role !== "super_admin" && (isDeleted ? (
-                      <Button
-                        size="sm"
-                        className="gap-1.5 text-white bg-emerald-600 hover:bg-emerald-700"
-                        onClick={() => setRestoreModalOpen(true)}
-                      >
-                        <RotateCcw className="h-4 w-4" /> {t('userDetailPage.restore')}
-                      </Button>
+                      <span className="inline-flex items-center gap-1.5 rounded-md border border-border-default bg-muted/50 px-2.5 py-1.5 text-xs text-text-secondary">
+                        Permanently anonymised &middot; Cannot be restored
+                      </span>
                     ) : (
                       <Button
                         size="sm"
@@ -1951,12 +1933,27 @@ export function UserDetailPage() {
         <DialogContent className="p-4">
           <DialogHeader>
             <DialogTitle>{t('userDetailPage.deleteUser')}</DialogTitle>
-            <DialogDescription>
-              This will delete {user.name || user.mobileNumber} and hide all of
-              their related data (questions, wallet, transactions, withdrawals,
-              payment methods, notifications, reports,{" "}
-              {user.isAnveshanUser ? "feedbacks and Anveshan answers" : "and feedbacks"}). They will no longer be able to
-              log in.
+            <DialogDescription asChild>
+              <div className="space-y-2 text-sm text-text-secondary">
+                <p>
+                  This will <strong className="text-text-primary">permanently anonymise</strong>{" "}
+                  {user.name || user.mobileNumber} under the DPDP Act, 2023.{" "}
+                  <strong className="text-red-600 dark:text-red-400">
+                    This action cannot be undone and the account cannot be restored.
+                  </strong>
+                </p>
+                <ul className="list-disc pl-5 space-y-1 text-xs">
+                  <li>
+                    <strong>Erased immediately:</strong> Personal identity (name, mobile number, email, village/block, profile details), bank/UPI payout details, notifications, and active login sessions.
+                  </li>
+                  <li>
+                    <strong>Retained in anonymised form:</strong> Non-personal agricultural submissions (questions, crop/pest/weed/disease records, and de-linked AI training audio) with personal identity, device info, and exact GPS stripped.
+                  </li>
+                  <li>
+                    <strong>180-day statutory hold:</strong> A minimal cancellation record is kept in the compliance vault for 180 days per IT Rules 2021 and auto-purged automatically.
+                  </li>
+                </ul>
+              </div>
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-2 py-2">
@@ -1977,35 +1974,7 @@ export function UserDetailPage() {
               onClick={handleDelete}
               disabled={actionLoading || deleteConfirmText !== "DELETE"}
             >
-              {actionLoading ? t('userDetailPage.deleting') : t('userDetailPage.deleteUser')}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-
-      <Dialog open={restoreModalOpen} onOpenChange={setRestoreModalOpen}>
-        <DialogContent className="p-4">
-          <DialogHeader>
-            <DialogTitle>{t('userDetailPage.restoreUser')}</DialogTitle>
-            <DialogDescription>
-              This restores {user.name || user.mobileNumber} and all data that
-              was deleted with them (questions, wallet, transactions,
-              withdrawals, payment methods, notifications, reports{" "}
-              {user.isAnveshanUser ? "feedbacks and Anveshan answers" : "and feedbacks"}). They will be able to
-              log in again.
-            </DialogDescription>
-          </DialogHeader>
-          <DialogFooter>
-            <Button
-              variant="outline"
-              onClick={() => setRestoreModalOpen(false)}
-            >{t('common.cancel')}</Button>
-            <Button
-              className="bg-emerald-600 hover:bg-emerald-700 text-white"
-              onClick={handleRestore}
-              disabled={actionLoading}
-            >
-              {actionLoading ? t('userDetailPage.restoring') : t('userDetailPage.restoreUser2')}
+              {actionLoading ? t('userDetailPage.deleting') : "Permanently Delete & Anonymise"}
             </Button>
           </DialogFooter>
         </DialogContent>

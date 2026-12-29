@@ -63,16 +63,27 @@ export const Input = React.memo(function Input({ label, error, hint, leftIcon, r
 
 // ─── OTP Input ────────────────────────────────────────────────────────────────
 
+/** Optional look for the redesigned auth screens: wide boxes, a highlighted box that has focus. */
+export interface OtpBoxAppearance {
+  activeBorder: string;
+  border: string;
+  filledBg: string;
+  emptyBg: string;
+  text: string;
+}
+
 interface OtpInputProps {
   length?: number;
   value: string;
   onChange: (value: string) => void;
   error?: string;
+  appearance?: OtpBoxAppearance;
 }
 
-export function OtpInput({ length = 6, value, onChange, error }: OtpInputProps) {
+export function OtpInput({ length = 6, value, onChange, error, appearance }: OtpInputProps) {
   const { theme } = useThemed();
   const c = theme.colors;
+  const [focusedIndex, setFocusedIndex] = React.useState<number | null>(null);
   const refs = React.useRef<(TextInput | null)[]>([]);
   const digits = value.padEnd(length, '').slice(0, length).split('');
 
@@ -115,22 +126,38 @@ export function OtpInput({ length = 6, value, onChange, error }: OtpInputProps) 
             ref={(el) => { refs.current[i] = el; }}
             style={[
               styles.otpBox,
-              {
-                borderColor: error
-                  ? c.error
-                  : digits[i]
-                  ? c.focus
-                  : c.borderSubtle,
-                backgroundColor: c.input,
-                color: c.text,
-              },
+              appearance
+                ? [
+                    styles.otpBoxAuth,
+                    {
+                      borderColor: error
+                        ? c.error
+                        : focusedIndex === i
+                        ? appearance.activeBorder
+                        : appearance.border,
+                      borderWidth: focusedIndex === i ? 1.5 : 1,
+                      backgroundColor: digits[i] || focusedIndex === i ? appearance.filledBg : appearance.emptyBg,
+                      color: appearance.text,
+                    },
+                  ]
+                : {
+                    borderColor: error
+                      ? c.error
+                      : digits[i]
+                      ? c.focus
+                      : c.borderSubtle,
+                    backgroundColor: c.input,
+                    color: c.text,
+                  },
             ]}
+            onFocus={() => setFocusedIndex(i)}
+            onBlur={() => setFocusedIndex((cur) => (cur === i ? null : cur))}
             value={digits[i] ?? ''}
             keyboardType="number-pad"
             maxLength={1}
             onKeyPress={({ nativeEvent }) => handleKeyPress(i, nativeEvent.key)}
             onChangeText={(text) => handleDigitChange(i, text)}
-            placeholderTextColor={c.textTertiary}
+            placeholderTextColor={appearance ? 'transparent' : c.textTertiary}
             placeholder="•"
           />
         ))}
@@ -166,6 +193,14 @@ const styles = StyleSheet.create({
   errorText: { fontSize: 12, marginTop: tokens.spacing1, letterSpacing: 0.01 * 12 },
   hintText: { fontSize: 12, marginTop: tokens.spacing1, letterSpacing: 0.01 * 12 },
   otpRow: { flexDirection: 'row', justifyContent: 'center', gap: tokens.spacing2 + 2 },
+  otpBoxAuth: {
+    width: undefined,
+    flex: 1,
+    maxWidth: 56,
+    height: 58,
+    borderRadius: tokens.radiusMd,
+    fontSize: 24,
+  },
   otpBox: {
     width: 48,
     height: 56,

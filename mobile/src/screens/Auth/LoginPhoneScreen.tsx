@@ -1,10 +1,11 @@
 import React, { useState } from 'react';
-import { View, Text, StyleSheet, KeyboardAvoidingView, Platform, ScrollView, Pressable, Image, Linking, TouchableOpacity } from 'react-native';
+import { View, Text, StyleSheet, KeyboardAvoidingView, Platform, ScrollView, Linking, TouchableOpacity, TextInput } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { Button } from '../../components/Button';
-import { Input } from '../../components/Input';
+import { AnnaDathaMark } from '../../components/auth/AnnaDathaMark';
+import { AuthWaves } from '../../components/auth/AuthWaves';
 import { useToast } from '../../components/Toast';
 import { useTheme } from '../../hooks/useTheme';
 import { useAuth } from '../../hooks/useAuth';
@@ -13,6 +14,7 @@ import { tokens } from '../../utils/theme';
 import { useTranslation } from 'react-i18next';
 import { parseAccountLocked, AccountLockedInfo } from '../../api/client';
 import { config } from '../../config';
+import { useAuthPalette } from './authPalette';
 
 type Props = { navigation: NativeStackNavigationProp<AuthStackParamList, 'LoginPhone'> };
 
@@ -28,6 +30,7 @@ function formatDate(iso: string | null) {
 export function LoginPhoneScreen({ navigation }: Props) {
   const { theme } = useTheme();
   const c = theme.colors;
+  const p = useAuthPalette();
   const { login } = useAuth();
   const { showToast } = useToast();
   const { t } = useTranslation();
@@ -35,6 +38,7 @@ export function LoginPhoneScreen({ navigation }: Props) {
   const [mobile, setMobile] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [focused, setFocused] = useState(false);
   const [lockedInfo, setLockedInfo] = useState<AccountLockedInfo | null>(null);
 
   const validMobile = /^[6-9]\d{9}$/.test(mobile);
@@ -70,7 +74,7 @@ export function LoginPhoneScreen({ navigation }: Props) {
   }
 
   return (
-    <SafeAreaView edges={['top', 'left', 'right']} style={[styles.container, { backgroundColor: c.background }]}>
+    <SafeAreaView edges={['top', 'left', 'right']} style={[styles.container, { backgroundColor: p.brandDark }]}>
       <KeyboardAvoidingView
         behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
         style={styles.flex}
@@ -79,23 +83,21 @@ export function LoginPhoneScreen({ navigation }: Props) {
           contentContainerStyle={styles.scroll}
           keyboardShouldPersistTaps="handled"
         >
-          {/* Logo */}
-          <View style={styles.logoSection}>
-            <Image source={require('../../../assets/logo.png')} style={styles.logoMark} />
-            <Text style={[styles.brand, { color: c.text }]}>{t('app.name')}</Text>
-            <Text style={[styles.tagline, { color: c.textSecondary }]}>
-              {t('loginPhone.tagline')}
-            </Text>
+          {/* Brand header */}
+          <View style={styles.header}>
+            <AuthWaves />
+            <View style={styles.brandRow}>
+              <AnnaDathaMark size={40} variant="light" />
+              <Text style={styles.brand}>{t('app.name')}</Text>
+            </View>
+            <Text style={styles.headline}>Submit questions.{'\n'}Earn rewards.</Text>
+            <Text style={styles.headlineSub}>Unique questions earn ₹1–₹10 each, in 22 Indian languages.</Text>
           </View>
 
-          {/* Phone card */}
-          <View style={[styles.card, { backgroundColor: c.surface, ...tokens.shadowMd }]}>
-            <View style={styles.cardHeader}>
-              <Text style={[styles.cardTitle, { color: c.text }]}>{t('loginPhone.signIn')}</Text>
-              <Text style={[styles.cardSubtitle, { color: c.textSecondary }]}>
-                {t('loginPhone.signInDesc')}
-              </Text>
-            </View>
+          {/* Sheet */}
+          <View style={[styles.sheet, { backgroundColor: p.pageBg }]}>
+            <Text style={[styles.title, { color: p.text }]}>Welcome back</Text>
+            <Text style={[styles.subtitle, { color: p.textSecondary }]}>Sign in with your mobile number.</Text>
 
             {/* Suspended / Banned inline banner */}
             {lockedInfo && (
@@ -119,17 +121,17 @@ export function LoginPhoneScreen({ navigation }: Props) {
                   </Text>
                 </View>
                 {lockedInfo.reason && (
-                  <Text style={[styles.lockedBannerReason, { color: c.text }]}>
+                  <Text style={[styles.lockedBannerReason, { color: p.text }]}>
                     {t('otp.reason')}: {lockedInfo.reason}
                   </Text>
                 )}
                 {(lockedInfo.suspendedAt ?? lockedInfo.bannedAt) && (
-                  <Text style={[styles.lockedBannerDate, { color: c.textSecondary }]}>
+                  <Text style={[styles.lockedBannerDate, { color: p.textSecondary }]}>
                     {t('otp.since')}: {formatDate(lockedInfo.suspendedAt ?? lockedInfo.bannedAt)}
                   </Text>
                 )}
                 <View style={styles.lockedBannerEmailRow}>
-                  <Text style={[styles.lockedBannerContactLabel, { color: c.textSecondary }]}>{t('accountLockedModal.ifYouBelieveThis')}</Text>
+                  <Text style={[styles.lockedBannerContactLabel, { color: p.textSecondary }]}>{t('accountLockedModal.ifYouBelieveThis')}</Text>
                   <TouchableOpacity
                     style={[styles.lockedBannerEmailBtn, {
                       borderColor: lockedInfo.status === 'banned' ? c.error + '88' : c.warning + '88',
@@ -156,21 +158,34 @@ export function LoginPhoneScreen({ navigation }: Props) {
               </View>
             )}
 
-            <Input
-              label={t('loginPhone.mobileNumber')}
-              placeholder={t('auth.mobileNumberPlaceholder')}
-              keyboardType="phone-pad"
-              maxLength={10}
-              value={mobile}
-              onChangeText={handleChangeText}
-              error={error}
-              leftIcon={
-                <View style={styles.countryCode}>
-                  <Text style={[styles.countryFlag]}>🇮🇳</Text>
-                  <Text style={[styles.countryCodeText, { color: c.primary }]}>+91</Text>
-                </View>
-              }
-            />
+            {/* Mobile number */}
+            <Text style={[styles.label, { color: p.text }]}>{t('loginPhone.mobileNumber')}</Text>
+            <View
+              style={[
+                styles.phoneRow,
+                {
+                  backgroundColor: p.surface,
+                  borderColor: error ? c.error : focused ? p.primary : p.border,
+                  borderWidth: focused ? 1.5 : 1,
+                },
+              ]}
+            >
+              <View style={[styles.countryCode, { backgroundColor: p.surfaceMuted, borderRightColor: p.border }]}>
+                <Text style={[styles.countryCodeText, { color: p.text }]}>+91</Text>
+              </View>
+              <TextInput
+                style={[styles.phoneInput, { color: p.text }]}
+                placeholder={t('auth.mobileNumberPlaceholder')}
+                placeholderTextColor={p.textTertiary}
+                keyboardType="phone-pad"
+                maxLength={10}
+                value={mobile}
+                onChangeText={handleChangeText}
+                onFocus={() => setFocused(true)}
+                onBlur={() => setFocused(false)}
+              />
+            </View>
+            {!!error && <Text style={[styles.errorText, { color: c.error }]}>{error}</Text>}
 
             <Button
               title={t('auth.sendOtp')}
@@ -178,41 +193,22 @@ export function LoginPhoneScreen({ navigation }: Props) {
               disabled={!validMobile}
               loading={loading}
               testID="send-otp-button"
+              icon="arrow-forward"
+              iconPosition="right"
+              size="lg"
+              style={{ ...styles.sendBtn, backgroundColor: p.primary }}
+              textStyle={{ color: '#FFFFFF', fontWeight: '700', fontSize: 16 }}
             />
 
-            {/* What happens next */}
-            <View style={[styles.hintBox, { backgroundColor: c.muted }]}>
-              <Ionicons name="shield-checkmark-outline" size={16} color={c.textTertiary} style={styles.hintIcon} />
-              <Text style={[styles.hintText, { color: c.textTertiary }]}>
-                {t('loginPhone.otpHint')}
+            {/* Legal */}
+            <View style={styles.footer}>
+              <Text style={[styles.footerText, { color: p.textSecondary }]}>
+                {t('loginPhone.footerTerms')}{' '}
+                <Text style={[styles.link, { color: p.primary }]} onPress={() => navigation.navigate('TermsOfService')}>{t('profile.termsOfService')}</Text>
+                {' '}{t('and')}{' '}
+                <Text style={[styles.link, { color: p.primary }]} onPress={() => navigation.navigate('PrivacyPolicy')}>{t('profile.privacyPolicy')}</Text>
               </Text>
             </View>
-          </View>
-
-          {/* Legal + links */}
-          <View style={styles.footer}>
-            <Text style={[styles.footerText, { color: c.textTertiary }]}>
-              {t('loginPhone.footerTerms')}{' '}
-              <Text style={[styles.link, { color: c.primary }]} onPress={() => navigation.navigate('TermsOfService')}>{t('profile.termsOfService')}</Text>
-              {' '}{t('and')}{' '}
-              <Text style={[styles.link, { color: c.primary }]} onPress={() => navigation.navigate('PrivacyPolicy')}>{t('profile.privacyPolicy')}</Text>
-            </Text>
-          </View>
-
-          {/* Steps preview */}
-          <View style={styles.stepsSection}>
-            {[
-              { num: '1', label: t('loginPhone.steps.enterMobile') },
-              { num: '2', label: t('loginPhone.steps.verifyOtp') },
-              { num: '3', label: t('loginPhone.steps.createAccount') },
-            ].map(({ num, label }) => (
-              <View key={num} style={styles.stepItem}>
-                <View style={[styles.stepDot, { borderColor: c.primary }]}>
-                  <Text style={[styles.stepNum, { color: c.primary }]}>{num}</Text>
-                </View>
-                <Text style={[styles.stepLabel, { color: c.textSecondary }]}>{label}</Text>
-              </View>
-            ))}
           </View>
         </ScrollView>
       </KeyboardAvoidingView>
@@ -223,33 +219,49 @@ export function LoginPhoneScreen({ navigation }: Props) {
 const styles = StyleSheet.create({
   container: { flex: 1 },
   flex: { flex: 1 },
-  scroll: {
-    flexGrow: 1,
-    justifyContent: 'center',
+  scroll: { flexGrow: 1 },
+
+  // Header
+  header: {
     paddingHorizontal: tokens.spacing6,
-    paddingVertical: tokens.spacing8,
+    paddingTop: tokens.spacing4,
+    paddingBottom: 44,
+    overflow: 'hidden',
   },
+  brandRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  brand: { fontSize: 19, fontWeight: '700', color: '#F1F5EE' },
+  headline: { marginTop: tokens.spacing6, fontSize: 28, lineHeight: 34, fontWeight: '700', color: '#F1F5EE' },
+  headlineSub: { marginTop: tokens.spacing2, fontSize: 15, lineHeight: 22, color: '#C4D6CA' },
 
-  // Logo section
-  logoSection: { alignItems: 'center', marginBottom: tokens.spacing6 },
-  logoMark: {
-    width: 88,
-    height: 88,
-    borderRadius: 20,
-    marginBottom: tokens.spacing2,
+  // Sheet
+  sheet: {
+    flexGrow: 1,
+    marginTop: -28,
+    borderTopLeftRadius: 32,
+    borderTopRightRadius: 32,
+    paddingHorizontal: tokens.spacing6,
+    paddingTop: tokens.spacing8,
+    paddingBottom: tokens.spacing6,
   },
-  brand: { fontSize: 24, fontWeight: '800', letterSpacing: 0.5, marginBottom: 2 },
-  tagline: { fontSize: 14, letterSpacing: 0.2, flexShrink: 1, textAlign: 'center' },
-
-  // Card
-  card: {
-    borderRadius: tokens.radiusXl,
-    padding: tokens.spacing6,
-    marginBottom: tokens.spacing5,
+  title: { fontSize: 24, fontWeight: '700' },
+  subtitle: { marginTop: 4, marginBottom: tokens.spacing6, fontSize: 15, lineHeight: 22 },
+  label: { fontSize: 14, fontWeight: '700', marginBottom: tokens.spacing2 },
+  phoneRow: {
+    flexDirection: 'row',
+    alignItems: 'stretch',
+    height: 58,
+    borderRadius: tokens.radiusMd,
+    overflow: 'hidden',
   },
-  cardHeader: { marginBottom: tokens.spacing5 },
-  cardTitle: { fontSize: 22, fontWeight: '700', marginBottom: 4, flexShrink: 1 },
-  cardSubtitle: { fontSize: 14, lineHeight: 20, flexShrink: 1 },
+  countryCode: {
+    paddingHorizontal: tokens.spacing5,
+    justifyContent: 'center',
+    borderRightWidth: 1,
+  },
+  countryCodeText: { fontSize: 16, fontWeight: '700' },
+  phoneInput: { flex: 1, paddingHorizontal: tokens.spacing4, fontSize: 17 },
+  errorText: { fontSize: 12, marginTop: tokens.spacing2 },
+  sendBtn: { marginTop: tokens.spacing5, height: 56, borderRadius: tokens.radiusMd },
 
   // Locked banner
   lockedBanner: {
@@ -274,49 +286,8 @@ const styles = StyleSheet.create({
   },
   lockedBannerEmailLabel: { fontSize: 12, fontWeight: '700' },
 
-  countryCode: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-  },
-  countryFlag: { fontSize: 16 },
-  countryCodeText: { fontSize: 14, fontWeight: '700' },
-
-  // Hint
-  hintBox: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    borderRadius: tokens.radiusMd,
-    padding: tokens.spacing3,
-    marginTop: tokens.spacing4,
-    gap: tokens.spacing2,
-  },
-  hintIcon: { marginTop: 1 },
-  hintText: { flex: 1, fontSize: 12, lineHeight: 18, flexShrink: 1 },
-
   // Footer
-  footer: { paddingHorizontal: tokens.spacing2, marginBottom: tokens.spacing6 },
+  footer: { marginTop: 'auto', paddingTop: tokens.spacing8, paddingHorizontal: tokens.spacing2 },
   footerText: { fontSize: 12, lineHeight: 18, flexShrink: 1, textAlign: 'center' },
-  link: { fontSize: 12, fontWeight: '600' },
-
-  // Steps
-  stepsSection: {
-    flexDirection: 'row',
-    justifyContent: 'center',
-    alignItems: 'center',
-    flexWrap: 'wrap',
-    gap: tokens.spacing5,
-  },
-  stepItem: { alignItems: 'center', minWidth: 0 },
-  stepDot: {
-    width: 28,
-    height: 28,
-    borderRadius: tokens.radiusFull,
-    borderWidth: 1.5,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: 4,
-  },
-  stepNum: { fontSize: 12, fontWeight: '700' },
-  stepLabel: { fontSize: 11, textAlign: 'center', flexShrink: 1, minWidth: 0 },
+  link: { fontSize: 12, fontWeight: '700', textDecorationLine: 'underline' },
 });

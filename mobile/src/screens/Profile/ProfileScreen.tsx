@@ -7,6 +7,7 @@ import { useTranslation } from 'react-i18next';
 import { ConfirmModal } from '../../components/ConfirmModal';
 import { useTheme } from '../../hooks/useTheme';
 import { useAuth } from '../../hooks/useAuth';
+import { SHOW_WALLET } from '../../utils/paymentAccess';
 import { userApi, walletApi, questionApi } from '../../api/client';
 import { tokens } from '../../utils/theme';
 import { VerificationStatus, UserCategory, UserRole } from '../../types';
@@ -71,7 +72,7 @@ export function ProfileScreen() {
     try {
       const results = await Promise.allSettled([
         userApi.getProfile(),
-        walletApi.getBalance(),
+        SHOW_WALLET ? walletApi.getBalance() : Promise.reject(new Error('wallet hidden')),
         questionApi.list({ page: 1, limit: 1 }),
         questionApi.getStats(),
       ]);
@@ -246,16 +247,18 @@ export function ProfileScreen() {
 
         {/* ── Stats row ─────────────────────────────────────── */}
         <View style={styles.statsRow}>
-          <View style={[styles.statCard, { backgroundColor: c.surface, ...tokens.shadowSm }]}>
-            {loadingData
-              ? <View style={styles.statLoading}><ActivityIndicator size="small" color={c.primary} /></View>
-              : <>
-                  <Ionicons name="wallet-outline" size={18} color={c.primary} style={styles.statIcon} />
-                  <Text style={[styles.statValue, { color: c.text }]}>₹{walletBalance ?? 0}</Text>
-                  <Text style={[styles.statLabel, { color: c.textSecondary }]}>{t('profile.wallet')}</Text>
-                </>
-            }
-          </View>
+          {SHOW_WALLET && (
+            <View style={[styles.statCard, { backgroundColor: c.surface, ...tokens.shadowSm }]}>
+              {loadingData
+                ? <View style={styles.statLoading}><ActivityIndicator size="small" color={c.primary} /></View>
+                : <>
+                    <Ionicons name="wallet-outline" size={18} color={c.primary} style={styles.statIcon} />
+                    <Text style={[styles.statValue, { color: c.text }]}>₹{walletBalance ?? 0}</Text>
+                    <Text style={[styles.statLabel, { color: c.textSecondary }]}>{t('profile.wallet')}</Text>
+                  </>
+              }
+            </View>
+          )}
           <View style={[styles.statCard, { backgroundColor: c.surface, ...tokens.shadowSm }]}>
             {loadingData
               ? <View style={styles.statLoading}><ActivityIndicator size="small" color={c.primary} /></View>
@@ -612,17 +615,19 @@ export function ProfileScreen() {
             <Text style={[styles.sectionTitle, { color: c.text }]}>{t('profile.actions')}</Text>
           </View>
           <View style={[styles.card, { backgroundColor: c.surface, ...tokens.shadowSm }]}>
-            <TouchableOpacity
-              style={styles.actionRow}
-              activeOpacity={0.7}
-              onPress={() => navigation.navigate('PaymentDetails')}
-            >
-              <View style={[styles.actionIconWrap, { backgroundColor: c.primary + '18' }]}>
-                <Ionicons name="wallet-outline" size={16} color={c.primary} />
-              </View>
-              <Text style={[styles.actionLabel, { color: c.text }]}>{t('profile.paymentMethods')}</Text>
-              <Ionicons name="chevron-forward" size={16} color={c.textTertiary} />
-            </TouchableOpacity>
+            {SHOW_WALLET && (
+              <TouchableOpacity
+                style={styles.actionRow}
+                activeOpacity={0.7}
+                onPress={() => navigation.navigate('PaymentDetails')}
+              >
+                <View style={[styles.actionIconWrap, { backgroundColor: c.primary + '18' }]}>
+                  <Ionicons name="wallet-outline" size={16} color={c.primary} />
+                </View>
+                <Text style={[styles.actionLabel, { color: c.text }]}>{t('profile.paymentMethods')}</Text>
+                <Ionicons name="chevron-forward" size={16} color={c.textTertiary} />
+              </TouchableOpacity>
+            )}
 
             <TouchableOpacity
               style={styles.actionRow}

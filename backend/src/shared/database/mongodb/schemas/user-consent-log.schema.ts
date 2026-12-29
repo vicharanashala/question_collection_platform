@@ -31,8 +31,18 @@ export class UserConsentLog {
 
   @Prop({ type: Date, default: () => new Date(), index: true })
   timestamp: Date;
+
+  /**
+   * Optional TTL expiry stamped (`deletedAt + 180 days`) ONLY when the user's
+   * account is deleted. Stays `null` for active users — MongoDB's TTL monitor
+   * ignores `null`/missing values, so active users' consent logs are preserved.
+   */
+  @Prop({ type: Date, default: null })
+  expiresAt: Date | null;
 }
 
-export const UserConsentLogSchema = SchemaFactory.createForClass(UserConsentLog);
+export const UserConsentLogSchema =
+  SchemaFactory.createForClass(UserConsentLog);
 
 UserConsentLogSchema.index({ userId: 1, documentType: 1, timestamp: -1 });
+UserConsentLogSchema.index({ expiresAt: 1 }, { expireAfterSeconds: 0 });

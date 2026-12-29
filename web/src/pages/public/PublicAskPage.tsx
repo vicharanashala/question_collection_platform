@@ -1,23 +1,21 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
-import { motion, AnimatePresence } from 'framer-motion'
 import { useAuth } from '@/context/AuthContext'
 import type { AuthUser } from '@/types'
 import { questionApi, getErrorMessage, parseQuestionRejected, type QuestionRejectionCategory } from '@/api/client'
 import { storageApi } from '@/api/storage'
 import { Button } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/textarea'
-import { Card, CardContent } from '@/components/ui/card'
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
-import { Label } from '@/components/ui/label'
-import { Loader2, Send, ArrowLeft, ArrowRight, CheckCircle2, MapPin, Lock, Info, Mic, Flag } from 'lucide-react'
+import { Loader2, Send, ArrowLeft, CheckCircle2, MapPin, Lock, Info, Flag, Globe, ChevronDown, Leaf, Check } from 'lucide-react'
 import { toast } from 'sonner'
 import { DOMAINS, SEASONS, MAX_QUESTION_CHARS, AGRI_ENTITY_TYPES } from '@/constants/public'
 import { AgriEntitySubmitForm } from '@/components/agri-entity/AgriEntitySubmitForm'
 import { SubmissionTabPanel, SubmissionTypeTabs, parseSubmissionTab, useTabDirection, type SubmissionTab } from '@/components/agri-entity/SubmissionTypeTabs'
-import { MicButton, DEFAULT_MAX_RECORDING_MS, SILENCE_TIMEOUT_MS } from '@/components/MicButton'
-import { Tooltip, TooltipTrigger, TooltipContent } from '@/components/ui/tooltip'
+import { MicButton, DEFAULT_MAX_RECORDING_MS } from '@/components/MicButton'
+import { useLanguage } from '@/hooks/useLanguage'
+import { LanguageSwitcher } from '@/components/LanguageSwitcher'
+import { cn } from '@/lib/utils'
 import { CropPickerModal } from '@/components/ui/crop-picker-modal'
 import { useCrops } from '@/hooks/useCrops'
 import { useDebouncedValue } from '@/hooks/useDebouncedValue'
@@ -28,7 +26,7 @@ import {
 } from '@/utils/onDeviceAI'
 import { QuestionRejectedDialog } from '@/components/QuestionRejectedDialog'
 import { DuplicateFoundDialog, type DuplicateInfo } from '@/components/DuplicateFoundDialog'
-import { QuestionSubmittedDialog } from '@/components/QuestionSubmittedDialog'
+import { QuestionSubmittedView } from '@/components/QuestionSubmittedView'
 import {
   getQuestionDraft,
   saveQuestionDraft,
@@ -195,6 +193,8 @@ function AskHeader({ step, title, subtitle, onBack, onReport, remainingToday, da
   )
 }
 
+const FONT_HEADING = "font-['Plus_Jakarta_Sans',system-ui,sans-serif]"
+
 interface StatsState {
   remainingToday: number | null
   dailyLimit: number | null
@@ -224,7 +224,6 @@ export function PublicAskPage() {
   
 
 
-  const [step, setStep] = useState<'ask' | 'details'>('ask')
   const [previewLoading, setPreviewLoading] = useState(false)
   const [previewMeta, setPreviewMeta] = useState<PreviewMeta | null>(null)
 
@@ -239,8 +238,9 @@ export function PublicAskPage() {
   const [stats, setStats] = useState<StatsState | null>(null)
   const [duplicate, setDuplicate] = useState<DuplicateInfo | null>(null)
   const [rejection, setRejection] = useState<QuestionRejectionCategory | null>(null)
-  const [micExpanded, setMicExpanded] = useState(true)
-  const [voiceInfoOpen, setVoiceInfoOpen] = useState(false)
+  const [languageOpen, setLanguageOpen] = useState(false)
+  const { nativeName } = useLanguage()
+  const [micStatus, setMicStatus] = useState<{ label: string; recording: boolean; busy: boolean } | null>(null)
   const [locationModalOpen, setLocationModalOpen] = useState(false)
   const [submissionLocation, setSubmissionLocation] = useState<SubmissionLocation | null>(null)
   const [audioData, setAudioData] = useState<{ blob: Blob; filename: string }[]>([])
@@ -326,16 +326,6 @@ useEffect(() => {
 
 
 
-  // Lock body scroll on the details step to prevent pull-to-scroll ghosting
-  useEffect(() => {
-    if (step === 'details') {
-      document.body.style.overflow = 'hidden'
-    } else {
-      document.body.style.overflow = ''
-    }
-    return () => { document.body.style.overflow = '' }
-  }, [step])
-
   // ─── On-device AI validation pipeline ─────────────────────────────────────
   // Debounced run of `runOnDeviceValidation` against the live question text.
   // Mirrors the mobile `QuestionScreen` behaviour: warn the user when their
@@ -381,7 +371,6 @@ useEffect(() => {
   }
 
   function resetAll() {
-    setStep('ask')
     setQuestionText('')
     setAudioData([])
     setDomains([])
@@ -399,6 +388,8 @@ useEffect(() => {
   // immediately and we show the duplicate screen instead of advancing.
   async function handleContinue(e: React.FormEvent) {
     e.preventDefault()
+    // Details were already suggested on a previous press, so this press is the final submit.
+    if (previewMeta) { await handleFinalSubmit(e); return }
     if (!questionText.trim()) { toast.error(t('question.enterQuestion')); return }
     if (questionText.length > MAX_QUESTION_CHARS) { toast.error(t('question.textTooLong', { max: MAX_QUESTION_CHARS })); return }
     if (atLimit) { toast.error(t('question.errors.dailyLimitReached')); return }
@@ -429,18 +420,29 @@ useEffect(() => {
   .catch(() => { setStats({ remainingToday: 20, dailyLimit: 20 }) })
         return
       }
-      setPreviewMeta({
-  state: res.state ?? user.state,
-  district: res.district ?? user.district,
-  block: res.block ?? user.block ?? null,
-  agroClimaticZone: res.agroClimaticZone ?? '',
-  remainingToday: res.remainingToday ?? stats?.remainingToday ?? null,
-  dailyLimit: res.dailyLimit ?? stats?.dailyLimit ?? null,
-})
-      setDomains(res.domains ?? [])
-      setSeason(res.season || '')
-      setCropType(res.cropType ?? '')
-      setStep('details')
+      const meta: PreviewMeta = {
+        state: res.state ?? user.state,
+        district: res.district ?? user.district,
+        block: res.block ?? user.block ?? null,
+        agroClimaticZone: res.agroClimaticZone ?? '',
+        remainingToday: res.remainingToday ?? stats?.remainingToday ?? null,
+        dailyLimit: res.dailyLimit ?? stats?.dailyLimit ?? null,
+      }
+      setPreviewMeta(meta)
+      // Suggestions only fill what the user left empty; their own choices are never overwritten.
+      const userFilledAll = domains.length > 0 && !!season && !!cropType.trim()
+      if (!domains.length) setDomains(res.domains ?? [])
+      if (!season) setSeason(res.season || '')
+      if (!cropType.trim()) setCropType(res.cropType ?? '')
+      if (!userFilledAll) {
+        toast.info(t('ask.reviewSuggested'))
+        return
+      }
+      if (user.isAnveshanUser && !submissionLocation) {
+        setLocationModalOpen(true)
+        return
+      }
+      await performSubmit(undefined, meta)
     } catch (err) {
       const rejected = parseQuestionRejected(err)
       if (rejected) {
@@ -570,8 +572,9 @@ async function handleFinalSubmit(e: React.FormEvent) {
   await performSubmit()
 }
 
-async function performSubmit(locationOverride?: SubmissionLocation) {
-  if (!previewMeta) return
+async function performSubmit(locationOverride?: SubmissionLocation, metaOverride?: PreviewMeta) {
+  const meta = metaOverride ?? previewMeta
+  if (!meta) return
   const location = locationOverride ?? submissionLocation
   console.log("inside perform submit...")
   setSubmitting(true)
@@ -615,10 +618,10 @@ async function performSubmit(locationOverride?: SubmissionLocation) {
       domains,
       season,
       cropType: cropType.trim(),
-      state: previewMeta.state,
-      district: previewMeta.district,
-      block: previewMeta.block ?? undefined,
-      agroClimaticZone: previewMeta.agroClimaticZone || undefined,
+      state: meta.state,
+      district: meta.district,
+      block: meta.block ?? undefined,
+      agroClimaticZone: meta.agroClimaticZone || undefined,
       mediaType: 'none',
       audioUrls: finalAudioUrls,
       submissionLocation: location ?? undefined,
@@ -673,251 +676,8 @@ async function performSubmit(locationOverride?: SubmissionLocation) {
         onTryAnother={() => { setDuplicate(null); resetAll() }}
         onBackHome={() => { setDuplicate(null); navigate('/home') }}
       />
-      <QuestionSubmittedDialog
-        open={submitted}
-        onOpenChange={(open) => { if (!open) { setSubmitted(false); resetAll() } }}
-        onAskAnother={() => { setSubmitted(false); resetAll() }}
-        onViewSubmissions={() => { setSubmitted(false); navigate('/home/questions') }}
-        remainingToday={stats?.remainingToday}
-        dailyLimit={stats?.dailyLimit}
-      />
     </>
   )
-
-  // ─── Step 2 — details form, seeded from the preview response ─────────────
-  if (step === 'details' && previewMeta) {
-    return (
-      <div className="mx-auto max-w-4xl space-y-4">
-        <AskHeader
-          step={2}
-          title={t('question.submitQuestion')}
-          subtitle={t('question.askSubtitle')}
-          onBack={() => setStep('ask')}
-          onReport={() => navigate('/home/reports')}
-          remainingToday={previewMeta.remainingToday ?? undefined}
-          dailyLimit={previewMeta.dailyLimit ?? null}
-          atLimit={false}
-          {...milestoneHeaderProps}
-        />
-
-        {/* Warning banner */}
-        <div className="flex items-start gap-2.5 rounded-xl border border-amber-200 bg-amber-50/80 px-4 py-3 text-sm text-amber-800 dark:border-amber-900/40 dark:bg-amber-950/30 dark:text-amber-300">
-          <Info className="mt-0.5 h-4 w-4 shrink-0 text-amber-500" />
-          <span>{t('question.notEditableAfterSubmission')}</span>
-        </div>
-
-        {/* Question preview card — prominent display of what the user typed */}
-        <Card className="border-emerald-200/60 bg-gradient-to-br from-emerald-50/60 to-surface dark:from-emerald-950/20 dark:border-emerald-900/30">
-          <CardContent className="p-5">
-            <div className="flex items-center gap-2 mb-3">
-              <div className="flex h-6 w-6 items-center justify-center rounded-full bg-emerald-500/15">
-                <span className="text-[11px] font-bold text-emerald-700 dark:text-emerald-300">Q</span>
-              </div>
-              <span className="text-xs font-semibold uppercase tracking-wider text-emerald-700 dark:text-emerald-300">{t('question.yourQuestion')}</span>
-            </div>
-            <p className="text-base leading-relaxed text-foreground pl-6 sm:pl-8">{questionText}</p>
-            <div className="mt-3 pl-6 sm:pl-8 flex items-center gap-1.5 text-[11px] text-text-tertiary">
-              <Lock className="h-3 w-3" />
-              {t('question.locationLockedNote')}
-            </div>
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardContent className="p-5 lg:p-6">
-            <form onSubmit={handleFinalSubmit} className="space-y-6">
-              <div className="grid gap-5 lg:grid-cols-5 lg:gap-6">
-                {/* Left column — read-only location + zone */}
-                <div className="space-y-4 lg:col-span-2">
-                  <div>
-                    <div className="flex items-center gap-2 mb-3">
-                      <MapPin className="h-4 w-4 text-emerald-600" />
-                      <span className="text-sm font-semibold text-foreground">{t('question.location')}</span>
-                    </div>
-                    <div className="rounded-xl border border-border-subtle bg-surface-variant/50 p-4 space-y-2.5">
-                      <div className="flex items-center justify-between">
-                        <span className="text-xs text-text-tertiary">{t('question.state')}</span>
-                        <span className="text-sm font-medium text-foreground">{previewMeta.state}</span>
-                      </div>
-                      <div className="flex items-center justify-between">
-                        <span className="text-xs text-text-tertiary">{t('question.district')}</span>
-                        <span className="text-sm font-medium text-foreground">{previewMeta.district}</span>
-                      </div>
-                      {previewMeta.block && (
-                        <div className="flex items-center justify-between">
-                          <span className="text-xs text-text-tertiary">{t('question.blockOptional')}</span>
-                          <span className="text-sm font-medium text-foreground">{previewMeta.block}</span>
-                        </div>
-                      )}
-                      <div className="border-t border-border-subtle pt-2 flex items-center gap-1.5 text-[11px] text-text-tertiary">
-                        <Lock className="h-3 w-3" />
-                        {t('question.locationLockedNote')}
-                      </div>
-                    </div>
-                  </div>
-
-                  {previewMeta.agroClimaticZone && (
-                    <div>
-                      <span className="text-xs text-text-tertiary mb-1.5 block">{t('question.agroClimaticZone')}</span>
-                      <div className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/15 border border-emerald-500/30 px-3 py-1.5 text-xs font-semibold text-emerald-700 dark:text-emerald-300">
-                        <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
-                        {previewMeta.agroClimaticZone}
-                      </div>
-                    </div>
-                  )}
-                </div>
-
-                {/* Right column — editable fields */}
-                <div className="flex flex-col gap-5 lg:col-span-3">
-                  {/* Domain pills */}
-                  <div className="space-y-2.5">
-                    <div>
-                      <Label className="text-sm">{t('question.domainSelect')} <span className="text-rose-600">*</span></Label>
-                      <p className="text-[11px] text-text-tertiary mt-0.5">{t('question.selectOneOrMore')}</p>
-                    </div>
-                    <div className="flex flex-wrap gap-2">
-                      {DOMAINS.map((d) => {
-                        const selected = domains.includes(d.value)
-                        return (
-                          <button
-                            key={d.value}
-                            type="button"
-                            onClick={() => toggleDomain(d.value)}
-                            className={`inline-flex items-center gap-1.5 rounded-full border px-3.5 py-1.5 text-xs font-medium transition-all ${selected
-                                ? 'border-emerald-500 bg-emerald-500/15 text-emerald-700 shadow-sm dark:text-emerald-300'
-                                : 'border-border-subtle bg-surface text-text-secondary hover:border-emerald-300 hover:text-emerald-700'
-                              }`}
-                          >
-                            {selected && <CheckCircle2 className="h-3.5 w-3.5" />}
-                            {d.label}
-                          </button>
-                        )
-                      })}
-                    </div>
-                  </div>
-
-                  {/* Season + Crop row */}
-                  <div className="grid grid-cols-2 gap-4">
-                    <div className="space-y-1.5">
-                      <Label className="text-sm">{t('question.season')} <span className="text-rose-600">*</span></Label>
-                      <Select value={season} onValueChange={setSeason}>
-                        <SelectTrigger className="h-10"><SelectValue placeholder={t('question.pickSeason')} /></SelectTrigger>
-                        <SelectContent>
-                          {SEASONS.map((s) => <SelectItem key={s.value} value={s.value}>{s.label}</SelectItem>)}
-                        </SelectContent>
-                      </Select>
-                    </div>
-                    <div className="space-y-1.5">
-                      <Label htmlFor="crop" className="text-sm">{t('question.cropType')} <span className="text-rose-600">*</span></Label>
-                      <button
-                        id="crop"
-                        type="button"
-                        aria-describedby={cropType ? 'crop-check-notice' : undefined}
-                        onClick={() => setCropPickerOpen(true)}
-                        className="flex h-10 w-full items-center justify-between rounded-md border border-border-subtle bg-surface-variant px-3 text-sm shadow-sm transition-colors hover:border-emerald-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-offset-2"
-                      >
-                        <span className={cropType ? 'text-foreground' : 'text-text-tertiary'}>
-                          {cropType || t('question.pickCrop')}
-                        </span>
-                        <svg className="h-4 w-4 text-text-tertiary" viewBox="0 0 20 20" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
-                          <path d="M5 8l5 5 5-5" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
-                        </svg>
-                      </button>
-                    </div>
-                  </div>
-
-                  {/* The crop is auto-detected from the question text, so ask the user to verify it. */}
-                  {cropType && (
-                    <div
-                      id="crop-check-notice"
-                      role="note"
-                      className="flex items-start gap-2.5 rounded-xl border border-amber-200 bg-amber-50/80 px-4 py-3 text-sm text-amber-800 dark:border-amber-900/40 dark:bg-amber-950/30 dark:text-amber-300"
-                    >
-                      <Info className="mt-0.5 h-4 w-4 shrink-0 text-amber-500" aria-hidden="true" />
-                      <p className="min-w-0 flex-1">
-                        {t('question.cropAutoSelectedNotice', {
-                          crop: cropType,
-                        })}{' '}
-                        <button
-                          type="button"
-                          onClick={() => setCropPickerOpen(true)}
-                          className="font-semibold underline underline-offset-2 hover:no-underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus rounded-sm"
-                        >
-                          {t('question.changeCrop')}
-                        </button>
-                      </p>
-                    </div>
-                  )}
-
-                  {/* Question textarea */}
-                  <div className="flex flex-col gap-1.5">
-                    <Label htmlFor="q-details" className="text-sm">{t('question.yourQuestion')} <span className="text-rose-600">*</span></Label>
-                    <Textarea
-                      id="q-details"
-                      value={questionText}
-                      onChange={(e) => setQuestionText(e.target.value)}
-                      rows={4}
-                      maxLength={MAX_QUESTION_CHARS}
-                      className="resize-none text-sm leading-relaxed"
-                      placeholder={t('question.questionExample')}
-                    />
-                    <div className="flex justify-end">
-                      <span className={`text-[11px] ${questionText.length > MAX_QUESTION_CHARS - 50 ? 'text-amber-600 font-semibold' : 'text-text-tertiary'}`}>
-                        {questionText.length}/{MAX_QUESTION_CHARS}
-                      </span>
-                    </div>
-                  </div>
-                </div>
-              </div>
-
-              {/* Submit row */}
-              <div className="flex items-center justify-between gap-3 pt-2 border-t border-border-subtle">
-                <Button type="button" variant="outline" size="sm" onClick={() => setStep('ask')}>
-                  {t('common.back')}
-                </Button>
-                <Button
-                  type="submit"
-                  disabled={submitting || !questionText.trim() || !domains.length || !season || !cropType.trim()}
-                  className="gap-2"
-                >
-                  {submitting ? (
-                    <Loader2 className="h-4 w-4 animate-spin" />
-                  ) : (
-                    <Send className="h-4 w-4" />
-                  )}
-                  {t('question.submitQuestion')}
-                </Button>
-              </div>
-            </form>
-          </CardContent>
-        </Card>
-        <CropPickerModal
-          open={cropPickerOpen}
-          onOpenChange={setCropPickerOpen}
-          selected={cropType ? [cropType] : []}
-          onSelectionChange={(crops) => setCropType(crops[0] ?? '')}
-          mode="single"
-          title={t('question.cropType')}
-          crops={crops}
-        />
-        {dialogs}
-              <LocationCaptureModal
-  open={locationModalOpen}
-  onOpenChange={(open) => {
-    setLocationModalOpen(open)
-    // If the user cancels without confirming, the form stays on this step
-    // untouched — nothing has been submitted, so no cleanup is needed.
-  }}
-  onConfirm={(loc) => {
-    setSubmissionLocation(loc)
-    setLocationModalOpen(false)
-    performSubmit(loc) // pass directly — avoids waiting on the next render's state
-  }}
-/>
-        {milestoneModal}
-      </div>
-    )
-  }
 
   // ─── Crop / Weed / Pest / Disease tabs ─────────────────────────────────────
 if (activeTab !== 'question') {
@@ -947,179 +707,332 @@ if (activeTab !== 'question') {
     )
   }
 
-  // ─── Step 1 — free-text question entry ─────────────────────────────────────
+  // ─── Question + details (single page, per the Figma "Ask a question" frames) ─
+  const isAnveshan = !!user?.isAnveshanUser
+  // After a successful submit the page shows the confirmation in place of the form.
+  if (submitted) {
+    return (
+      <div className="mx-auto max-w-6xl pb-24 md:pb-6">
+        <QuestionSubmittedView
+          questionText={questionText}
+          tags={[cropType, ...domains, season].filter(Boolean)}
+          onAskAnother={() => { setSubmitted(false); resetAll() }}
+          onViewSubmissions={() => { setSubmitted(false); resetAll(); navigate('/home/questions') }}
+          onClose={() => { setSubmitted(false); resetAll(); navigate('/home') }}
+        />
+        {dialogs}
+        {milestoneModal}
+      </div>
+    )
+  }
+  const maxMinutes = DEFAULT_MAX_RECORDING_MS / 60_000
+  const locationText = [user?.block, user?.district, user?.state].filter(Boolean).join(', ')
+  const submitDisabled = previewLoading || submitting || atLimit || blockedByAi || !questionText.trim()
+  const showLimit = !isAnveshan && stats?.remainingToday != null && stats?.dailyLimit != null
+  const used = showLimit ? Math.max(0, (stats!.dailyLimit as number) - (stats!.remainingToday as number)) : 0
+  const usedPercent = showLimit && stats!.dailyLimit ? Math.min(100, (used / (stats!.dailyLimit as number)) * 100) : 0
+  const micCaption = micStatus && (micStatus.recording || micStatus.busy) ? micStatus.label : null
+
+  const chipBase = 'inline-flex h-10 items-center gap-1.5 rounded-full border px-4 text-sm transition-colors'
+  const submitLabel = blockedByAi ? t('question.notRelevant') : t('ask.submit')
+  const submitIcon = previewLoading || submitting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />
+
   return (
-    
-    <div className="mx-auto max-w-4xl space-y-4">
-      <AskHeader
-        step={1}
-        title={t('question.askQuestion')}
-        subtitle={t('question.expertWillRespond')}
-        onBack={() => navigate(-1)}
-        onReport={() => navigate('/home/reports')}
-        remainingToday={stats?.remainingToday}
-        dailyLimit={stats?.dailyLimit}
-        atLimit={atLimit}
-        {...milestoneHeaderProps}
-      />
-       {user?.isAnveshanUser && (
-        <SubmissionTypeTabs value={activeTab} onChange={handleTabChange} />
+    <div className="mx-auto max-w-6xl pb-24 md:pb-6">
+      {isAnveshan ? (
+        <div className="mb-4 space-y-4">
+          <AskHeader
+            step={1}
+            title={t('question.askQuestion')}
+            subtitle={t('question.expertWillRespond')}
+            onBack={() => navigate(-1)}
+            onReport={() => navigate('/home/reports')}
+            remainingToday={stats?.remainingToday}
+            dailyLimit={stats?.dailyLimit}
+            atLimit={atLimit}
+            {...milestoneHeaderProps}
+          />
+          <SubmissionTypeTabs value={activeTab} onChange={handleTabChange} />
+        </div>
+      ) : (
+        // Mobile header: back arrow, title and the daily-limit chip (the shared header is hidden here on small screens).
+        <div className="-mx-4 -mt-4 mb-4 flex h-14 items-center gap-3 border-b border-border-subtle bg-[#F6F5EF] px-4 sm:-mx-6 sm:-mt-6 sm:px-6 md:hidden dark:bg-background">
+          <button type="button" onClick={() => navigate(-1)} aria-label={t('common.back')} className="-ml-1 flex h-9 w-9 items-center justify-center rounded-full text-foreground hover:bg-surface-variant">
+            <ArrowLeft className="h-5 w-5" />
+          </button>
+          <h1 className={cn('min-w-0 flex-1 truncate text-xl font-bold text-foreground', FONT_HEADING)}>{t('nav.askQuestion')}</h1>
+          {showLimit && (
+            <span className="shrink-0 rounded-full bg-[#E3EFE5] px-3 py-1 text-xs font-bold text-primary dark:bg-primary/20">
+              {t('ask.leftToday', { remaining: stats!.remainingToday, limit: stats!.dailyLimit })}
+            </span>
+          )}
+        </div>
       )}
+
       <SubmissionTabPanel tab="question" direction={tabDirection}>
-      <Card>
-        <CardContent className="p-5 lg:p-6">
-          <form onSubmit={handleContinue} className="space-y-4">
+        <form onSubmit={handleContinue} className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_340px]">
+          <div className="space-y-5 md:rounded-2xl md:border md:border-border-subtle md:bg-card md:p-8">
             {atLimit && (
-              <div
-                role="status"
-                className="flex items-start gap-2.5 rounded-xl border border-rose-200 bg-rose-50/80 px-4 py-3 text-xs text-rose-800 dark:border-rose-900/40 dark:bg-rose-950/30 dark:text-rose-300 sm:text-sm"
-              >
+              <div role="status" className="flex items-start gap-2.5 rounded-xl border border-rose-200 bg-rose-50/80 px-4 py-3 text-sm text-rose-800 dark:border-rose-900/40 dark:bg-rose-950/30 dark:text-rose-300">
                 <Info className="mt-0.5 h-4 w-4 shrink-0 text-rose-500" />
                 <span>{t('question.errors.dailyLimitReached')}</span>
               </div>
             )}
 
-            {/* Question (primary field) + Voice input (secondary field) sit
-                side by side on desktop instead of one long stacked column, so
-                the wide viewport isn't mostly empty. Domain/Season/Crop are no
-                longer picked here — `questionApi.preview` suggests them on the
-                next step, same as mobile's QuestionScreen → QuestionPreviewScreen. */}
-            <div className="grid gap-5 lg:grid-cols-5 lg:gap-6">
-              <div className="flex flex-col gap-2 lg:col-span-3">
-                <div>
-                  <Label htmlFor="q">{t('question.yourQuestion')} <span className="text-rose-600" aria-hidden="true">*</span></Label>
-                  <p id="q-hint" className="mt-0.5 text-[11px] text-text-tertiary sm:text-xs">{t('question.tipDetailed')}</p>
-                </div>
-                <Textarea
-                  id="q"
-                  aria-describedby="q-hint q-count"
-                  required
-                  placeholder={t('question.questionExample')}
-                  value={questionText}
-                  onChange={(e) => {
-                    setQuestionText(e.target.value)
-                    if (e.target.value.trim()) setMicExpanded(false)
-                  }}
-                  rows={8}
-                  maxLength={MAX_QUESTION_CHARS}
-                  className="resize-none text-sm leading-relaxed lg:flex-1"
-                />
-                <div className="flex justify-end">
-                  <span
-                    id="q-count"
-                    className={`text-[11px] tabular-nums sm:text-xs ${questionText.length > MAX_QUESTION_CHARS - 50 ? 'font-semibold text-amber-600' : 'text-text-tertiary'}`}
-                  >
-                    {questionText.length}/{MAX_QUESTION_CHARS}
-                  </span>
-                </div>
-              </div>
-
-              <div className="flex flex-col gap-2 lg:col-span-2">
-                <div>
-                  <div className="flex items-center gap-1">
-                    <span className="text-xs font-medium leading-none text-text sm:text-sm">{t('question.addVoice')}</span>
-                    {/* Controlled so the tooltip also opens on tap for touch devices. */}
-                    <Tooltip open={voiceInfoOpen} onOpenChange={setVoiceInfoOpen}>
-                      <TooltipTrigger asChild>
-                        <button
-                          type="button"
-                          onClick={() => setVoiceInfoOpen((open) => !open)}
-                          className="flex h-6 w-6 items-center justify-center rounded-md text-text-tertiary transition-colors hover:bg-surface-variant hover:text-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus/40"
-                          aria-label={t('question.voiceLimitInfoAria')}
-                        >
-                          <Info className="h-3.5 w-3.5" aria-hidden />
-                        </button>
-                      </TooltipTrigger>
-                      <TooltipContent className="max-w-xs">
-                        {t('question.voiceLimitInfo', {
-                          minutes: DEFAULT_MAX_RECORDING_MS / 60_000,
-                          silenceMinutes: SILENCE_TIMEOUT_MS / 60_000,
-                        })}
-                      </TooltipContent>
-                    </Tooltip>
-                  </div>
-                  <p className="mt-0.5 text-[11px] text-text-tertiary sm:text-xs">{t('question.tapMicHint')}</p>
-                </div>
-                {/* ── Voice input — mirrors the mobile `SttMicButton` dock.
-                     Disabled when the daily limit is reached or the AI flagged
-                     the text as spam, so the user can't circumvent validation
-                     by typing fresh text after submitting a flagged one. */}
-                <AnimatePresence initial={false}>
-                  {micExpanded ? (
-                    <motion.div
-                      key="mic-expanded"
-                      initial={{ height: 0, opacity: 0 }}
-                      animate={{ height: 'auto', opacity: 1 }}
-                      exit={{ height: 0, opacity: 0 }}
-                      transition={{ duration: 0.2, ease: 'easeInOut' }}
-                      className="overflow-hidden"
-                    >
-                      <div className="flex flex-1 flex-col items-center justify-center rounded-lg border border-border-subtle bg-surface-variant/40 px-4 py-5">
-                        <MicButton
-                          onTranscribed={(text, blob, filename) => {
-                            // Keep the recording so it is archived with the question on submit.
-                            if (blob) setAudioData((prev) => [...prev, { blob, filename: filename ?? 'recording.webm' }])
-                            setQuestionText((prev) => {
-                              const base = prev.trim()
-                              return base ? `${base} ${text}` : text
-                            })
-                            requestAnimationFrame(() => {
-                              document.getElementById('q')?.focus()
-                            })
-                          }}
-                        />
-                      </div>
-                    </motion.div>
-                  ) : (
-                    <motion.div
-                      key="mic-collapsed"
-                      initial={{ height: 0, opacity: 0 }}
-                      animate={{ height: 'auto', opacity: 1 }}
-                      exit={{ height: 0, opacity: 0 }}
-                      transition={{ duration: 0.2, ease: 'easeInOut' }}
-                      className="overflow-hidden flex justify-center py-1"
-                    >
-                      <button
-                        type="button"
-                        onClick={() => setMicExpanded(true)}
-                        className="flex items-center gap-1.5 rounded-full border border-border-subtle bg-surface-variant/40 px-3 py-1.5 text-xs text-text-tertiary hover:border-emerald-300 hover:text-emerald-700 dark:hover:text-emerald-300 transition-colors"
-                      >
-                        <Mic className="h-3.5 w-3.5" />
-                        <span>{t('question.addVoice')}</span>
-                      </button>
-                    </motion.div>
+            {/* Voice card */}
+            <div className="flex flex-col items-center gap-3 overflow-hidden rounded-2xl border border-border-subtle bg-card p-6 text-center md:flex-row md:gap-5 md:border-dashed md:border-primary/40 md:bg-[#F1F7F2] md:p-5 md:text-left dark:md:bg-primary/10">
+              <MicButton
+                variant="bare"
+                bareButtonClassName="h-24 w-24 md:h-16 md:w-16"
+                disabled={atLimit || blockedByAi}
+                onStatusChange={setMicStatus}
+                onTranscribed={(text, blob, filename) => {
+                  // Keep the recording so it is archived with the question on submit.
+                  if (blob) setAudioData((prev) => [...prev, { blob, filename: filename ?? 'recording.webm' }])
+                  setQuestionText((prev) => {
+                    const base = prev.trim()
+                    return base ? `${base} ${text}` : text
+                  })
+                  requestAnimationFrame(() => document.getElementById('q')?.focus())
+                }}
+              />
+              <div className="min-w-0 flex-1">
+                <p className={cn('text-base font-bold text-foreground', FONT_HEADING)}>
+                  <span className="md:hidden">{t('ask.tapToSpeak')}</span>
+                  <span className="hidden md:inline">{t('ask.speakTitle')}</span>
+                </p>
+                <p aria-live="polite" className="mt-0.5 text-sm text-text-secondary">
+                  {micCaption ?? (
+                    <>
+                      <span className="md:hidden">{t('ask.upToMinutes', { minutes: maxMinutes })}</span>
+                      <span className="hidden md:inline">{t('ask.speakHint', { minutes: maxMinutes })}</span>
+                    </>
                   )}
-                </AnimatePresence>
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setLanguageOpen(true)}
+                aria-label={t('auth.selectLanguage')}
+                className="inline-flex h-10 shrink-0 items-center gap-2 rounded-full border border-border-subtle bg-card px-4 text-sm text-foreground transition-colors hover:bg-surface-variant"
+              >
+                <Globe className="h-4 w-4 text-text-secondary" />
+                {nativeName}
+                <ChevronDown className="h-3.5 w-3.5 text-text-secondary" />
+              </button>
+            </div>
+
+            <div className="flex items-center gap-3 text-[13px] text-text-secondary">
+              <span className="h-px flex-1 bg-border-subtle" />
+              {t('ask.orTypeIt')}
+              <span className="h-px flex-1 bg-border-subtle" />
+            </div>
+
+            {/* Question text */}
+            <div>
+              <label htmlFor="q" className="text-sm font-bold text-foreground">{t('ask.yourQuestion')}</label>
+              <Textarea
+                id="q"
+                aria-describedby="q-hint q-count"
+                required
+                placeholder={t('question.questionExample')}
+                value={questionText}
+                onChange={(e) => setQuestionText(e.target.value)}
+                rows={6}
+                maxLength={MAX_QUESTION_CHARS}
+                className="mt-2 min-h-[132px] resize-none rounded-xl bg-card text-[15px] leading-relaxed md:min-h-[152px]"
+              />
+              <div className="mt-2 flex items-start justify-between gap-4 text-[13px] text-text-secondary">
+                <p id="q-hint">{t('ask.specificHint')}</p>
+                <span
+                  id="q-count"
+                  className={cn('shrink-0 tabular-nums', questionText.length > MAX_QUESTION_CHARS - 50 && 'font-semibold text-amber-600')}
+                >
+                  {questionText.length} / {MAX_QUESTION_CHARS}
+                </span>
               </div>
             </div>
 
-            <div className="flex flex-col-reverse gap-2 pt-1 sm:flex-row sm:items-center sm:justify-end">
-              <Button type="button" variant="outline" onClick={() => navigate(-1)} className="justify-center">{t('common.cancel')}</Button>
-              {/*
-                Mirror mobile `QuestionScreen`'s Continue button: when the AI
-                flags the text as spam or "too short" (verdict === 'fail'),
-                show "Not Relevant" instead of "Continue". Stays disabled so
-                the user can't bypass the validation.
-              */}
-              <Button
-                type="submit"
-                disabled={previewLoading || submitting || atLimit || blockedByAi || !questionText.trim()}
-                className="justify-center gap-2"
-              >
-                {previewLoading ? (
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                ) : (
-                  <ArrowRight className="h-4 w-4" />
-                )}
-                {blockedByAi ? t('question.notRelevant') : t('common.continue')}
-              </Button>
+            {/* Details */}
+            <div className="md:border-t md:border-border-subtle md:pt-6">
+              <h2 className={cn('text-lg font-bold text-foreground', FONT_HEADING)}>{t('ask.addDetails')}</h2>
+              <p className="text-[13px] text-text-secondary md:text-sm">{t('ask.addDetailsHint')}</p>
+
+              <div className="mt-5 grid gap-5 md:grid-cols-[1fr_1fr]">
+                {/* Crop */}
+                <div className="order-1">
+                  <p className="mb-2 text-sm font-bold text-foreground">{t('ask.crop')}</p>
+                  <button
+                    id="crop"
+                    type="button"
+                    onClick={() => setCropPickerOpen(true)}
+                    className="flex h-14 w-full items-center gap-3 rounded-xl border border-border-subtle bg-card px-4 text-left text-[15px] transition-colors hover:border-primary/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
+                  >
+                    <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[#E3EFE5] text-primary max-md:flex md:bg-transparent dark:bg-primary/20">
+                      <Leaf className="h-4 w-4" />
+                    </span>
+                    <span className={cn('min-w-0 flex-1 truncate', cropType ? 'text-foreground' : 'text-text-tertiary')}>
+                      {cropType || t('question.pickCrop')}
+                    </span>
+                    <span className="text-sm font-bold text-primary md:hidden">{t('ask.change')}</span>
+                    <ChevronDown className="hidden h-4 w-4 text-text-secondary md:block" />
+                  </button>
+                </div>
+
+                {/* Domain */}
+                <div className="order-2 md:order-3 md:col-span-2">
+                  <p className="mb-2 text-sm font-bold text-foreground">
+                    {t('ask.domain')} <span className="font-normal text-text-secondary">· {t('ask.selectOneOrMore')}</span>
+                  </p>
+                  <div className="flex flex-wrap gap-2">
+                    {DOMAINS.map((d) => {
+                      const selected = domains.includes(d.value)
+                      return (
+                        <button
+                          key={d.value}
+                          type="button"
+                          aria-pressed={selected}
+                          onClick={() => toggleDomain(d.value)}
+                          className={cn(
+                            chipBase,
+                            selected
+                              ? 'border-primary bg-[#E3EFE5] font-medium text-primary dark:bg-primary/20'
+                              : 'border-border-subtle bg-card text-foreground hover:border-primary/40',
+                          )}
+                        >
+                          {selected && <Check className="h-3.5 w-3.5" />}
+                          {d.label}
+                        </button>
+                      )
+                    })}
+                  </div>
+                </div>
+
+                {/* Season */}
+                <div className="order-3 md:order-2">
+                  <p className="mb-2 text-sm font-bold text-foreground">{t('ask.season')}</p>
+                  <div className="grid grid-cols-3 gap-2">
+                    {SEASONS.map((sn) => {
+                      const selected = season === sn.value
+                      return (
+                        <button
+                          key={sn.value}
+                          type="button"
+                          aria-pressed={selected}
+                          onClick={() => setSeason(sn.value)}
+                          className={cn(
+                            'min-h-[52px] rounded-xl border px-2 text-sm transition-colors md:min-h-[52px]',
+                            selected
+                              ? 'border-primary bg-primary font-medium text-primary-foreground'
+                              : 'border-border-subtle bg-card text-foreground hover:border-primary/40',
+                          )}
+                        >
+                          {sn.label}
+                        </button>
+                      )
+                    })}
+                  </div>
+                </div>
+
+                {/* Location (read-only, from the profile) */}
+                <div className="order-4 md:col-span-2">
+                  <p className="mb-2 text-sm font-bold text-foreground md:hidden">{t('ask.location')}</p>
+                  <div className="flex items-center gap-3 rounded-xl bg-[#EFEDE4] px-4 py-3 dark:bg-surface-variant">
+                    <MapPin className="h-4 w-4 shrink-0 text-text-secondary" />
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-[15px] font-bold text-foreground">{locationText || '—'}</p>
+                      <p className="text-[13px] text-text-secondary">
+                        <span className="md:hidden">{t('ask.locationShort')}</span>
+                        <span className="hidden md:inline">{t('ask.locationFromProfile')}</span>
+                      </p>
+                    </div>
+                    <Lock className="h-4 w-4 shrink-0 text-text-secondary" />
+                  </div>
+                </div>
+              </div>
             </div>
-          </form>
-        </CardContent>
-      </Card>
+
+            {/* Mobile note */}
+            <div className="flex items-start gap-2.5 rounded-xl bg-[#FFF6DD] px-4 py-3 text-[13px] text-[#6E4700] md:hidden dark:bg-amber-950/30 dark:text-amber-300">
+              <Info className="mt-0.5 h-4 w-4 shrink-0" />
+              <span>{t('ask.noEditAi')}</span>
+            </div>
+
+            {/* Desktop footer */}
+            <div className="hidden items-center justify-between gap-4 border-t border-border-subtle pt-6 md:flex">
+              <p className="flex items-center gap-2 text-[13px] text-[#6E4700] dark:text-amber-300">
+                <Info className="h-4 w-4 shrink-0" />
+                {t('ask.noEdit')}
+              </p>
+              <div className="flex items-center gap-3">
+                <Button type="button" variant="outline" onClick={() => navigate(-1)} className="h-12 rounded-xl px-6 text-[15px] font-bold">
+                  {t('common.cancel')}
+                </Button>
+                <Button type="submit" disabled={submitDisabled} className="h-12 gap-2 rounded-xl px-6 text-[15px] font-bold">
+                  {submitIcon}
+                  {submitLabel}
+                </Button>
+              </div>
+            </div>
+          </div>
+
+          {/* Side panels (desktop) */}
+          <aside className="hidden space-y-4 lg:block">
+            {showLimit && (
+              <div className="rounded-2xl bg-[#0B3B27] p-6 text-[#F1F5EE]">
+                <p className="text-sm text-[#C4D6CA]">{t('ask.todaysLimit')}</p>
+                <p className="mt-3 flex items-baseline gap-2">
+                  <span className={cn('text-[44px] font-bold leading-none', FONT_HEADING)}>{stats!.remainingToday}</span>
+                  <span className="text-[15px] text-[#C4D6CA]">{t('ask.ofLeft', { limit: stats!.dailyLimit })}</span>
+                </p>
+                <div className="mt-4 h-1.5 overflow-hidden rounded-full bg-white/15">
+                  <div className="h-full rounded-full bg-[#F2B544] transition-all duration-700" style={{ width: `${usedPercent}%` }} />
+                </div>
+                <p className="mt-3 text-sm text-[#C4D6CA]">{t('ask.resetsAtMidnight')}</p>
+              </div>
+            )}
+            <div className="rounded-2xl border border-border-subtle bg-card p-6">
+              <h3 className={cn('text-lg font-bold leading-snug text-foreground', FONT_HEADING)}>{t('ask.tipsTitle')}</h3>
+              <ul className="mt-4 space-y-3 text-[15px] text-text-secondary">
+                <li>{t('ask.tip1')}</li>
+                <li>{t('ask.tip2')}</li>
+                <li>{t('ask.tip3')}</li>
+                <li>{t('ask.tip4')}</li>
+              </ul>
+            </div>
+          </aside>
+
+          {/* Mobile fixed submit bar */}
+          <div className="fixed inset-x-0 bottom-0 z-40 border-t border-border-subtle bg-white p-4 md:hidden dark:bg-surface">
+            <Button type="submit" disabled={submitDisabled} className="h-12 w-full gap-2 rounded-xl text-base font-bold">
+              {submitIcon}
+              {submitLabel}
+            </Button>
+          </div>
+        </form>
       </SubmissionTabPanel>
+
+      <CropPickerModal
+        open={cropPickerOpen}
+        onOpenChange={setCropPickerOpen}
+        selected={cropType ? [cropType] : []}
+        onSelectionChange={(picked) => setCropType(picked[0] ?? '')}
+        mode="single"
+        title={t('question.cropType')}
+        crops={crops}
+      />
+      <LocationCaptureModal
+        open={locationModalOpen}
+        onOpenChange={setLocationModalOpen}
+        onConfirm={(loc) => {
+          setSubmissionLocation(loc)
+          setLocationModalOpen(false)
+          performSubmit(loc) // pass directly — avoids waiting on the next render's state
+        }}
+      />
+      <LanguageSwitcher open={languageOpen} onClose={() => setLanguageOpen(false)} />
       {dialogs}
       {milestoneModal}
     </div>
   )
-}
+}
