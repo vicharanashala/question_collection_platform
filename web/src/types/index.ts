@@ -368,8 +368,24 @@ export interface WalletTotals {
   totalBalance: number
   totalDistributed: number
   totalWithdrawn: number
+  rewardsCredited30d?: number
+  withdrawn30d?: number
+  manualAdjustments30dAmount?: number
+  manualAdjustments30dCount?: number
   appliedFilters: WalletScopeFilters
   isFiltered: boolean
+}
+
+export interface WithdrawalsSummary {
+  allCount: number
+  pendingCount: number
+  pendingAmount: number
+  processingCount: number
+  processingAmount: number
+  paid30dAmount: number
+  paid30dCount: number
+  paid30dGrowth: number
+  failed30dCount: number
 }
 
 export interface Transaction {

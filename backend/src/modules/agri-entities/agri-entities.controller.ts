@@ -34,6 +34,14 @@ export class AgriEntitiesController {
     return this.agriEntitiesService.getSubmittedCountsByType(req.user.id);
   }
 
+  // GET /agri-entities/counts/all — staff counts by entity type for the segmented tabs.
+  @Get('counts/all')
+  @UseGuards(RolesGuard)
+  @Roles(UserRole.CURATOR, UserRole.ADMIN, UserRole.SUPER_ADMIN)
+  async countsAll(@Query() dto: ListAgriEntitiesDto, @Req() req: AuthenticatedRequest) {
+    return this.agriEntitiesService.getCountsByTypeAll(dto, req.user.role);
+  }
+
   // GET /agri-entities/all — every user's submissions, for staff review.
   @Get('all')
   @UseGuards(RolesGuard)

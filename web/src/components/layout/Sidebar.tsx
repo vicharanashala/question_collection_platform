@@ -5,6 +5,8 @@ import { cn } from '@/lib/utils'
 import { useAuth } from '@/context/AuthContext'
 import { adminApi } from '@/api/client'
 import type { SidebarCounts } from '@/types'
+import { setAnveshanScope, useAnveshanScope } from '@/lib/anveshanMode'
+import { setTesterScope, useTesterScope } from '@/lib/testerMode'
 import {
   LayoutGrid,
   Users,
@@ -20,9 +22,10 @@ import {
   Send,
   Sprout,
   Star,
+  FileText,
+  FlaskConical,
   PanelLeftClose,
   PanelLeftOpen,
-  FileText,
 } from 'lucide-react'
 import annadathaMarkLight from '@/assets/annadatha-mark-light.svg'
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
@@ -31,7 +34,6 @@ import { SignOutDialog } from '@/components/SignOutDialog'
 interface NavItem {
   to: string
   label: string
-  labelKey: string
   icon: React.ElementType
   roles: string[]
   badgeKey?: 'pendingReviews' | 'pendingWithdrawals' | 'openReports'
@@ -46,40 +48,40 @@ const NAV_GROUPS: NavGroup[] = [
   {
     title: 'OVERVIEW',
     items: [
-      { to: '/dashboard', label: 'Dashboard', labelKey: 'nav.dashboard', icon: LayoutGrid, roles: ['curator', 'finance', 'distributor', 'admin', 'super_admin'] },
+      { to: '/dashboard', label: 'Dashboard', icon: LayoutGrid, roles: ['curator', 'finance', 'distributor', 'admin', 'super_admin'] },
     ],
   },
   {
     title: 'CONTENT',
     items: [
-      { to: '/questions', label: 'Questions', labelKey: 'nav.questions', icon: MessageSquare, roles: ['curator', 'admin', 'super_admin'] },
-      { to: '/reviews', label: 'Review queue', labelKey: 'nav.reviewQueue', icon: CheckSquare, roles: ['curator', 'super_admin'], badgeKey: 'pendingReviews' },
-      { to: '/agri-entities', label: 'Agri entities', labelKey: 'nav.agriEntities', icon: Sprout, roles: ['curator', 'admin', 'super_admin'] },
-      { to: '/distributions', label: 'Distributions', labelKey: 'nav.distributions', icon: Send, roles: ['distributor', 'admin', 'super_admin'] },
-      { to: '/admin/faqs', label: 'FAQ management', labelKey: 'nav.faqManagement', icon: HelpCircle, roles: ['admin', 'super_admin'] },
+      { to: '/questions', label: 'Questions', icon: MessageSquare, roles: ['curator', 'admin', 'super_admin'] },
+      { to: '/reviews', label: 'Review queue', icon: CheckSquare, roles: ['curator', 'super_admin'], badgeKey: 'pendingReviews' },
+      { to: '/agri-entities', label: 'Agri entities', icon: Sprout, roles: ['curator', 'admin', 'super_admin'] },
+      { to: '/distributions', label: 'Distributions', icon: Send, roles: ['distributor', 'admin', 'super_admin'] },
+      { to: '/admin/faqs', label: 'FAQ management', icon: HelpCircle, roles: ['admin', 'super_admin'] },
     ],
   },
   {
     title: 'PEOPLE & MONEY',
     items: [
-      { to: '/users', label: 'User management', labelKey: 'nav.userManagement', icon: Users, roles: ['finance', 'admin', 'super_admin'] },
-      { to: '/wallets', label: 'Wallets', labelKey: 'nav.wallets', icon: Wallet, roles: ['finance', 'admin', 'super_admin'] },
-      { to: '/withdrawals', label: 'Withdrawals', labelKey: 'nav.withdrawals', icon: CreditCard, roles: ['finance', 'admin', 'super_admin'], badgeKey: 'pendingWithdrawals' },
+      { to: '/users', label: 'User management', icon: Users, roles: ['finance', 'admin', 'super_admin'] },
+      { to: '/wallets', label: 'Wallets', icon: Wallet, roles: ['finance', 'admin', 'super_admin'] },
+      { to: '/withdrawals', label: 'Withdrawals', icon: CreditCard, roles: ['finance', 'admin', 'super_admin'], badgeKey: 'pendingWithdrawals' },
     ],
   },
   {
     title: 'SUPPORT',
     items: [
-      { to: '/reports', label: 'Reports', labelKey: 'nav.reports', icon: Flag, roles: ['admin', 'super_admin', 'curator'], badgeKey: 'openReports' },
-      { to: '/feedbacks', label: 'App feedback', labelKey: 'nav.feedbacks', icon: Star, roles: ['admin', 'super_admin'] },
+      { to: '/reports', label: 'Reports', icon: Flag, roles: ['admin', 'super_admin', 'curator'], badgeKey: 'openReports' },
+      { to: '/feedbacks', label: 'App feedback', icon: Star, roles: ['admin', 'super_admin'] },
     ],
   },
   {
     title: 'SYSTEM',
     items: [
-      { to: '/settings', label: 'Settings', labelKey: 'nav.settings', icon: Settings, roles: ['super_admin'] },
-      { to: '/audit-logs', label: 'Audit logs', labelKey: 'nav.auditLogs', icon: ScrollText, roles: ['super_admin', 'admin', 'finance', 'curator', 'distributor'] },
-      { to: '/admin/legal-documents', label: 'Legal policies', labelKey: 'nav.legalPolicies', icon: FileText, roles: ['super_admin'] },
+      { to: '/settings', label: 'Settings', icon: Settings, roles: ['super_admin'] },
+      { to: '/audit-logs', label: 'Audit logs', icon: ScrollText, roles: ['super_admin', 'admin', 'finance', 'curator', 'distributor'] },
+      { to: '/admin/legal-documents', label: 'Legal policies', icon: FileText, roles: ['super_admin'] },
     ],
   },
 ]
@@ -110,6 +112,8 @@ export function Sidebar() {
   const { pathname } = useLocation()
   const navRef = useRef<HTMLElement>(null)
   const hintTimer = useRef<ReturnType<typeof setTimeout>>()
+  const anveshanScope = useAnveshanScope()
+  const testerScope = useTesterScope()
 
   const visibleGroups = NAV_GROUPS
     .map((group) => ({
@@ -120,13 +124,12 @@ export function Sidebar() {
 
   const visibleItems = visibleGroups.flatMap((g) => g.items)
 
-  // Load live sidebar badge counts periodically
   useEffect(() => {
     let cancelled = false
     const load = () => {
       adminApi.getSidebarCounts()
         .then((res) => { if (!cancelled) setCounts(res) })
-        .catch(() => { /* silently ignore count badge failures */ })
+        .catch(() => { /* ignore */ })
     }
     load()
     const timer = window.setInterval(load, 60_000)
@@ -174,8 +177,13 @@ export function Sidebar() {
     try {
       localStorage.setItem(COLLAPSED_KEY, next ? '1' : '0')
     } catch {
-      // ignore storage failure
+      // ignore
     }
+  }
+
+  const cycleScope = (current: 'all' | 'only' | 'exclude', setter: (v: 'all' | 'only' | 'exclude') => void) => {
+    const next = current === 'all' ? 'only' : current === 'only' ? 'exclude' : 'all'
+    setter(next)
   }
 
   const roleLabel = user?.role
@@ -195,33 +203,48 @@ export function Sidebar() {
   return (
     <aside
       className={cn(
-        'flex h-full flex-col bg-[#083A25] text-white transition-[width] duration-200 select-none',
+        'group/sidebar relative flex h-full flex-col bg-[#083A25] text-white transition-[width] duration-200 select-none',
         collapsed ? 'w-[72px]' : 'w-[256px]',
       )}
     >
-      {/* Brand Header */}
+      {/* Brand Row */}
       <div
         className={cn(
-          'flex items-center pt-5 pb-4 shrink-0',
-          collapsed ? 'justify-center px-2' : 'px-6 gap-3',
+          'flex items-center pt-[21px] pb-[18px] shrink-0',
+          collapsed ? 'flex-col gap-2 px-2' : 'justify-between px-6',
         )}
       >
-        <img
-          src={annadathaMarkLight}
-          alt="AnnaDatha"
-          draggable={false}
-          className="h-[34px] w-[34px] shrink-0 object-contain"
-        />
-        {!collapsed && (
-          <div className="min-w-0">
-            <p className="font-heading text-[17px] font-bold leading-tight text-white tracking-[-0.01em]">
-              AnnaDatha
-            </p>
-            <p className="text-[12px] font-normal leading-tight text-[#8FAA99] mt-0.5">
-              Admin console
-            </p>
-          </div>
-        )}
+        <div className="flex items-center gap-[10px] min-w-0">
+          <img
+            src={annadathaMarkLight}
+            alt="AnnaDatha"
+            draggable={false}
+            className="h-[34px] w-[34px] shrink-0 object-contain"
+          />
+          {!collapsed && (
+            <div className="min-w-0">
+              <p className="font-heading text-[17px] font-bold leading-[1.2] text-white tracking-[-0.01em]">
+                AnnaDatha
+              </p>
+              <p className="text-[12px] font-normal leading-[1.25] text-[#8FAA99] mt-0.5">
+                Admin console
+              </p>
+            </div>
+          )}
+        </div>
+        <button
+          type="button"
+          onClick={toggleCollapsed}
+          aria-expanded={!collapsed}
+          title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+          aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+          className={cn(
+            'flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-[#7D9E8A] transition-opacity hover:bg-white/10 hover:text-white',
+            !collapsed && 'opacity-0 group-hover/sidebar:opacity-100 focus:opacity-100',
+          )}
+        >
+          {collapsed ? <PanelLeftOpen className="h-4 w-4" /> : <PanelLeftClose className="h-4 w-4" />}
+        </button>
       </div>
 
       {/* Grouped Navigation */}
@@ -229,14 +252,14 @@ export function Sidebar() {
         <nav
           ref={navRef}
           className={cn(
-            'flex-1 overflow-y-auto pt-2 pb-4 space-y-5',
+            'flex-1 overflow-y-auto pt-1 pb-4 space-y-[18px]',
             collapsed ? 'px-2' : 'px-3',
           )}
         >
           {visibleGroups.map((group) => (
-            <div key={group.title} className="space-y-1">
+            <div key={group.title} className="space-y-0.5">
               {!collapsed && (
-                <p className="px-3 pb-1 text-[10.5px] font-semibold uppercase tracking-[0.08em] text-[#7D9E8A]">
+                <p className="px-3 pb-1.5 text-[10.5px] font-semibold uppercase tracking-[0.07em] text-[#7D9E8A]">
                   {group.title}
                 </p>
               )}
@@ -252,11 +275,11 @@ export function Sidebar() {
                           aria-label={collapsed ? label : undefined}
                           className={({ isActive }) =>
                             cn(
-                              'group relative flex items-center rounded-[10px] text-[13.5px] transition-colors',
-                              collapsed ? 'justify-center p-2.5' : 'gap-3 px-3 py-2.5',
+                              'group relative flex items-center rounded-[10px] text-[13.5px] leading-[1.25] transition-colors',
+                              collapsed ? 'justify-center p-2.5' : 'gap-[12px] px-3 py-[10.5px]',
                               isActive
                                 ? 'bg-[#1D4E39] font-semibold text-white'
-                                : 'font-normal text-[#C6D8CD] hover:bg-white/[0.07] hover:text-white',
+                                : 'font-normal text-[#C6D8CD] hover:bg-white/[0.06] hover:text-white',
                             )
                           }
                         >
@@ -264,13 +287,13 @@ export function Sidebar() {
                             <>
                               {isActive && !collapsed && (
                                 <span
-                                  className="absolute -left-3 top-1/2 h-5 w-[3px] -translate-y-1/2 rounded-r bg-[#F2B544]"
+                                  className="absolute -left-3 top-1/2 h-5 w-[3px] -translate-y-1/2 rounded-r-[2px] bg-[#F2B544]"
                                   aria-hidden="true"
                                 />
                               )}
                               <Icon
                                 className={cn(
-                                  'h-[17px] w-[17px] shrink-0',
+                                  'h-[17px] w-[17px] shrink-0 stroke-[1.75]',
                                   isActive ? 'text-white' : 'text-[#8FAA99] group-hover:text-white',
                                 )}
                               />
@@ -278,7 +301,7 @@ export function Sidebar() {
                                 <>
                                   <span className="truncate">{label}</span>
                                   {badgeValue > 0 && (
-                                    <span className="ml-auto inline-flex h-5 min-w-[24px] items-center justify-center rounded-full bg-[#F2B544] px-1.5 text-[11px] font-bold text-[#2B1D00] tabular-nums">
+                                    <span className="ml-auto inline-flex h-5 min-w-[26px] items-center justify-center rounded-full bg-[#F2B544] px-1.5 text-[11px] font-bold leading-none text-[#2B1D00] tabular-nums">
                                       {badgeValue > 99 ? '99+' : badgeValue}
                                     </span>
                                   )}
@@ -298,12 +321,40 @@ export function Sidebar() {
         </nav>
       </TooltipProvider>
 
-      {/* Bottom User Card + Collapse */}
-      <div className={cn('shrink-0 pb-3 pt-2', collapsed ? 'px-2' : 'px-3')}>
+      {/* Active scope pills (only shown when non-default so sidebar stays identical to Figma by default) */}
+      {!collapsed && (anveshanScope !== 'all' || testerScope !== 'all') && (
+        <div className="px-3 pb-2 flex flex-wrap gap-1.5">
+          {anveshanScope !== 'all' && (
+            <button
+              type="button"
+              onClick={() => cycleScope(anveshanScope, setAnveshanScope)}
+              className="inline-flex items-center gap-1 rounded-full bg-emerald-500/20 px-2.5 py-0.5 text-[11px] font-medium text-emerald-200 hover:bg-emerald-500/30"
+              title="Click to cycle Anveshan scope"
+            >
+              <Sprout className="h-3 w-3" />
+              {anveshanScope === 'only' ? 'Anveshan only' : 'No Anveshan'}
+            </button>
+          )}
+          {testerScope !== 'all' && (
+            <button
+              type="button"
+              onClick={() => cycleScope(testerScope, setTesterScope)}
+              className="inline-flex items-center gap-1 rounded-full bg-amber-400/20 px-2.5 py-0.5 text-[11px] font-medium text-amber-200 hover:bg-amber-400/30"
+              title="Click to cycle Tester scope"
+            >
+              <FlaskConical className="h-3 w-3" />
+              {testerScope === 'only' ? 'Testers only' : 'No testers'}
+            </button>
+          )}
+        </div>
+      )}
+
+      {/* Bottom Profile Card (exact Figma match) */}
+      <div className={cn('shrink-0 pb-4 pt-2', collapsed ? 'px-2' : 'px-3')}>
         <div
           className={cn(
-            'flex items-center rounded-xl bg-white/[0.06] transition-colors',
-            collapsed ? 'justify-center p-2' : 'gap-2.5 px-3 py-2.5',
+            'flex items-center rounded-[12px] bg-white/[0.06]',
+            collapsed ? 'justify-center p-2' : 'gap-[10px] px-3 py-3',
           )}
           title={collapsed ? user?.name || user?.mobileNumber : undefined}
         >
@@ -313,10 +364,10 @@ export function Sidebar() {
           {!collapsed && (
             <>
               <div className="min-w-0 flex-1">
-                <p className="truncate text-[13px] font-semibold leading-tight text-white">
+                <p className="truncate text-[13px] font-semibold leading-[1.25] text-white">
                   {user?.name || 'Admin'}
                 </p>
-                <p className="truncate text-[11.5px] leading-tight text-[#8FAA99] mt-0.5 capitalize">
+                <p className="truncate text-[11.5px] leading-[1.25] text-[#8FAA99] mt-0.5">
                   {roleLabel}
                 </p>
               </div>
@@ -332,21 +383,6 @@ export function Sidebar() {
             </>
           )}
         </div>
-
-        <button
-          type="button"
-          onClick={toggleCollapsed}
-          aria-expanded={!collapsed}
-          title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
-          aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
-          className={cn(
-            'mt-1.5 flex w-full items-center rounded-lg py-1.5 text-[12px] font-medium text-[#7D9E8A] transition-colors hover:bg-white/[0.05] hover:text-white',
-            collapsed ? 'justify-center px-0' : 'gap-2 px-3',
-          )}
-        >
-          {collapsed ? <PanelLeftOpen className="h-4 w-4 shrink-0" /> : <PanelLeftClose className="h-4 w-4 shrink-0" />}
-          {!collapsed && <span>Collapse</span>}
-        </button>
       </div>
 
       <SignOutDialog open={logoutConfirmOpen} onOpenChange={setLogoutConfirmOpen} />

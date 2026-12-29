@@ -5466,15 +5466,102 @@ async getUserStats(dto: ListUserStatsDto) {
   /** Wallet count and money totals across every wallet the filters cover, plus the filters that were applied. */
   async getWalletsSummary(dto: WalletScopeDto) {
     const scope = this.toWalletScope(dto);
-    const totals = await this.walletRepo.getAdminTotals(scope);
+    const thirtyDaysAgo = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
+    const [totals, recentTxns] = await Promise.all([
+      this.walletRepo.getAdminTotals(scope),
+      this.transactionRepo
+        .findAll({
+          createdAt: { $gte: thirtyDaysAgo },
+          status: TransactionStatus.COMPLETED,
+        } as never)
+        .catch(() => []),
+    ]);
+    let rewardsCredited30d = 0;
+    let withdrawn30d = 0;
+    let manualAdjustments30dAmount = 0;
+    let manualAdjustments30dCount = 0;
+    for (const tx of recentTxns) {
+      const amt = Number((tx as { amount?: number }).amount ?? 0);
+      if (tx.source === TransactionSource.REWARD && tx.type === TransactionType.CREDIT) {
+        rewardsCredited30d += amt;
+      } else if (tx.source === TransactionSource.WITHDRAWAL && tx.type === TransactionType.DEBIT) {
+        withdrawn30d += amt;
+      } else if (tx.source === TransactionSource.ADJUSTMENT) {
+        manualAdjustments30dAmount += tx.type === TransactionType.DEBIT ? -amt : amt;
+        manualAdjustments30dCount += 1;
+      }
+    }
     const appliedFilters = Object.fromEntries(
       Object.entries(scope).filter(([, value]) => value !== undefined),
     ) as AdminWalletScope;
 
     return {
       ...totals,
+      rewardsCredited30d: Number(rewardsCredited30d.toFixed(2)),
+      withdrawn30d: Number(withdrawn30d.toFixed(2)),
+      manualAdjustments30dAmount: Number(manualAdjustments30dAmount.toFixed(2)),
+      manualAdjustments30dCount,
       appliedFilters,
       isFiltered: Object.keys(appliedFilters).length > 0,
+    };
+  }
+
+  /** Summary KPI counts and amounts for the Withdrawals page. */
+  async getWithdrawalsSummary() {
+    const DAY_MS = 24 * 60 * 60 * 1000;
+    const now = Date.now();
+    const thirtyDaysAgo = new Date(now - 30 * DAY_MS);
+    const sixtyDaysAgo = new Date(now - 60 * DAY_MS);
+
+    const [
+      pendingDocs,
+      processingDocs,
+      paid30Docs,
+      paidPrior30Docs,
+      failed30Count,
+      allCount,
+    ] = await Promise.all([
+      this.withdrawalRepo.findAll({ status: WithdrawalStatus.PENDING } as never).catch(() => []),
+      this.withdrawalRepo.findAll({ status: WithdrawalStatus.PROCESSING } as never).catch(() => []),
+      this.withdrawalRepo
+        .findAll({ status: WithdrawalStatus.COMPLETED, createdAt: { $gte: thirtyDaysAgo } } as never)
+        .catch(() => []),
+      this.withdrawalRepo
+        .findAll({
+          status: WithdrawalStatus.COMPLETED,
+          createdAt: { $gte: sixtyDaysAgo, $lt: thirtyDaysAgo },
+        } as never)
+        .catch(() => []),
+      this.withdrawalRepo
+        .count({
+          status: { $in: [WithdrawalStatus.FAILED, WithdrawalStatus.REJECTED] },
+          createdAt: { $gte: thirtyDaysAgo },
+        } as never)
+        .catch(() => 0),
+      this.withdrawalRepo.count({} as never).catch(() => 0),
+    ]);
+
+    const sumAmt = (arr: WithdrawalRequest[]) =>
+      Number(arr.reduce((s, w) => s + Number((w as { amount?: number }).amount ?? 0), 0).toFixed(2));
+    const paid30dAmount = sumAmt(paid30Docs);
+    const paidPriorAmount = sumAmt(paidPrior30Docs);
+    const paid30dGrowth =
+      paidPriorAmount > 0
+        ? Number((((paid30dAmount - paidPriorAmount) / paidPriorAmount) * 100).toFixed(1))
+        : paid30dAmount > 0
+          ? 100
+          : 0;
+
+    return {
+      allCount,
+      pendingCount: pendingDocs.length,
+      pendingAmount: sumAmt(pendingDocs),
+      processingCount: processingDocs.length,
+      processingAmount: sumAmt(processingDocs),
+      paid30dAmount,
+      paid30dCount: paid30Docs.length,
+      paid30dGrowth,
+      failed30dCount: failed30Count,
     };
   }
 

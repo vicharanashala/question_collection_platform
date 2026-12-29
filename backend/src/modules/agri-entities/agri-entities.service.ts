@@ -137,6 +137,19 @@ export class AgriEntitiesService {
     };
   }
 
+  // Counts all agri entity submissions by type for staff segmented tabs.
+  async getCountsByTypeAll(dto: ListAgriEntitiesDto = {}, role?: string) {
+    const base = await this.buildStaffFilter({ ...dto, type: undefined }, role);
+    const [all, crop, weed, pest, disease] = await Promise.all([
+      this.agriEntityRepo.count(base as never),
+      this.agriEntityRepo.count({ ...base, type: AgriEntityType.CROP } as never),
+      this.agriEntityRepo.count({ ...base, type: AgriEntityType.WEED } as never),
+      this.agriEntityRepo.count({ ...base, type: AgriEntityType.PEST } as never),
+      this.agriEntityRepo.count({ ...base, type: AgriEntityType.DISEASE } as never),
+    ]);
+    return { all, crop, weed, pest, disease };
+  }
+
   // Searches users by name or mobile number for the Super Admin user filter, honouring the tester and Anveshan scopes.
   async searchUsers(query: UserFilterQueryDto = {}, limit = 100) {
     const term = query.search?.trim();

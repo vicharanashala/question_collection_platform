@@ -978,6 +978,14 @@ export class AdminController {
     return this.adminService.listWithdrawals(dto);
   }
 
+  @Get("withdrawals/summary")
+  @Roles(UserRole.ADMIN, UserRole.SUPER_ADMIN, UserRole.FINANCE)
+  @HttpCode(HttpStatus.OK)
+  @Cacheable("withdrawals_summary", 30)
+  async getWithdrawalsSummary() {
+    return this.adminService.getWithdrawalsSummary();
+  }
+
   @Get("withdrawals/:id")
   @Roles(UserRole.ADMIN, UserRole.SUPER_ADMIN, UserRole.FINANCE)
   @HttpCode(HttpStatus.OK)

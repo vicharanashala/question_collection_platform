@@ -756,6 +756,9 @@ export const adminApi = {
   getSidebarCounts: () =>
     request<import("@/types").SidebarCounts>("/admin/sidebar-counts", {}, false),
 
+  getWithdrawalsSummary: () =>
+    request<import("@/types").WithdrawalsSummary>("/admin/withdrawals/summary", {}, false),
+
   getUsers: (params = {} as Record<string, string | number | undefined>) => {
     const p = Object.fromEntries(
       Object.entries(params).filter(([, v]) => v !== undefined),
@@ -1720,6 +1723,13 @@ export const auditApi = {
 // ─── Reports API ────────────────────────────────────────────────────────────────
 
 export const reportsApi = {
+  getCounts: () =>
+    request<{ open: number; in_progress: number; resolved: number; closed: number }>(
+      "/reports/counts",
+      {},
+      false,
+    ),
+
   /** Submit a new report (any authenticated user) */
   create: (body: {
     title: string;
@@ -1893,6 +1903,16 @@ export const agriEntityApi = {
       {},
       false,
     ),
+
+  /** Staff counts by entity type for segmented tabs. */
+  getAllCounts: (params: StaffAgriEntityQuery = {}) => {
+    const qs = entityListQuery(params);
+    return request<{ all: number; crop: number; weed: number; pest: number; disease: number }>(
+      `/agri-entities/counts/all${qs ? `?${qs}` : ""}`,
+      {},
+      false,
+    );
+  },
 
   /** The signed-in user's own submissions, newest first. */
   listMine: (
