@@ -7,6 +7,7 @@ import {
   ForbiddenException,
   OnModuleInit,
   Inject,
+  Optional,
   forwardRef,
   Logger,
 } from "@nestjs/common";
@@ -94,6 +95,7 @@ import {
 import { WithdrawalRequest } from "@/shared/database/mongodb/schemas/withdrawal-request.schema";
 import { ExceptionMessages } from "node_modules/@google-cloud/storage/build/cjs/src/storage";
 import { EmailService } from "../auth/email.service";
+import { StorageService } from "../storage/storage.service";
 import { buildAccountVerifiedEmail } from "../auth/templates/account-verified-email.template";
 // Config key constants — mirrors database.md defaults
 const DEFAULT_CONFIG: Record<string, { value: number; description: string }> = {
@@ -281,6 +283,7 @@ export class AdminService implements OnModuleInit {
     private readonly mongoTransactionService: MongoTransactionService,
     private readonly anveshanProgressService: AnveshanProgressService,
     private readonly emailService: EmailService,
+    @Optional() private readonly storageService?: StorageService,
   ) {}
 
   private readonly logger = new Logger(AdminService.name);
@@ -714,6 +717,18 @@ async getUserStats(dto: ListUserStatsDto) {
       courseName: user.courseName,
       collegeName: user.collegeName,
       universityName: user.universityName,
+      hasStudentIdCard: Boolean(user.studentIdCardUrl),
+      studentIdCardUploadedAt: user.studentIdCardUploadedAt ?? null,
+      verifiedAt: user.verifiedAt ?? null,
+      verifiedBy: user.verifiedBy ?? null,
+      studentIdOcrSummary: user.studentIdOcrData
+        ? {
+            status: (user.studentIdOcrData as Record<string, unknown>).status ?? null,
+            matchSummary:
+              (user.studentIdOcrData as Record<string, unknown>).matchSummary ??
+              null,
+          }
+        : null,
       organizationName: user.organizationName,
       organizationRole: user.organizationRole,
       organizationState: user.organizationState,
@@ -876,6 +891,38 @@ async getUserStats(dto: ListUserStatsDto) {
     return { success: true, userId, newStatus: VerificationStatus.VERIFIED };
   }
 
+  /**
+   * Returns a freshly signed URL for the user's private Student ID card image
+   * along with the saved Bodhan `indic-ocr` snapshot and match summary.
+   * Exposed only to SUPER_ADMIN via an uncached endpoint.
+   */
+  async getVerificationDocument(userId: string) {
+    if (!Types.ObjectId.isValid(userId)) {
+      throw new NotFoundException("User not found");
+    }
+    const user = await this.userRepo.findOne({
+      _id: userId,
+      isDeleted: INCLUDE_DELETED,
+    });
+    if (!user) throw new NotFoundException("User not found");
+
+    let documentUrl: string | null = null;
+    if (user.studentIdCardUrl && this.storageService) {
+      documentUrl = await this.storageService.getSignedUrl(
+        user.studentIdCardUrl,
+      );
+    }
+
+    return {
+      hasDocument: Boolean(user.studentIdCardUrl),
+      documentUrl,
+      uploadedAt: user.studentIdCardUploadedAt ?? null,
+      ocrData: user.studentIdOcrData ?? null,
+      verifiedAt: user.verifiedAt ?? null,
+      verifiedBy: user.verifiedBy ?? null,
+    };
+  }
+
   async verifyUser(actorId: string, userId: string) {
     const actor = await this.userRepo.findOne({ where: { id: actorId } });
     if (!actor) throw new NotFoundException("Actor not found");
@@ -901,6 +948,8 @@ async getUserStats(dto: ListUserStatsDto) {
 
     await this.userRepo.update(userId, {
       verificationStatus: VerificationStatus.VERIFIED,
+      verifiedAt: new Date(),
+      verifiedBy: actorId,
       rejectionReason: null,
       rejectedAt: null,
     });
@@ -5277,11 +5326,23 @@ async getUserStats(dto: ListUserStatsDto) {
           otpHash: null,
           otpExpiresAt: null,
           expoPushToken: null,
+          studentIdCardUrl: null,
+          studentIdCardUploadedAt: null,
+          studentIdOcrData: null,
         },
         session,
       );
       return results;
     });
+
+    // Permanently delete Student ID card photo from private GCS on account deletion.
+    if (user.studentIdCardUrl && this.storageService) {
+      await this.storageService.delete(user.studentIdCardUrl).catch((err) => {
+        this.logger.warn(
+          `Failed to delete Student ID card image for user ${userId}: ${err instanceof Error ? err.message : String(err)}`,
+        );
+      });
+    }
 
     // The username is free again, so the cached "taken" entry must go.
     if (user.username) await this.clearUsernameCache(user.username);

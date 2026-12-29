@@ -545,6 +545,7 @@ export const authApi = {
     courseName?: string | null;
     collegeName?: string | null;
     universityName?: string | null;
+    studentIdCardUrl?: string | null;
     organisationType?: string | null;
     organizationName?: string | null;
     organizationRole?: string | null;
@@ -596,6 +597,7 @@ export const authApi = {
     courseName?: string;
     collegeName?: string;
     universityName?: string;
+    studentIdCardUrl?: string;
     organisationType?: string;
     organizationName?: string;
     organizationRole?: string;
@@ -622,6 +624,51 @@ export const authApi = {
       },
       false,
     );
+  },
+
+  /** Upload Student ID card image during initial registration (uses registration temp token). */
+  uploadRegistrationStudentId: async (
+    file: File,
+    tempToken?: string,
+  ): Promise<import("@/types").StudentIdUploadResponse> => {
+    const regToken = tempToken || getRegistrationToken();
+    const formData = new FormData();
+    formData.append("file", file);
+    const res = await fetch(`${BASE}/auth/register/upload-student-id`, {
+      method: "POST",
+      headers: regToken ? { Authorization: `Bearer ${regToken}` } : {},
+      body: formData,
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      throw Object.assign(
+        new Error(data?.message || "Failed to upload Student ID card"),
+        { status: res.status, data },
+      );
+    }
+    return data as import("@/types").StudentIdUploadResponse;
+  },
+
+  /** Upload/replace Student ID card image for a PENDING or REJECTED student. */
+  uploadMyStudentId: async (
+    file: File,
+  ): Promise<import("@/types").StudentIdUploadResponse> => {
+    const token = getAccessToken();
+    const formData = new FormData();
+    formData.append("file", file);
+    const res = await fetch(`${BASE}/auth/me/upload-student-id`, {
+      method: "POST",
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+      body: formData,
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      throw Object.assign(
+        new Error(data?.message || "Failed to upload Student ID card"),
+        { status: res.status, data },
+      );
+    }
+    return data as import("@/types").StudentIdUploadResponse;
   },
 
   /** Check whether a username is available. */
@@ -857,6 +904,13 @@ export const adminApi = {
       `/admin/users/${userId}/session`,
       { method: "GET" },
       false, // never cache: the button must reflect the live session
+    ),
+
+  getUserVerificationDocument: (userId: string) =>
+    request<import("@/types").VerificationDocumentResponse>(
+      `/admin/users/${userId}/verification-document`,
+      { method: "GET" },
+      false, // never cache: freshly minted signed URL for SUPER_ADMIN only
     ),
 
   revokeUserSession: (userId: string) =>

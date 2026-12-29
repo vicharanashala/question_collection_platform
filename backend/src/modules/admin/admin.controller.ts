@@ -200,6 +200,18 @@ export class AdminController {
     return this.adminService.getUserDetail(id);
   }
 
+  /**
+   * GET /admin/users/:id/verification-document
+   * Uncached, strictly SUPER_ADMIN-only endpoint that mints a fresh signed URL
+   * for a student's private ID card image and returns the Bodhan OCR snapshot.
+   */
+  @Get("users/:id/verification-document")
+  @Roles(UserRole.SUPER_ADMIN)
+  @HttpCode(HttpStatus.OK)
+  async getUserVerificationDocument(@Param("id") id: string) {
+    return this.adminService.getVerificationDocument(id);
+  }
+
   @Post("users/:id/suspend")
   @Roles(UserRole.SUPER_ADMIN)
   @HttpCode(HttpStatus.OK)
@@ -364,7 +376,7 @@ export class AdminController {
   @Post("users/:id/verify")
   @Roles(UserRole.SUPER_ADMIN)
   @HttpCode(HttpStatus.OK)
-  @CacheInvalidate("user:*")
+  @CacheInvalidate("user:*", "admin_user:*")
   async verifyUser(
     @Param("id") id: string,
     @Req() req: AuthenticatedRequest,
@@ -433,7 +445,7 @@ export class AdminController {
   @Post("users/:id/reject")
   @Roles(UserRole.ADMIN, UserRole.SUPER_ADMIN)
   @HttpCode(HttpStatus.OK)
-  @CacheInvalidate("user:*")
+  @CacheInvalidate("user:*", "admin_user:*")
   async rejectUser(
     @Param("id") id: string,
     @Body() dto: RejectUserDto,

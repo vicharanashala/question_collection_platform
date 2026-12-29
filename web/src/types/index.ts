@@ -42,6 +42,14 @@ export interface User {
   courseName:       string | null;
   collegeName:      string | null;
   universityName:   string | null;
+  hasStudentIdCard?: boolean;
+  studentIdCardUploadedAt?: string | null;
+  verifiedAt?: string | null;
+  verifiedBy?: string | null;
+  studentIdOcrSummary?: {
+    status: StudentIdOcrStatus | null;
+    matchSummary: StudentIdMatchSummary | null;
+  } | null;
   organizationName:     string | null;
   organizationRole:     string | null;
   organizationState:    string[] | null;
@@ -194,6 +202,9 @@ export interface AuthUser {
   courseName?:       string | null;
   collegeName?:      string | null;
   universityName?:   string | null;
+  hasStudentIdCard?: boolean;
+  studentIdCardUploadedAt?: string | null;
+  verifiedAt?: string | null;
   organisationType?: string | null;
   organizationName?:     string | null;
   organizationRole?:     string | null;
@@ -211,6 +222,70 @@ export interface AuthUser {
   isAnveshanUser?: boolean
   /** Internal test account (users.is_tester). */
   isTester?: boolean
+}
+
+export type StudentIdOcrStatus = "success" | "unreadable" | "unavailable" | "failed";
+
+export interface StudentIdExtractedFields {
+  isStudentIdCard: boolean | null;
+  studentName: string | null;
+  rollNumber: string | null;
+  courseName: string | null;
+  collegeName: string | null;
+  universityName: string | null;
+  validUntil: string | null;
+  confidence: number | null;
+}
+
+export type FieldMatchState = "match" | "partial" | "mismatch" | "missing";
+
+export interface FieldMatchDetail {
+  status: FieldMatchState;
+  score: number;
+  profileValue: string | null;
+  ocrValue: string | null;
+}
+
+export interface StudentIdMatchSummary {
+  overall: "high" | "medium" | "low" | "unverified";
+  overallScore: number;
+  name: FieldMatchDetail;
+  course: FieldMatchDetail;
+  college: FieldMatchDetail;
+  university: FieldMatchDetail | null;
+}
+
+export interface StudentIdOcrSnapshot {
+  status: StudentIdOcrStatus;
+  provider: string;
+  parser?: "llm" | "heuristic" | "none";
+  rawText?: string | null;
+  extracted: StudentIdExtractedFields | null;
+  warnings: string[];
+  matchSummary?: StudentIdMatchSummary | null;
+  extractedAt?: string;
+}
+
+export interface StudentIdUploadResponse {
+  storageUri: string;
+  previewUrl: string;
+  sizeBytes: number;
+  uploadedAt: string;
+  ocr: {
+    status: StudentIdOcrStatus;
+    provider: string;
+    extracted: StudentIdExtractedFields | null;
+    warnings: string[];
+  } | null;
+}
+
+export interface VerificationDocumentResponse {
+  hasDocument: boolean;
+  documentUrl: string | null;
+  uploadedAt: string | null;
+  ocrData: StudentIdOcrSnapshot | null;
+  verifiedAt: string | null;
+  verifiedBy: string | null;
 }
 
 export type TimeRange = '7d' | '30d' | '90d'

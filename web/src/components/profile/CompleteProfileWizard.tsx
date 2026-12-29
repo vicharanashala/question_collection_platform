@@ -25,6 +25,11 @@ import type {
   LgdVillage,
 } from "@/api/client";
 import { useAuth } from "@/context/AuthContext";
+import { StudentIdUploadField } from "@/components/profile/StudentIdUploadField";
+import type {
+  StudentIdExtractedFields,
+  StudentIdUploadResponse,
+} from "@/types";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -116,6 +121,7 @@ interface WizardFormState {
   courseNameOther: string;
   collegeName: string;
   universityName: string;
+  studentIdCardUrl: string;
   organisationType: string;
   organisationTypeOther: string;
   organizationName: string;
@@ -151,6 +157,7 @@ const INITIAL_FORM: WizardFormState = {
   courseNameOther: "",
   collegeName: "",
   universityName: "",
+  studentIdCardUrl: "",
   organisationType: "",
   organisationTypeOther: "",
   organizationName: "",
@@ -254,7 +261,15 @@ interface WizardFormStateProps {
   onVerifyEmailOtp: () => Promise<void>;
   onChangeEmail: () => void;
   onEmailInputChange: (value: string) => void;
+  studentIdPreviewUrl: string | null;
+  studentIdOcr: StudentIdUploadResponse["ocr"] | null;
+  onStudentIdUploaded: (res: StudentIdUploadResponse) => void;
+  onApplyDetectedStudentFields: (fields: StudentIdExtractedFields) => void;
 }
+
+const REGISTRATION_CATEGORIES = USER_CATEGORIES.filter(
+  (c) => c.value === "farmer" || c.value === "student",
+);
 
 function Step1({ form, errors, setField }: WizardFormStateProps) {
   const { t } = useTranslation();
@@ -262,7 +277,7 @@ function Step1({ form, errors, setField }: WizardFormStateProps) {
     <div className="space-y-4">
       <p className="text-xs sm:text-xs sm:text-sm text-muted-foreground">{t('completeProfileWizard.pickTheOptionThat')}</p>
       <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 sm:gap-3">
-        {USER_CATEGORIES.map((c) => {
+        {REGISTRATION_CATEGORIES.map((c) => {
           const active = form.category === c.value;
           return (
             <button
@@ -582,6 +597,10 @@ function Step3({
   onVerifyEmailOtp,
   onChangeEmail,
   onEmailInputChange,
+  studentIdPreviewUrl,
+  studentIdOcr,
+  onStudentIdUploaded,
+  onApplyDetectedStudentFields,
 }: WizardFormStateProps) {
   const { t } = useTranslation();
 
@@ -1038,6 +1057,16 @@ function Step3({
               </p>
             )}
           </div>
+          <StudentIdUploadField
+            value={form.studentIdCardUrl}
+            previewUrl={studentIdPreviewUrl}
+            ocr={studentIdOcr}
+            error={errors.studentIdCardUrl}
+            required
+            onUpload={(file) => authApi.uploadRegistrationStudentId(file)}
+            onUploaded={onStudentIdUploaded}
+            onApplyDetected={onApplyDetectedStudentFields}
+          />
         </>
       )}
       {(form.category === "fpo" ||
@@ -1514,6 +1543,11 @@ export function CompleteProfileWizard({
   const [step, setStep] = useState<1 | 2 | 3 | 4>(initialDraft?.step ?? 1);
   const [cropPickerOpen, setCropPickerOpen] = useState(false);
   const [volunteerCropPickerOpen, setVolunteerCropPickerOpen] = useState(false);
+  const [studentIdPreviewUrl, setStudentIdPreviewUrl] = useState<string | null>(
+    null,
+  );
+  const [studentIdOcr, setStudentIdOcr] =
+    useState<StudentIdUploadResponse["ocr"] | null>(null);
   const [legalModal, setLegalModal] = useState<"terms" | "privacy" | null>(
     null,
   );
@@ -1829,6 +1863,9 @@ export function CompleteProfileWizard({
           else if (/^\d/.test(form.universityName.trim()))
             e.universityName = "University name cannot start with a number";
         }
+        if (!form.studentIdCardUrl.trim()) {
+          e.studentIdCardUrl = "Please upload a photo of your Student ID card";
+        }
       }
       if (
         form.category === "fpo" ||
@@ -2000,6 +2037,7 @@ export function CompleteProfileWizard({
             : form.courseName;
         payload.collegeName = form.collegeName.trim();
         payload.universityName = form.universityName.trim() || undefined;
+        payload.studentIdCardUrl = form.studentIdCardUrl.trim();
       }
       if (
         form.category === "fpo" ||
@@ -2089,6 +2127,36 @@ export function CompleteProfileWizard({
     onVerifyEmailOtp: handleVerifyEmailOtp,
     onChangeEmail: handleChangeEmail,
     onEmailInputChange: handleEmailInputChange,
+    studentIdPreviewUrl,
+    studentIdOcr,
+    onStudentIdUploaded: (res) => {
+      setField("studentIdCardUrl", res.storageUri);
+      setStudentIdPreviewUrl(res.previewUrl);
+      setStudentIdOcr(res.ocr);
+    },
+    onApplyDetectedStudentFields: (fields) => {
+      if (!form.name.trim() && fields.studentName) {
+        setField("name", fields.studentName);
+      }
+      if (!form.collegeName.trim() && fields.collegeName) {
+        setField("collegeName", fields.collegeName);
+      }
+      if (!form.universityName.trim() && fields.universityName) {
+        setField("universityName", fields.universityName);
+      }
+      if (!form.courseName && fields.courseName) {
+        const matched = COURSE_OPTIONS.find(
+          (o) => o.label.toLowerCase() === fields.courseName!.toLowerCase(),
+        );
+        if (matched) {
+          setField("courseName", matched.value);
+        } else {
+          setField("courseName", OTHER_VALUE);
+          setField("courseNameOther", fields.courseName);
+        }
+      }
+      toast.success("Applied detected ID card details to empty fields");
+    },
   };
 
   return (

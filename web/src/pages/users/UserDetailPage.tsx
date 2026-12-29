@@ -1,6 +1,7 @@
 import { useState, useEffect, useMemo } from "react";
 import { TesterTag } from "@/components/TesterTag";
 import { ChangeRoleButton } from "@/components/ChangeRoleButton";
+import { StudentIdVerificationCard } from "@/components/users/StudentIdVerificationCard";
 import { useParams, useNavigate, useSearchParams } from "react-router-dom";
 import { adminApi, getErrorMessage, cache } from "@/api/client";
 import { useAuth } from "@/context/AuthContext";
@@ -63,6 +64,7 @@ import type {
   User as UserType,
   Question,
   QuestionStatus,
+  VerificationDocumentResponse,
   PaymentDetail,
 } from "@/types";
 import { useTranslation } from 'react-i18next';
@@ -78,6 +80,9 @@ interface UserSession {
 const OTHER_REJECTION_REASON = "__other__";
 
 const PROFILE_REJECTION_REASONS = [
+  "Student ID card photo is blurry or unreadable",
+  "Profile details (name, college, or course) do not match Student ID card",
+  "Student ID card is cropped, missing details, or appears expired/invalid",
   "Incomplete or inaccurate personal details",
   "Invalid or mismatched location details (State / District / Block / Village)",
   "Missing or invalid KVK / crop information",
@@ -465,6 +470,9 @@ export function UserDetailPage() {
   const [rejectReasonPreset, setRejectReasonPreset] = useState("");
   const [rejectRemarks, setRejectRemarks] = useState("");
   const [rejectError, setRejectError] = useState("");
+  const [verificationDoc, setVerificationDoc] =
+    useState<VerificationDocumentResponse | null>(null);
+  const [loadingVerificationDoc, setLoadingVerificationDoc] = useState(false);
 
   // Questions view state
   const [qView, setQView] = useState<"table" | "card">("table");
@@ -515,6 +523,27 @@ export function UserDetailPage() {
   useEffect(() => {
     loadSession();
   }, [userId, isSuperAdmin]);
+
+  async function loadVerificationDoc() {
+    if (!userId || !isSuperAdmin) return;
+    setLoadingVerificationDoc(true);
+    try {
+      const doc = await adminApi.getUserVerificationDocument(userId);
+      setVerificationDoc(doc);
+    } catch {
+      setVerificationDoc(null);
+    } finally {
+      setLoadingVerificationDoc(false);
+    }
+  }
+
+  useEffect(() => {
+    if (isSuperAdmin && user?.category === "student" && userId) {
+      void loadVerificationDoc();
+    } else {
+      setVerificationDoc(null);
+    }
+  }, [userId, isSuperAdmin, user?.category, user?.studentIdCardUploadedAt]);
 
   async function handleRevokeSession() {
     if (!userId) return;
@@ -699,6 +728,12 @@ export function UserDetailPage() {
     if (user.category === "farmer" && !user.farmSize) missing.push("Farm size");
     if (user.category === "farmer" && (!user.crops || user.crops.length === 0))
       missing.push("Crops");
+    if (user.category === "student" && !user.courseName)
+      missing.push("Course");
+    if (user.category === "student" && !user.collegeName)
+      missing.push("College");
+    if (user.category === "student" && !user.hasStudentIdCard)
+      missing.push("Student ID Card");
     // Org fields required for fpo / volunteer / ngo
     if (
       ["fpo", "volunteer", "ngo"].includes(user.category ?? "") &&
@@ -1094,12 +1129,13 @@ export function UserDetailPage() {
           </CardHeader>
           <div
             className={cn(
-              "overflow-hidden transition-all duration-200",
+              "grid transition-all duration-200",
               accountCollapsed
-                ? "max-h-0 opacity-0"
-                : "max-h-[600px] opacity-100",
+                ? "grid-rows-[0fr] opacity-0"
+                : "grid-rows-[1fr] opacity-100",
             )}
           >
+            <div className="overflow-hidden">
             <CardContent className="pt-4 pb-5 space-y-5">
               {/* Personal Info */}
               <div className="space-y-1">
@@ -1205,22 +1241,38 @@ export function UserDetailPage() {
                 </div>
               )}
               {user.category === "student" && (
-                <div className="space-y-1">
-                  <p className="text-[10px] font-semibold uppercase tracking-widest text-muted-foreground mb-2">{t('profile.education')}</p>
-                  <div className="grid grid-cols-2 gap-x-6 gap-y-0">
-                    {user.courseName && (
-                      <DetailRow label={t('profile.course')} value={user.courseName} />
-                    )}
-                    {user.collegeName && (
-                      <DetailRow label={t('profile.college')} value={user.collegeName} />
-                    )}
-                    {user.universityName && (
-                      <DetailRow
-                        label={t('profile.completion.fieldUniversityName')}
-                        value={user.universityName}
-                      />
-                    )}
+                <div className="space-y-3">
+                  <div className="space-y-1">
+                    <p className="text-[10px] font-semibold uppercase tracking-widest text-muted-foreground mb-2">{t('profile.education')}</p>
+                    <div className="grid grid-cols-2 gap-x-6 gap-y-0">
+                      {user.courseName && (
+                        <DetailRow label={t('profile.course')} value={user.courseName} />
+                      )}
+                      {user.collegeName && (
+                        <DetailRow label={t('profile.college')} value={user.collegeName} />
+                      )}
+                      {user.universityName && (
+                        <DetailRow
+                          label={t('profile.completion.fieldUniversityName')}
+                          value={user.universityName}
+                        />
+                      )}
+                    </div>
                   </div>
+                  {isSuperAdmin && (
+                    <StudentIdVerificationCard
+                      document={verificationDoc}
+                      loading={loadingVerificationDoc}
+                      photoOnly
+                      studentProfile={{
+                        name: user.name,
+                        courseName: user.courseName,
+                        collegeName: user.collegeName,
+                        universityName: user.universityName,
+                        hasStudentIdCard: user.hasStudentIdCard,
+                      }}
+                    />
+                  )}
                 </div>
               )}
 
@@ -1243,6 +1295,7 @@ export function UserDetailPage() {
                 </div>
               </div>
             </CardContent>
+            </div>
           </div>
         </Card>
 
@@ -1559,7 +1612,12 @@ export function UserDetailPage() {
 
       {/* Verify confirmation dialog */}
       <Dialog open={verifyModalOpen} onOpenChange={setVerifyModalOpen}>
-        <DialogContent className="max-h-[85vh] overflow-y-auto p-2">
+        <DialogContent
+          className={cn(
+            "max-h-[85vh] overflow-y-auto",
+            user?.category === "student" ? "max-w-3xl p-4 sm:p-5" : "p-2",
+          )}
+        >
           <DialogHeader>
             <DialogTitle>{t('admin.verifyUser')}</DialogTitle>
             <DialogDescription>{t('userDetailPage.reviewThisUserAccount')}</DialogDescription>
@@ -1567,6 +1625,20 @@ export function UserDetailPage() {
 
           {user && (
             <div className="space-y-5 py-2">
+              {user.category === "student" && isSuperAdmin && (
+                <StudentIdVerificationCard
+                  document={verificationDoc}
+                  loading={loadingVerificationDoc}
+                  compact
+                  studentProfile={{
+                    name: user.name,
+                    courseName: user.courseName,
+                    collegeName: user.collegeName,
+                    universityName: user.universityName,
+                    hasStudentIdCard: user.hasStudentIdCard,
+                  }}
+                />
+              )}
               {/* Missing fields warning */}
               {missingFields.length > 0 && (
                 <div className="rounded-lg border border-amber-300 bg-amber-50 dark:bg-amber-950/40 dark:border-amber-800 p-3 space-y-1">

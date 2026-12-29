@@ -153,6 +153,12 @@ export class RegisterDto {
   @MaxLength(255)
   universityName?: string;
 
+  /** Uploaded Student ID card storage URI (`gs://...`) — required for student registration. */
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  studentIdCardUrl?: string;
+
   // ── FPO / NGO / Volunteer ───────────────────────────────────────────────────
 
   /** Organisation type — fpo / ngo / volunteer. */

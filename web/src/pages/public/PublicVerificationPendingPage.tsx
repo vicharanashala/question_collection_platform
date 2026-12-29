@@ -194,7 +194,7 @@ export function PublicVerificationPendingPage() {
           <p className="mx-auto mt-2 max-w-sm text-[15px] leading-relaxed text-[#55605A] dark:text-text-secondary sm:text-base">
             {isRejected
               ? 'Your profile needs updates before it can be approved. Please review the feedback below and resubmit.'
-              : "You can submit questions once an admin verifies your account. We'll send you an SMS when it's done."}
+              : "You can submit questions once a Super Admin verifies your account. We'll send you an email when it's done."}
           </p>
 
           {isRejected ? (
@@ -227,37 +227,54 @@ export function PublicVerificationPendingPage() {
           )}
 
           {/* Actions */}
-          <div className="mt-auto flex flex-col pt-8 sm:mt-8 sm:flex-row-reverse sm:justify-center sm:gap-3 sm:pt-0">
+          <div
+            className={cn(
+              'mt-auto flex flex-col gap-2.5 pt-8 sm:mt-8 sm:pt-0',
+              !isRejected && 'sm:flex-row-reverse sm:flex-wrap sm:justify-center sm:gap-3',
+            )}
+          >
             {isRejected && user && (
               <Button
                 onClick={() => setEditProfileOpen(true)}
-                className="mb-2.5 h-14 w-full gap-2 rounded-xl text-base font-bold sm:mb-0 sm:h-[46px] sm:w-auto sm:px-5 sm:text-[15px]"
+                className="h-12 w-full gap-2 whitespace-nowrap rounded-xl text-[15px] font-bold sm:h-[46px]"
               >
-                <PencilLine className="h-4 w-4" />
+                <PencilLine className="h-4 w-4 shrink-0" />
                 Update Profile &amp; Resubmit
               </Button>
             )}
-            <Button
-              onClick={checkNow}
-              disabled={checking}
-              variant={isRejected ? 'outline' : 'default'}
-              className="h-14 w-full gap-2 rounded-xl text-base font-bold sm:h-[46px] sm:w-auto sm:px-5 sm:text-[15px]"
+            <div
+              className={cn(
+                'flex flex-col gap-2.5',
+                isRejected
+                  ? 'sm:flex-row sm:items-center sm:gap-2.5'
+                  : 'sm:contents',
+              )}
             >
-              {checking ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />}
-              {checking ? t('verificationPending.checkingStatus') : t('verificationPending.checkStatus')}
-            </Button>
-            <p className="mt-3 text-[13px] text-[#55605A] dark:text-text-secondary sm:mt-0">
-              <span className="sm:hidden">Questions? </span>
-              <a
-                href={RAISE_TICKET_URL}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="font-bold text-primary underline underline-offset-2 dark:text-emerald-300 sm:inline-flex sm:h-[46px] sm:items-center sm:rounded-xl sm:border sm:border-[#E4E2D8] sm:bg-white sm:px-5 sm:text-[15px] sm:text-[#14201A] sm:no-underline sm:hover:bg-white/70 dark:sm:border-border-subtle dark:sm:bg-surface dark:sm:text-text"
+              <Button
+                onClick={checkNow}
+                disabled={checking}
+                variant={isRejected ? 'outline' : 'default'}
+                className={cn(
+                  'h-12 w-full gap-2 whitespace-nowrap rounded-xl text-sm font-bold sm:h-[46px] sm:px-4',
+                  isRejected ? 'sm:flex-1' : 'sm:w-auto sm:px-5 sm:text-[15px]',
+                )}
               >
-                Visit Help
-                <span className="sr-only"> (opens in a new tab)</span>
-              </a>
-            </p>
+                {checking ? <Loader2 className="h-4 w-4 shrink-0 animate-spin" /> : <RefreshCw className="h-4 w-4 shrink-0" />}
+                {checking ? t('verificationPending.checkingStatus') : t('verificationPending.checkStatus')}
+              </Button>
+              <p className={cn('text-[13px] text-[#55605A] dark:text-text-secondary sm:shrink-0', !isRejected && 'mt-0.5 sm:mt-0')}>
+                <span className="sm:hidden">Questions? </span>
+                <a
+                  href={RAISE_TICKET_URL}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="whitespace-nowrap font-bold text-primary underline underline-offset-2 dark:text-emerald-300 sm:inline-flex sm:h-[46px] sm:items-center sm:justify-center sm:rounded-xl sm:border sm:border-[#E4E2D8] sm:bg-white sm:px-5 sm:text-sm sm:text-[#14201A] sm:no-underline sm:hover:bg-white/70 dark:sm:border-border-subtle dark:sm:bg-surface dark:sm:text-text"
+                >
+                  Visit Help
+                  <span className="sr-only"> (opens in a new tab)</span>
+                </a>
+              </p>
+            </div>
           </div>
         </div>
       </main>
