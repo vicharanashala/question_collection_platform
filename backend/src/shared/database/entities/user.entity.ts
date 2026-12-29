@@ -137,6 +137,12 @@ export class User {
   @Column({ name: 'university_name', type: 'varchar', length: 255, nullable: true })
   universityName: string | null;
 
+  studentIdCardUrl?: string | null;
+  studentIdCardUploadedAt?: Date | null;
+  studentIdOcrData?: Record<string, unknown> | null;
+  verifiedAt?: Date | null;
+  verifiedBy?: string | null;
+
   /** Organisation name — fpo / ngo / volunteer */
   @Column({ name: 'organization_name', type: 'varchar', length: 255, nullable: true })
   organizationName: string | null;

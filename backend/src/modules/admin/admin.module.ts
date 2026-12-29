@@ -19,6 +19,7 @@ import { AuditService } from '../audit-logs/audit.service';
 import { UserService } from '../user/user.service';
 import { SessionModule } from '../session/session.module';
 import { EmailService } from '../auth/email.service';
+import { StorageModule } from '../storage/storage.module';
 import { DataRetentionModule } from '../data-retention/data-retention.module';
 
 @Module({
@@ -30,6 +31,7 @@ import { DataRetentionModule } from '../data-retention/data-retention.module';
     forwardRef(() => GdbModule),
     SessionModule,
     forwardRef(() => DataRetentionModule),
+    forwardRef(() => StorageModule),
   ],
   controllers: [
     AdminController,

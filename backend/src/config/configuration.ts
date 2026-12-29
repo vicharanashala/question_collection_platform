@@ -162,3 +162,10 @@ export const emailConfig = registerAs("email", () => ({
   user: process.env.EMAIL_USER || "",
   password: process.env.EMAIL_PASSWORD || "",
 }));
+
+export const bodhanConfig = registerAs('bodhan', ()=>({
+  apiKey: process.env.BODHAN_API_KEY || "",
+  baseUrl: process.env.BODHAN_BASE_URL || "https://api.bodhan.ai/v1/chat",
+  model: process.env.BODHAN_MODEL || "indic-ocr",
+  timeoutMs: Number(process.env.BODHAN_OCR_TIMEOUT_MS || 30000)
+}))

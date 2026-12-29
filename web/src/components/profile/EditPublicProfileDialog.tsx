@@ -16,7 +16,12 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { CropPickerModal } from "@/components/ui/crop-picker-modal";
 import { useCrops } from "@/hooks/useCrops";
-import type { AuthUser } from "@/types";
+import type {
+  AuthUser,
+  StudentIdExtractedFields,
+  StudentIdUploadResponse,
+} from "@/types";
+import { StudentIdUploadField } from "./StudentIdUploadField";
 import { SignOutDialog } from "../SignOutDialog";
 import { useNavigate } from "react-router-dom";
 import {
@@ -54,6 +59,7 @@ interface EditableProfile {
   courseName: string;
   collegeName: string;
   universityName: string;
+  studentIdCardUrl: string;
   organisationType: string;
   organizationName: string;
   organizationRole: string;
@@ -109,6 +115,7 @@ const fromUser = (
   courseName: blank(user.courseName),
   collegeName: blank(user.collegeName),
   universityName: blank(user.universityName),
+  studentIdCardUrl: "",
 
   organisationType: blank(user.organisationType),
   organizationName: blank(user.organizationName),
@@ -374,6 +381,11 @@ export function EditPublicProfileDialog({
   const [legalModal, setLegalModal] = useState<"terms" | "privacy" | null>(
     null,
   );
+  const [studentIdPreviewUrl, setStudentIdPreviewUrl] = useState<string | null>(
+    null,
+  );
+  const [studentIdOcr, setStudentIdOcr] =
+    useState<StudentIdUploadResponse["ocr"] | null>(null);
 
   // Field-level validation messages, keyed by EditableProfile field name
   // (plus "organisationTypeOther"), shown inline under each field instead
@@ -945,6 +957,9 @@ export function EditPublicProfileDialog({
           courseName: emptyToNull(form.courseName),
           collegeName: emptyToNull(form.collegeName),
           universityName: emptyToNull(form.universityName),
+          ...(form.studentIdCardUrl
+            ? { studentIdCardUrl: form.studentIdCardUrl }
+            : {}),
         });
       if (isOrganisationUser) {
         Object.assign(payload, {
@@ -1255,6 +1270,41 @@ export function EditPublicProfileDialog({
                         {field("collegeName", "College name", "text", true)}
                         {field("universityName", "University")}
                       </div>
+                      {(user.verificationStatus === "pending" ||
+                        user.verificationStatus === "rejected") && (
+                        <div className="pt-2">
+                          <StudentIdUploadField
+                            value={form.studentIdCardUrl}
+                            previewUrl={studentIdPreviewUrl}
+                            hasExistingDocument={Boolean(user.hasStudentIdCard)}
+                            ocr={studentIdOcr}
+                            required={!user.hasStudentIdCard}
+                            onUpload={(file) => authApi.uploadMyStudentId(file)}
+                            onUploaded={(res) => {
+                              setForm((current) => ({
+                                ...current,
+                                studentIdCardUrl: res.storageUri,
+                              }));
+                              setStudentIdPreviewUrl(res.previewUrl);
+                              setStudentIdOcr(res.ocr);
+                            }}
+                            onApplyDetected={(fields: StudentIdExtractedFields) => {
+                              setForm((current) => ({
+                                ...current,
+                                name: current.name.trim()
+                                  ? current.name
+                                  : fields.studentName || current.name,
+                                collegeName: current.collegeName.trim()
+                                  ? current.collegeName
+                                  : fields.collegeName || current.collegeName,
+                                universityName: current.universityName.trim()
+                                  ? current.universityName
+                                  : fields.universityName || current.universityName,
+                              }));
+                            }}
+                          />
+                        </div>
+                      )}
                     </section>
                   )}
                   {isOrganisationUser && (

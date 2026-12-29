@@ -89,6 +89,11 @@ export class UpdateMeDto {
   @MaxLength(255)
   universityName?: string;
 
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  studentIdCardUrl?: string;
+
   // ── FPO / NGO / Volunteer ───────────────────────────────────────────────────
   @IsOptional()
   @IsString()

@@ -6,13 +6,17 @@ import {
   Body,
   Query,
   UseGuards,
+  UseInterceptors,
+  UploadedFile,
   HttpCode,
   HttpStatus,
   Req,
   UnauthorizedException,
   BadRequestException,
   BadGatewayException,
+  PayloadTooLargeException,
 } from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
 import { Throttle } from '@nestjs/throttler';
 import { AuthService, AuthResponse } from './auth.service';
 import {
@@ -32,10 +36,24 @@ import { Request } from 'express';
 import axios from "axios";
 import { ReqMeta, RequestMeta } from '@/shared/middleware/decorators/request-meta.decorator';
 import { RegistrationAuthGuard } from '@/shared/middleware/guards/registration-auth.guard';
+import { detectImage } from '@/utils/image-validation';
 
 interface AuthenticatedRequest extends Request {
   user: { id: string; mobileNumber: string; role: string, sid:string };
 }
+
+interface UploadedImageFile {
+  buffer: Buffer;
+  mimetype: string;
+  originalname: string;
+  size: number;
+}
+
+const STUDENT_ID_MAX_BYTES = 5 * 1024 * 1024;
+const STUDENT_ID_ALLOWED_MIMES = new Set(['image/jpeg', 'image/png', 'image/webp']);
+const STUDENT_ID_UPLOAD_OPTIONS = {
+  limits: { fileSize: STUDENT_ID_MAX_BYTES, files: 1 },
+};
 
 // Same limit as the mobile OTP request: 10 calls per 15 minutes.
 const EMAIL_OTP_THROTTLE = { default: { limit: 10, ttl: 900_000 } };
@@ -123,6 +141,73 @@ async register(
       dto.email,
       dto.otp,
     );
+  }
+
+  /**
+   * POST /auth/register/upload-student-id
+   * Uploads a Student ID card image (JPEG/PNG/WEBP, <= 5 MB) during registration,
+   * stores it privately in GCS, and runs Bodhan AI `indic-ocr`.
+   */
+  @Public()
+  @SkipConsentCheck()
+  @UseGuards(RegistrationAuthGuard)
+  @Post('register/upload-student-id')
+  @HttpCode(HttpStatus.OK)
+  @UseInterceptors(FileInterceptor('file', STUDENT_ID_UPLOAD_OPTIONS))
+  async uploadRegistrationStudentId(
+    @UploadedFile() file: UploadedImageFile | undefined,
+    @Req() req: { user: { id: string } },
+  ) {
+    const validated = this.assertValidStudentIdImage(file);
+    return this.authService.uploadStudentIdCard(req.user.id, validated, {
+      isRegistration: true,
+    });
+  }
+
+  /**
+   * POST /auth/me/upload-student-id
+   * Allows a PENDING or REJECTED student to upload/replace their Student ID card
+   * and re-run Bodhan AI `indic-ocr` before resubmitting for Super Admin review.
+   */
+  @SkipConsentCheck()
+  @UseGuards(JwtAuthGuard)
+  @Post('me/upload-student-id')
+  @HttpCode(HttpStatus.OK)
+  @UseInterceptors(FileInterceptor('file', STUDENT_ID_UPLOAD_OPTIONS))
+  async uploadMyStudentId(
+    @UploadedFile() file: UploadedImageFile | undefined,
+    @Req() req: AuthenticatedRequest,
+  ) {
+    const validated = this.assertValidStudentIdImage(file);
+    return this.authService.uploadStudentIdCard(req.user.id, validated, {
+      isRegistration: false,
+    });
+  }
+
+  private assertValidStudentIdImage(file: UploadedImageFile | undefined) {
+    if (!file) {
+      throw new BadRequestException(
+        'No Student ID card image provided — expected field named "file".',
+      );
+    }
+    if (file.size > STUDENT_ID_MAX_BYTES) {
+      throw new PayloadTooLargeException(
+        'Student ID card image must be 5 MB or smaller.',
+      );
+    }
+    const detected = detectImage(file.buffer);
+    if (!detected || !STUDENT_ID_ALLOWED_MIMES.has(detected.mime)) {
+      throw new BadRequestException(
+        'Only JPEG, PNG, and WEBP images are supported for Student ID cards.',
+      );
+    }
+    return {
+      buffer: file.buffer,
+      size: file.size,
+      originalname: file.originalname,
+      mime: detected.mime,
+      ext: detected.ext,
+    };
   }
 
   /**

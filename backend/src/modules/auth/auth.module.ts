@@ -1,4 +1,4 @@
-import { Module } from '@nestjs/common';
+import { Module, forwardRef } from '@nestjs/common';
 import { JwtModule } from '@nestjs/jwt';
 import { PassportModule } from '@nestjs/passport';
 import { ConfigModule, ConfigService } from '@nestjs/config';
@@ -15,6 +15,8 @@ import { DbModule } from '../../shared/database/db.module';
 import { SessionModule } from '../session/session.module';
 import { EmailService } from './email.service';
 import { LegalDocumentsModule } from '../legal-documents/legal-documents.module';
+import { StorageModule } from '../storage/storage.module';
+import { AiModule } from '../ai/ai.module';
 
 @Module({
   imports: [
@@ -34,6 +36,8 @@ import { LegalDocumentsModule } from '../legal-documents/legal-documents.module'
     CacheModule,
     SessionModule,
     LegalDocumentsModule,
+    forwardRef(() => StorageModule),
+    AiModule,
   ],
   controllers: [AuthController],
   providers: [AuthService, SmsService, SmsBsnlBrpsService, BrpsTokenService, JwtStrategy, RegistrationAuthGuard, EmailService],

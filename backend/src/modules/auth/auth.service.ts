@@ -49,6 +49,11 @@ import { SessionMeta, SessionService } from "../session/session.service";
 import { RequestMeta } from "@/shared/middleware/decorators/request-meta.decorator";
 import { EmailService } from "./email.service";
 import { LegalDocumentsService } from "../legal-documents/legal-documents.service";
+import { StorageService } from "../storage/storage.service";
+import {
+  StudentIdOcrService,
+  StudentIdOcrSnapshot,
+} from "../ai/student-id-ocr.service";
 import { buildOtpEmail } from "./templates/otp-email.template";
 export interface AuthTokens {
   accessToken: string;
@@ -114,6 +119,9 @@ export interface PublicUser {
   courseName: string | null;
   collegeName: string | null;
   universityName: string | null;
+  hasStudentIdCard?: boolean;
+  studentIdCardUploadedAt?: Date | null;
+  verifiedAt?: Date | null;
   organisationType: string | null;
   organizationName: string | null;
   organizationRole: string | null;
@@ -130,6 +138,12 @@ export interface PublicUser {
   isAnveshanUser: boolean;
   isTester: boolean;
 }
+
+// Public self-registration is currently restricted to Farmer and Student categories.
+const ALLOWED_PUBLIC_REGISTRATION_CATEGORIES = new Set<UserCategory>([
+  UserCategory.FARMER,
+  UserCategory.STUDENT,
+]);
 
 // Anveshan candidates get their profile and email copied once they reach this phase.
 const REQUIRED_ANVESHAN_PHASE = "module";
@@ -194,6 +208,10 @@ export class AuthService {
     private readonly emailService: EmailService,
     @Optional()
     private readonly legalDocumentsService?: LegalDocumentsService,
+    @Optional()
+    private readonly storageService?: StorageService,
+    @Optional()
+    private readonly studentIdOcrService?: StudentIdOcrService,
   ) {}
 
   // ─── Helpers ─────────────────────────────────────────────────────────────────
@@ -679,6 +697,12 @@ export class AuthService {
     }
 
     // Block, village, kvk are only required for farmers — validate server-side
+    if (!dto.category || !ALLOWED_PUBLIC_REGISTRATION_CATEGORIES.has(dto.category)) {
+      throw new BadRequestException(
+        "Public registration is currently open for Farmers and Students only.",
+      );
+    }
+
     if (dto.category === UserCategory.FARMER) {
       if (!dto.block?.trim())
         throw new BadRequestException(
@@ -688,6 +712,52 @@ export class AuthService {
         throw new BadRequestException(
           "Village is required for farmer registration.",
         );
+    }
+
+    let resolvedStudentIdCardUrl: string | null = null;
+    let resolvedStudentIdOcrData: Record<string, unknown> | null =
+      (user.studentIdOcrData as Record<string, unknown> | null) ?? null;
+
+    if (dto.category === UserCategory.STUDENT) {
+      if (!dto.courseName?.trim()) {
+        throw new BadRequestException(
+          "Course name is required for student registration.",
+        );
+      }
+      if (!dto.collegeName?.trim()) {
+        throw new BadRequestException(
+          "College name is required for student registration.",
+        );
+      }
+
+      const candidateUri = dto.studentIdCardUrl?.trim()
+        ? this.storageService
+          ? this.storageService.toStorageUri(dto.studentIdCardUrl.trim())
+          : dto.studentIdCardUrl.trim()
+        : user.studentIdCardUrl ?? null;
+
+      if (!candidateUri || !this.isOwnedStudentIdUri(candidateUri, userId)) {
+        throw new BadRequestException(
+          "Please upload a valid Student ID card photo to register as a student.",
+        );
+      }
+      resolvedStudentIdCardUrl = candidateUri;
+
+      if (resolvedStudentIdOcrData && this.studentIdOcrService) {
+        const snapshot = resolvedStudentIdOcrData as unknown as StudentIdOcrSnapshot;
+        resolvedStudentIdOcrData = {
+          ...snapshot,
+          matchSummary: this.studentIdOcrService.buildMatchSummary(
+            {
+              name: dto.name.trim(),
+              courseName: dto.courseName.trim(),
+              collegeName: dto.collegeName.trim(),
+              universityName: dto.universityName?.trim() || null,
+            },
+            snapshot,
+          ),
+        };
+      }
     }
 
     // Username: normalize and check uniqueness before saving (unique constraint in DB)
@@ -735,10 +805,13 @@ export class AuthService {
       languagePreference: dto.languagePreference,
       consentGiven: dto.consentGiven,
       consentTimestamp: dto.consentGiven ? new Date() : null,
-      // Auto-verify new registrations in local development; staging and production require Super Admin review.
-      verificationStatus: isDevelopment()
-        ? VerificationStatus.VERIFIED
-        : VerificationStatus.PENDING,
+      // New registrations start in PENDING for Super Admin review.
+      // Set DEV_AUTO_VERIFY=true in local .env if you want auto-verification during development.
+      verificationStatus:
+        isDevelopment() &&
+        process.env.DEV_AUTO_VERIFY?.trim().toLowerCase() === "true"
+          ? VerificationStatus.VERIFIED
+          : VerificationStatus.PENDING,
       otpHash: null,
       otpExpiresAt: null,
       age: dto.age ?? null,
@@ -749,6 +822,14 @@ export class AuthService {
       courseName: dto.courseName ?? null,
       collegeName: dto.collegeName ?? null,
       universityName: dto.universityName ?? null,
+      studentIdCardUrl:
+        dto.category === UserCategory.STUDENT ? resolvedStudentIdCardUrl : null,
+      studentIdCardUploadedAt:
+        dto.category === UserCategory.STUDENT
+          ? user.studentIdCardUploadedAt ?? new Date()
+          : null,
+      studentIdOcrData:
+        dto.category === UserCategory.STUDENT ? resolvedStudentIdOcrData : null,
       organisationType: dto.organisationType ?? null,
       organizationName: dto.organizationName ?? null,
       organizationRole: dto.organizationRole ?? null,
@@ -1005,6 +1086,7 @@ async logout(userId: string, sid: string): Promise<void> {
       courseName?: string | null;
       collegeName?: string | null;
       universityName?: string | null;
+      studentIdCardUrl?: string | null;
       organisationType?: string | null;
       organizationName?: string | null;
       organizationRole?: string | null;
@@ -1036,6 +1118,29 @@ async logout(userId: string, sid: string): Promise<void> {
         await this.redisService.del(usernameKey(user.username));
       user.username = username;
       await this.syncUsernameToRedis(username, user._id.toString());
+    }
+
+    // Verified students cannot alter identity/academic details that were verified from their ID card.
+    if (
+      user.category === UserCategory.STUDENT &&
+      user.verificationStatus === VerificationStatus.VERIFIED
+    ) {
+      const lockedChecks: Array<[string, string | null | undefined, string | null | undefined]> = [
+        ["name", dto.name, user.name],
+        ["courseName", dto.courseName, user.courseName],
+        ["collegeName", dto.collegeName, user.collegeName],
+        ["universityName", dto.universityName, user.universityName],
+      ];
+      for (const [, incoming, existingVal] of lockedChecks) {
+        if (
+          incoming !== undefined &&
+          (incoming?.trim() ?? "") !== (existingVal?.trim() ?? "")
+        ) {
+          throw new BadRequestException(
+            "Verified student identity details cannot be modified. Please contact support if a correction is needed.",
+          );
+        }
+      }
     }
 
     // Only assign fields that were explicitly provided (not undefined)
@@ -1085,6 +1190,46 @@ async logout(userId: string, sid: string): Promise<void> {
             .map((crop) => crop.trim())
             .filter(Boolean)
         : [];
+    }
+
+    if (
+      dto.studentIdCardUrl !== undefined &&
+      user.category === UserCategory.STUDENT &&
+      (user.verificationStatus === VerificationStatus.PENDING ||
+        user.verificationStatus === VerificationStatus.REJECTED)
+    ) {
+      const normalizedUri = dto.studentIdCardUrl
+        ? this.storageService
+          ? this.storageService.toStorageUri(dto.studentIdCardUrl.trim())
+          : dto.studentIdCardUrl.trim()
+        : null;
+      if (normalizedUri) {
+        if (!this.isOwnedStudentIdUri(normalizedUri, userId)) {
+          throw new BadRequestException("Invalid Student ID card reference.");
+        }
+        user.studentIdCardUrl = normalizedUri;
+      }
+    }
+
+    // Recompute Student ID OCR match summary whenever student profile details are updated.
+    if (
+      user.category === UserCategory.STUDENT &&
+      user.studentIdOcrData &&
+      this.studentIdOcrService
+    ) {
+      const snapshot = user.studentIdOcrData as unknown as StudentIdOcrSnapshot;
+      user.studentIdOcrData = {
+        ...snapshot,
+        matchSummary: this.studentIdOcrService.buildMatchSummary(
+          {
+            name: user.name,
+            courseName: user.courseName,
+            collegeName: user.collegeName,
+            universityName: user.universityName,
+          },
+          snapshot,
+        ),
+      } as unknown as Record<string, unknown>;
     }
 
     // When a rejected user updates their profile (and doesn't opt out), resubmit for admin review.
@@ -1614,6 +1759,121 @@ async logout(userId: string, sid: string): Promise<void> {
     await this.redisService.set(usernameKey(username), userId);
   }
 
+  /**
+   * Uploads a Student ID card photo to private GCS (`student-id-cards/{userId}/...`),
+   * deletes any previous unverified ID card object, runs Bodhan AI `indic-ocr`,
+   * and persists the URI + OCR snapshot on the user record.
+   */
+  async uploadStudentIdCard(
+    userId: string,
+    file: {
+      buffer: Buffer;
+      size: number;
+      originalname: string;
+      mime: string;
+      ext: string;
+    },
+    opts: { isRegistration: boolean },
+  ) {
+    if (!this.storageService) {
+      throw new BadRequestException("File storage service is not available.");
+    }
+
+    const user = await this.userRepo.findOne({ where: { _id: userId } });
+    if (!user) {
+      throw new UnauthorizedException("User not found");
+    }
+
+    if (opts.isRegistration) {
+      if (user.name && user.name.trim().length > 0) {
+        throw new BadRequestException("User is already registered.");
+      }
+    } else {
+      if (user.category !== UserCategory.STUDENT) {
+        throw new BadRequestException(
+          "Student ID card upload is only available for student accounts.",
+        );
+      }
+      if (
+        user.verificationStatus !== VerificationStatus.PENDING &&
+        user.verificationStatus !== VerificationStatus.REJECTED
+      ) {
+        throw new BadRequestException(
+          "Student ID card cannot be modified after account verification.",
+        );
+      }
+    }
+
+    const previousUri = user.studentIdCardUrl ?? null;
+    const safeBase =
+      file.originalname.replace(/\.[^/.]+$/, "").replace(/[^a-zA-Z0-9_-]/g, "_") ||
+      "student_id";
+    const storageUri = await this.storageService.upload(
+      file.buffer,
+      file.mime,
+      `${safeBase}.${file.ext}`,
+      userId,
+      "student-id-cards",
+    );
+
+    const ocrSnapshot: StudentIdOcrSnapshot | null = this.studentIdOcrService
+      ? await this.studentIdOcrService.extractFromImage(file.buffer, file.mime)
+      : null;
+
+    if (ocrSnapshot && this.studentIdOcrService && !opts.isRegistration) {
+      ocrSnapshot.matchSummary = this.studentIdOcrService.buildMatchSummary(
+        {
+          name: user.name,
+          courseName: user.courseName,
+          collegeName: user.collegeName,
+          universityName: user.universityName,
+        },
+        ocrSnapshot,
+      );
+    }
+
+    const uploadedAt = new Date();
+    await this.userRepo.update(userId, {
+      studentIdCardUrl: storageUri,
+      studentIdCardUploadedAt: uploadedAt,
+      studentIdOcrData: ocrSnapshot as unknown as Record<string, unknown> | null,
+    });
+
+    // Clean up replaced unverified Student ID card photo in GCS best-effort.
+    if (previousUri && previousUri !== storageUri) {
+      await this.storageService.delete(previousUri).catch((err) => {
+        this.logger.warn(
+          `Failed to delete replaced Student ID image ${previousUri}: ${err instanceof Error ? err.message : String(err)}`,
+        );
+      });
+    }
+
+    const previewUrl = await this.storageService.getSignedUrl(storageUri);
+
+    return {
+      storageUri,
+      previewUrl,
+      sizeBytes: file.size,
+      uploadedAt: uploadedAt.toISOString(),
+      ocr: ocrSnapshot
+        ? {
+            status: ocrSnapshot.status,
+            provider: ocrSnapshot.provider,
+            extracted: ocrSnapshot.extracted,
+            warnings: ocrSnapshot.warnings,
+          }
+        : null,
+    };
+  }
+
+  private isOwnedStudentIdUri(uri: string, userId: string): boolean {
+    return (
+      typeof uri === "string" &&
+      uri.startsWith("gs://") &&
+      uri.includes(`/student-id-cards/${userId}/`)
+    );
+  }
+
   // ─── Helpers ────────────────────────────────────────────────────────────────
 
   private toPublicUser(user: User): PublicUser {
@@ -1643,6 +1903,9 @@ async logout(userId: string, sid: string): Promise<void> {
       courseName: user.courseName,
       collegeName: user.collegeName,
       universityName: user.universityName,
+      hasStudentIdCard: Boolean(user.studentIdCardUrl),
+      studentIdCardUploadedAt: user.studentIdCardUploadedAt ?? null,
+      verifiedAt: user.verifiedAt ?? null,
       organisationType: user.organisationType,
       organizationName: user.organizationName,
       organizationRole: user.organizationRole,

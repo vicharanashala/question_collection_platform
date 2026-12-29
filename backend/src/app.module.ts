@@ -21,6 +21,7 @@ import {
 import { paymentConfig } from './config/payment.config';
 import { sarvamConfig } from './config/sarvam.config';
 import { lgdConfig } from './config/lgd.config';
+import { bodhanConfig } from './config/bodhan.config';
 import { AuthModule } from './modules/auth/auth.module';
 import { UserModule } from './modules/user/user.module';
 import { QuestionModule } from './modules/question/question.module';
@@ -58,7 +59,7 @@ import { DataRetentionModule } from './modules/data-retention/data-retention.mod
     // Configuration
     ConfigModule.forRoot({
       isGlobal: true,
-      load: [dbConfig, jwtConfig, redisConfig, smsConfig, appConfig, questionConfig, gcpStorageConfig, llmConfig, gdbConfig, embedConfig, answerScoringConfig, sarvamConfig, lgdConfig, paymentConfig, anveshanDbConfig, emailConfig],
+      load: [dbConfig, jwtConfig, redisConfig, smsConfig, appConfig, questionConfig, gcpStorageConfig, llmConfig, gdbConfig, embedConfig, answerScoringConfig, sarvamConfig, lgdConfig, bodhanConfig, paymentConfig, anveshanDbConfig, emailConfig],
       envFilePath: ['.env'],
     }),
  

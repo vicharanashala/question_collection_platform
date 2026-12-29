@@ -163,6 +163,21 @@ export class User {
   @Prop({ name: "universityName", type: String, default: null })
   universityName: string | null;
 
+  @Prop({ name: "studentIdCardUrl", type: String, default: null })
+  studentIdCardUrl: string | null;
+
+  @Prop({ name: "studentIdCardUploadedAt", type: Date, default: null })
+  studentIdCardUploadedAt: Date | null;
+
+  @Prop({ name: "studentIdOcrData", type: Object, default: null })
+  studentIdOcrData: Record<string, unknown> | null;
+
+  @Prop({ name: "verifiedAt", type: Date, default: null })
+  verifiedAt: Date | null;
+
+  @Prop({ name: "verifiedBy", type: String, default: null })
+  verifiedBy: string | null;
+
   @Prop({ name: "organizationName", type: String, default: null })
   organizationName: string | null;
 
