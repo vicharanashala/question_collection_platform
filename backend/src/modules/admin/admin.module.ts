@@ -20,6 +20,7 @@ import { UserService } from '../user/user.service';
 import { SessionModule } from '../session/session.module';
 import { EmailService } from '../auth/email.service';
 import { StorageModule } from '../storage/storage.module';
+import { DataRetentionModule } from '../data-retention/data-retention.module';
 
 @Module({
   imports: [
@@ -29,6 +30,7 @@ import { StorageModule } from '../storage/storage.module';
     PaymentModule,
     forwardRef(() => GdbModule),
     SessionModule,
+    forwardRef(() => DataRetentionModule),
     forwardRef(() => StorageModule),
   ],
   controllers: [
