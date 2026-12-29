@@ -68,6 +68,8 @@ import { StorageService } from "../storage/storage.service";
 import { EmailService } from "../auth/email.service";
 import { RedisService } from "../../shared/database/cache/redis.service";
 import { buildAccountDeletedEmail } from "./templates/account-deleted-email.template";
+import { getUserField, toUserDotUpdate } from "../../shared/utils/user-fields.util";
+import { getQuestionField, toQuestionDotUpdate } from "../../shared/utils/question-fields.util";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const DEFAULT_RETENTION_DAYS = 180;
@@ -186,6 +188,31 @@ export class DataRetentionService {
     );
   }
 
+  /** Collect non-empty audio URLs across a user's questions (nested or legacy flat). */
+  private async collectUserAudioUrls(userId: string): Promise<string[]> {
+    const questions = await this.questionModel
+      .find(
+        {
+          userId,
+          $or: [
+            { "media.audioUrls": { $exists: true, $ne: null } },
+            { audioUrls: { $exists: true, $ne: null } },
+          ],
+        },
+        { "media.audioUrls": 1, audioUrls: 1 },
+      )
+      .lean();
+    return questions
+      .flatMap((q) => {
+        const urls = getQuestionField(
+          q as unknown as Record<string, unknown>,
+          "audioUrls",
+        );
+        return Array.isArray(urls) ? urls : [];
+      })
+      .filter((u): u is string => typeof u === "string" && u.length > 0);
+  }
+
   // ─── Self-Service Eligibility Check ─────────────────────────────────────────
 
   async checkDeletionEligibility(
@@ -286,15 +313,9 @@ export class DataRetentionService {
     const priorUsername = existing.username?.trim() || null;
 
     // Collect audio URLs beforehand only if GCS audio erasure is enabled via env flag.
-    let audioUrlsToDelete: string[] = [];
-    if (this.shouldDeleteAudioOnErasure()) {
-      const audioQuestions = await this.questionModel
-        .find({ userId, audioUrls: { $exists: true, $ne: null } }, { audioUrls: 1 })
-        .lean();
-      audioUrlsToDelete = audioQuestions
-        .flatMap((q) => q.audioUrls ?? [])
-        .filter((u): u is string => typeof u === "string" && u.length > 0);
-    }
+    const audioUrlsToDelete = this.shouldDeleteAudioOnErasure()
+      ? await this.collectUserAudioUrls(userId)
+      : [];
 
     let holdId = "";
     let counts = {
@@ -419,6 +440,8 @@ export class DataRetentionService {
     reportsSoftDeleted: number;
   }> {
     // A. Tombstone the `users` document in-place (preserves _id for referential integrity).
+    const currentTokenVersion =
+      (getUserField(existing, "tokenVersion") as number | undefined) ?? 0;
     await this.userModel.updateOne(
       { _id: userObjectId },
       {
@@ -427,36 +450,39 @@ export class DataRetentionService {
           mobileNumber: null,
           username: null,
           email: null,
-          emailOtpHash: null,
-          emailOtpExpiresAt: null,
-          emailOtpTarget: null,
-          emailOtpPurpose: null,
-          emailVerifiedAt: null,
-          emailOtpAttempts: 0,
-          otpHash: null,
-          otpExpiresAt: null,
-          age: null,
-          gender: null,
-          block: null,
-          village: null,
-          kvk: null,
-          farmSize: null,
-          courseName: null,
-          collegeName: null,
-          universityName: null,
-          organisationType: null,
-          organisationTypeOther: null,
-          organizationName: null,
-          organizationRole: null,
-          organizationState: null,
-          organizationDistrict: null,
-          organizationBlock: null,
-          organizationVillage: null,
-          numberOfFarmers: null,
-          expoPushToken: null,
-          razorpayContactId: null,
-          consentGiven: false,
-          tokenVersion: (existing.tokenVersion ?? 0) + 1,
+          profileData: null,
+          ...toUserDotUpdate({
+            emailOtpHash: null,
+            emailOtpExpiresAt: null,
+            emailOtpTarget: null,
+            emailOtpPurpose: null,
+            emailVerifiedAt: null,
+            emailOtpAttempts: 0,
+            otpHash: null,
+            otpExpiresAt: null,
+            otpAttempts: 0,
+            age: null,
+            gender: null,
+            block: null,
+            village: null,
+            kvk: null,
+            farmSize: null,
+            courseName: null,
+            collegeName: null,
+            universityName: null,
+            organisationType: null,
+            organizationName: null,
+            organizationRole: null,
+            organizationState: null,
+            organizationDistrict: null,
+            organizationBlock: null,
+            organizationVillage: null,
+            numberOfFarmers: null,
+            expoPushToken: null,
+            razorpayContactId: null,
+            consentGiven: false,
+            tokenVersion: currentTokenVersion + 1,
+          }),
           isDeleted: true,
           deletedAt: existing.deletedAt ?? opts.now,
           deletionRequestedBy: existing.deletionRequestedBy ?? opts.deletedBy,
@@ -498,20 +524,20 @@ export class DataRetentionService {
 
     // D. De-identify `questions` — KEEP agricultural text, crop/season/state/district,
     //    embeddings, and (by default) de-linked audio for AI training; strip deviceInfo & exact GPS.
-    const questionSet: Record<string, unknown> = {
+    const questionSet = toQuestionDotUpdate({
       deviceInfo: null,
       block: null,
       ...(opts.clearAudioUrls ? { audioUrls: [] } : {}),
-    };
+    });
     const qRes = await this.questionModel.updateMany(
       { userId },
       {
         $set: questionSet,
         $unset: {
-          "submissionLocation.latitude": "",
-          "submissionLocation.longitude": "",
-          "submissionLocation.village": "",
-          "submissionLocation.block": "",
+          "location.captured.latitude": "",
+          "location.captured.longitude": "",
+          "location.captured.village": "",
+          "location.captured.block": "",
         },
       },
       { session },
@@ -684,15 +710,9 @@ export class DataRetentionService {
     } else {
       for (const u of legacyUsers) {
         const uid = String(u._id);
-        let audioUrlsToDelete: string[] = [];
-        if (this.shouldDeleteAudioOnErasure()) {
-          const qs = await this.questionModel
-            .find({ userId: uid, audioUrls: { $exists: true, $ne: null } }, { audioUrls: 1 })
-            .lean();
-          audioUrlsToDelete = qs
-            .flatMap((q) => q.audioUrls ?? [])
-            .filter((url): url is string => typeof url === "string" && url.length > 0);
-        }
+        const audioUrlsToDelete = this.shouldDeleteAudioOnErasure()
+          ? await this.collectUserAudioUrls(uid)
+          : [];
 
         try {
           await this.mongoTransactionService.runInTransaction(async (session) => {

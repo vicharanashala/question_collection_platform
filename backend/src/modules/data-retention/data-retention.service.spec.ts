@@ -223,7 +223,7 @@ describe("DataRetentionService", () => {
       username: "RameshK",
       email: "ramesh@example.com",
       role: UserRole.USER,
-      tokenVersion: 2,
+      auth: { tokenVersion: 2 },
       anonymizedAt: null,
     };
 
@@ -278,8 +278,13 @@ describe("DataRetentionService", () => {
       expect(userUpdate.$set.mobileNumber).toBeNull();
       expect(userUpdate.$set.email).toBeNull();
       expect(userUpdate.$set.username).toBeNull();
-      expect(userUpdate.$set.consentGiven).toBe(false);
-      expect(userUpdate.$set.tokenVersion).toBe(3);
+      expect(userUpdate.$set.profileData).toBeNull();
+      expect(userUpdate.$set["auth.emailOtp.hash"]).toBeNull();
+      expect(userUpdate.$set["personal.age"]).toBeNull();
+      expect(userUpdate.$set["location.block"]).toBeNull();
+      expect(userUpdate.$set["integrations.expoPushToken"]).toBeNull();
+      expect(userUpdate.$set["consent.given"]).toBe(false);
+      expect(userUpdate.$set["auth.tokenVersion"]).toBe(3);
       expect(userUpdate.$set.isDeleted).toBe(true);
       expect(userUpdate.$set.anonymizedAt).toBeInstanceOf(Date);
 
@@ -297,12 +302,12 @@ describe("DataRetentionService", () => {
 
       // 4. Agricultural knowledge de-identified; audioUrls NOT cleared by default
       const [, qUpdate] = questionModel.updateMany.mock.calls[0];
-      expect(qUpdate.$set).toEqual({ deviceInfo: null, block: null });
+      expect(qUpdate.$set).toEqual({ deviceInfo: null, "location.block": null });
       expect(qUpdate.$unset).toEqual({
-        "submissionLocation.latitude": "",
-        "submissionLocation.longitude": "",
-        "submissionLocation.village": "",
-        "submissionLocation.block": "",
+        "location.captured.latitude": "",
+        "location.captured.longitude": "",
+        "location.captured.village": "",
+        "location.captured.block": "",
       });
       expect(storageService.delete).not.toHaveBeenCalled();
 
@@ -335,7 +340,7 @@ describe("DataRetentionService", () => {
       withdrawalModel.findOne.mockReturnValue(mockQuery(null));
       questionModel.find.mockReturnValue(
         mockQuery([
-          { audioUrls: ["gs://bucket/a1.wav", "gs://bucket/a2.wav"] },
+          { media: { audioUrls: ["gs://bucket/a1.wav", "gs://bucket/a2.wav"] } },
         ]),
       );
 
@@ -345,7 +350,7 @@ describe("DataRetentionService", () => {
       });
 
       const [, qUpdate] = questionModel.updateMany.mock.calls[0];
-      expect(qUpdate.$set.audioUrls).toEqual([]);
+      expect(qUpdate.$set["media.audioUrls"]).toEqual([]);
       expect(storageService.delete).toHaveBeenCalledTimes(2);
       expect(storageService.delete).toHaveBeenCalledWith("gs://bucket/a1.wav");
       expect(storageService.delete).toHaveBeenCalledWith("gs://bucket/a2.wav");
@@ -410,7 +415,7 @@ describe("DataRetentionService", () => {
             {
               _id: legacyUserId,
               name: "Old User",
-              tokenVersion: 1,
+              auth: { tokenVersion: 1 },
               deletedAt: new Date("2025-01-01T00:00:00Z"),
             },
           ]),
