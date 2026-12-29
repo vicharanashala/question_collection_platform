@@ -12,6 +12,7 @@ import { AnalyticsCacheService } from './analytics-cache.service';
 import { DuplicateDetectionService } from './duplicate-detection.service';
 import { CacheInterceptor } from './interceptors/cache.interceptor';
 import { RateLimitGuard } from './guards/rate-limit.guard';
+import { DistributedThrottlerStorage } from './throttler-storage.service';
 import { getRateLimitPresets } from './rate-limit-presets';
 import { DbModule } from '../db.module';
 
@@ -28,6 +29,7 @@ import { DbModule } from '../db.module';
   providers: [
     RedisService,
     RateLimitCounterService,
+    DistributedThrottlerStorage,
     SessionService,
     CacheWarmupService,
     QueryCacheService,
@@ -37,7 +39,6 @@ import { DbModule } from '../db.module';
     CacheInterceptor,
     RateLimitGuard,
     // Pre-configured rate limit presets wired to ConfigService env vars.
-    // Controllers inject this via @Inject('RATE_LIMIT_PRESETS') to use in decorators.
     {
       provide: 'RATE_LIMIT_PRESETS',
       inject: [ConfigService],
@@ -47,6 +48,7 @@ import { DbModule } from '../db.module';
   exports: [
     RedisService,
     RateLimitCounterService,
+    DistributedThrottlerStorage,
     SessionService,
     CacheWarmupService,
     QueryCacheService,

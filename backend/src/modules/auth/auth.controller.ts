@@ -32,6 +32,7 @@ import { Request } from 'express';
 import axios from "axios";
 import { ReqMeta, RequestMeta } from '@/shared/middleware/decorators/request-meta.decorator';
 import { RegistrationAuthGuard } from '@/shared/middleware/guards/registration-auth.guard';
+import { RateLimit } from '../../shared/database/cache/decorators/rate-limit.decorator';
 
 interface AuthenticatedRequest extends Request {
   user: { id: string; mobileNumber: string; role: string, sid:string };
@@ -77,8 +78,9 @@ export class AuthController {
   // Public so the global JWT guard skips it; RegistrationAuthGuard checks the registration token.
   @Public()
   @UseGuards(RegistrationAuthGuard)
-@Post('register')
-@HttpCode(HttpStatus.CREATED)
+  @Post('register')
+  @Throttle({ default: { limit: 10, ttl: 900_000 } })
+  @HttpCode(HttpStatus.CREATED)
 async register(
   @Body() dto: RegisterDto,
   @Req() req: { user: { id: string } },
@@ -160,6 +162,8 @@ async register(
   @SkipConsentCheck()
   @UseGuards(JwtAuthGuard)
   @Patch('me')
+  @Throttle({ default: { limit: 20, ttl: 60_000 } })
+  @RateLimit(10, 60, 'auth_update_me')
   @HttpCode(HttpStatus.OK)
   async updateMe(
     @Req() req: AuthenticatedRequest,
@@ -176,12 +180,14 @@ async register(
    */
   @SkipConsentCheck()
   @UseGuards(JwtAuthGuard)
-@Post('logout')
-@HttpCode(HttpStatus.OK)
-async logout(@Req() req: AuthenticatedRequest) {
-  await this.authService.logout(req.user.id, req.user.sid);
-  return { message: 'Logged out successfully' };
-}
+  @Post('logout')
+  @Throttle({ default: { limit: 20, ttl: 60_000 } })
+  @RateLimit(10, 60, 'auth_logout')
+  @HttpCode(HttpStatus.OK)
+  async logout(@Req() req: AuthenticatedRequest) {
+    await this.authService.logout(req.user.id, req.user.sid);
+    return { message: 'Logged out successfully' };
+  }
 
   /**
    * GET /auth/check-username?username=rakesh42
@@ -190,6 +196,8 @@ async logout(@Req() req: AuthenticatedRequest) {
    */
   @Public()
   @Get('check-username')
+  @Throttle({ default: { limit: 20, ttl: 60_000 } })
+  @RateLimit(20, 60, 'auth_check_username')
   @HttpCode(HttpStatus.OK)
   async checkUsername(@Query('username') username: string) {
     if (!username || username.trim().length < 3) {
@@ -204,6 +212,8 @@ async logout(@Req() req: AuthenticatedRequest) {
    */
   @Public()
   @Get('suggest-usernames')
+  @Throttle({ default: { limit: 15, ttl: 60_000 } })
+  @RateLimit(15, 60, 'auth_suggest_usernames')
   @HttpCode(HttpStatus.OK)
   async suggestUsernames(
     @Query('base') base: string,
@@ -219,6 +229,7 @@ async logout(@Req() req: AuthenticatedRequest) {
 
   @Public()
   @Get('get-crops')
+  @Throttle({ default: { limit: 20, ttl: 60_000 } })
   @HttpCode(HttpStatus.OK)
   async getCrops(){
     try{

@@ -17,6 +17,8 @@ import { JwtAuthGuard } from '../../shared/middleware/guards/jwt-auth.guard';
 import { Request } from 'express';
 import { CacheInvalidate } from '../../shared/database/cache/decorators/cache-invalidate.decorator';
 import { Cacheable } from '../../shared/database/cache/decorators/cacheable.decorator';
+import { Throttle } from '@nestjs/throttler';
+import { RateLimit } from '../../shared/database/cache/decorators/rate-limit.decorator';
 import { ApiKeyAuth } from '../../shared/middleware/decorators/api-key-auth.decorator';
 import { Types } from 'mongoose';
 
@@ -82,6 +84,8 @@ export class UserController {
    */
   @Get(':mobileNumber/anveshan/check-completion')
   @ApiKeyAuth()
+  @Throttle({ default: { limit: 300, ttl: 60_000 } })
+  @RateLimit(120, 60, 'anveshan_check_completion')
   @HttpCode(HttpStatus.OK)
   async getAnveshanProgress(@Param('mobileNumber') mobileNumber: string) {
     return this.userService.getAnveshanProgress(mobileNumber);
@@ -110,6 +114,8 @@ export class UserController {
    * Update editable profile fields (name, location, language preference, crops).
    */
   @Patch('me')
+  @Throttle({ default: { limit: 20, ttl: 60_000 } })
+  @RateLimit(10, 60, 'user_update_profile')
   @HttpCode(HttpStatus.OK)
   @CacheInvalidate('user:*')
   async updateProfile(
@@ -126,6 +132,8 @@ export class UserController {
    * Re-fetches the user's Anveshan record and updates name, state and district if they changed.
    */
   @Post('me/anveshan/refresh')
+  @Throttle({ default: { limit: 15, ttl: 60_000 } })
+  @RateLimit(5, 60, 'user_anveshan_refresh')
   @HttpCode(HttpStatus.OK)
   @CacheInvalidate('user:*')
   async refreshFromAnveshan(@Req() req: AuthenticatedRequest) {
@@ -185,6 +193,8 @@ export class UserController {
    * Replace the user's crop list (full upsert). Crops can also be set via PATCH /users/me.
    */
   @Patch('me/crops')
+  @Throttle({ default: { limit: 20, ttl: 60_000 } })
+  @RateLimit(10, 60, 'user_update_crops')
   @HttpCode(HttpStatus.OK)
   @CacheInvalidate('user:*')
   async updateCropDetails(

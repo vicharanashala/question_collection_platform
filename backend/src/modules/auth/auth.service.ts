@@ -10,6 +10,7 @@ import {
   Inject,
   Optional,
   HttpException,
+  HttpStatus,
 } from "@nestjs/common";
 import { MoreThanOrEqual } from "typeorm";
 import { ConfigService } from "@nestjs/config";
@@ -217,6 +218,20 @@ export class AuthService {
       code: "OTP_RATE_LIMITED",
       message: "Too many OTP requests. Please try again after 15 minutes.",
     });
+  }
+
+  /** Checks and increments a fixed-window rate limit counter, throwing HTTP 429 when exceeded. */
+  private async enforceRateLimit(
+    key: string,
+    maxRequests: number,
+    windowSeconds: number,
+    message: string,
+  ): Promise<void> {
+    const current = await this.rateLimitCounter.peek(key);
+    if (current && current.count >= maxRequests) {
+      throw new HttpException(message, HttpStatus.TOO_MANY_REQUESTS);
+    }
+    await this.rateLimitCounter.hit(key, windowSeconds);
   }
 
   // ─── OTP Flow ───────────────────────────────────────────────────────────────
@@ -635,6 +650,17 @@ export class AuthService {
    * Creates user wallet and returns auth tokens.
    */
   async register(dto: RegisterDto, userId: string, meta?:RequestMeta): Promise<AuthResponse> {
+    const throttleEnabled =
+      this.configService.get<boolean>("app.throttleEnabled") ?? true;
+    if (throttleEnabled) {
+      await this.enforceRateLimit(
+        `register_rl:${userId}`,
+        5,
+        this.otpRateLimitWindowSeconds,
+        "Too many registration attempts. Please try again later.",
+      );
+    }
+
     const user = await this.userRepo.findOne({ where: { _id: userId } });
     if (!user) {
       throw new UnauthorizedException("User not found");
@@ -1314,6 +1340,18 @@ async logout(userId: string, sid: string): Promise<void> {
   async previewEmailLoginFallback(
     rawMobile: string,
   ): Promise<{ maskedEmail: string }> {
+    const mobileNumber = this.normalizePhone(rawMobile);
+    const otpRateLimitEnabled =
+      this.configService.get<boolean>("app.otpRateLimit") ?? true;
+    if (otpRateLimitEnabled) {
+      await this.enforceRateLimit(
+        `email_fallback_preview_rl:${mobileNumber}`,
+        this.otpMaxRequestsPerWindow,
+        this.otpRateLimitWindowSeconds,
+        "Too many email preview requests. Please try again after 15 minutes.",
+      );
+    }
+
     const { email } = await this.resolveEmailLoginFallback(rawMobile);
     return { maskedEmail: maskEmail(email) };
   }

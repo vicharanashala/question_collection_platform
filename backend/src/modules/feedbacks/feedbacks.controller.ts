@@ -5,6 +5,8 @@ import { UserRole } from '../../shared/classes/enums';
 import { Request } from 'express';
 import { JwtAuthGuard } from '../../shared/middleware/guards/jwt-auth.guard';
 import { CacheInvalidate } from '../../shared/database/cache/decorators/cache-invalidate.decorator';
+import { Throttle } from '@nestjs/throttler';
+import { RateLimit } from '../../shared/database/cache/decorators/rate-limit.decorator';
 import { FeedbacksService } from './feedbacks.service';
 import { ListFeedbacksDto, SubmitAnveshanFeedbackDto } from './dto';
 
@@ -27,6 +29,8 @@ export class FeedbacksController {
 
   // POST /feedbacks/anveshan — rating and comment after the Anveshan milestone reaches 100%.
   @Post('anveshan')
+  @Throttle({ default: { limit: 15, ttl: 60_000 } })
+  @RateLimit(5, 60, 'feedback_submit')
   @HttpCode(HttpStatus.CREATED)
   @CacheInvalidate('anveshan_milestone*')
   async submitAnveshanFeedback(@Body() dto: SubmitAnveshanFeedbackDto, @Req() req: AuthenticatedRequest) {
