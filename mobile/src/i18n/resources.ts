@@ -4,6 +4,35 @@
 const resources = {
   "en": {
     "common": {
+      "pagesUi": {
+        "approvedCount": "{{count}} approved",
+        "you": "You",
+        "allParticipantsCaps": "ALL PARTICIPANTS",
+        "competing": "{{count}} competing",
+        "all": "All",
+        "searchHelp": "Search for help",
+        "stillNeedHelp": "Still need help?",
+        "stillNeedHelpBody": "Raise a support ticket and our team will reply by email.",
+        "raiseTicket": "Raise a support ticket",
+        "supportTitle": "Support",
+        "raiseTitle": "Raise a support ticket",
+        "raiseSub": "Tell us what went wrong. We'll reply by email.",
+        "subject": "Subject",
+        "subjectPlaceholder": "e.g. Withdrawal not received",
+        "description": "Description",
+        "descriptionPlaceholder": "Add details, dates and amounts",
+        "submitTicket": "Submit ticket",
+        "yourTicketsCaps": "YOUR TICKETS",
+        "noTickets": "You have not raised any tickets yet.",
+        "submittedOn": "Submitted {{date}}",
+        "replied": "Replied",
+        "ticketTitle": "Ticket",
+        "descriptionCaps": "DESCRIPTION",
+        "repliesCaps": "REPLIES",
+        "supportTeam": "Support team",
+        "emailNote": "We'll email you at {{email}} when there's a new reply.",
+        "emailNoteGeneric": "We'll email you when there's a new reply."
+      },
       "acceptConsentRequired": "Please accept the Privacy Policy to continue",
       "additionalDetails": "Additional Details",
       "admin": {

@@ -8,6 +8,7 @@ import { View, Text, StyleSheet, ScrollView, RefreshControl, TouchableOpacity, A
 import { useToast } from '../../components/Toast';
 import { useTheme } from '../../hooks/useTheme';
 import { useAuth } from '../../hooks/useAuth';
+import { SHOW_WALLET } from '../../utils/paymentAccess';
 import { walletApi, questionApi, adminApi } from '../../api/client';
 import { REWARD_TIERS } from '../../utils/constants';
 import { tokens } from '../../utils/theme';
@@ -58,7 +59,7 @@ export function HomeScreen() {
     setLoadingStats(true);
     try {
       const [walletRes, statsRes] = await Promise.allSettled([
-        walletApi.getBalance(),
+        SHOW_WALLET ? walletApi.getBalance() : Promise.reject(new Error('wallet hidden')),
         questionApi.getStats(),
       ]);
       if (walletRes.status === 'fulfilled') {
@@ -160,12 +161,14 @@ export function HomeScreen() {
 
         {/* ── Stats row ──────────────────────────────────────────────────── */}
         <View style={styles.statsRow}>
-          <StatCard
-            icon="wallet-outline"
-            label={t('home.walletBalance')}
-            value={loadingStats ? '…' : `₹${walletBalance ?? 0}`}
-            color={c.success}
-          />
+          {SHOW_WALLET && (
+            <StatCard
+              icon="wallet-outline"
+              label={t('home.walletBalance')}
+              value={loadingStats ? '…' : `₹${walletBalance ?? 0}`}
+              color={c.success}
+            />
+          )}
           <StatCard
             icon="checkmark-circle-outline"
             label={t('home.today')}
@@ -216,7 +219,7 @@ export function HomeScreen() {
                 color: c.success,
               },
 
-            ].map((a) => (
+            ].filter((a) => SHOW_WALLET || a.screen !== 'Wallet').map((a) => (
               <TouchableOpacity
                 key={a.screen}
                 style={[styles.actionCard, { backgroundColor: c.surface, ...tokens.shadowSm }]}

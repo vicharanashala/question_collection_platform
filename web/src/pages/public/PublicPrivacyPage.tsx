@@ -21,7 +21,7 @@ export function PublicPrivacyPage() {
 
   return (
     <div className="mx-auto max-w-4xl space-y-5 pb-8">
-      <Button variant="outline" size="sm" onClick={() => navigate('/home/profile')} className="rounded-full">
+      <Button variant="outline" size="sm" onClick={() => navigate('/home/profile')} className="rounded-full max-md:hidden">
         <ArrowLeft className="h-4 w-4" />
         {t('faq.backToProfile')}
       </Button>

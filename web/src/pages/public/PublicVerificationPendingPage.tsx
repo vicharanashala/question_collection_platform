@@ -1,13 +1,63 @@
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { useTranslation, Trans } from 'react-i18next'
+import { useTranslation } from 'react-i18next'
 import { useAuth } from '@/context/AuthContext'
 import { Button } from '@/components/ui/button'
-import { CheckCircle2, Clock, ShieldCheck, ArrowRight, Loader2, XCircle, PencilLine } from 'lucide-react'
+import markUrl from '@/assets/annadatha-mark.svg'
+import { Check, Clock, Hourglass, Loader2, Lock, LogOut, PencilLine, RefreshCw, XCircle } from 'lucide-react'
 import { authApi } from '@/api/client'
 import { EditPublicProfileDialog } from '@/components/profile/EditPublicProfileDialog'
-import { formatDate } from '@/lib/utils'
+import { cn, formatDate } from '@/lib/utils'
+import { RAISE_TICKET_URL } from '@/constants/public'
 import { toast } from 'sonner'
+
+const FONT_HEADING = "font-['Plus_Jakarta_Sans',system-ui,sans-serif]"
+
+/** One row of the progress list: finished, in progress (admin review) or still locked. */
+function ProgressRow({
+  state,
+  title,
+  hint,
+}: {
+  state: 'done' | 'current' | 'locked'
+  title: string
+  hint: string
+}) {
+  return (
+    <li className="flex items-start gap-3 text-left">
+      <span
+        aria-hidden="true"
+        className={cn(
+          'flex h-8 w-8 shrink-0 items-center justify-center rounded-full',
+          state === 'done' && 'bg-primary text-white',
+          state === 'current' && 'border-2 border-[#F2B544] bg-white text-[#B7791F] dark:bg-transparent',
+          state === 'locked' && 'bg-[#EDEBE2] text-[#8A928C] dark:bg-surface-variant',
+        )}
+      >
+        {state === 'done' && <Check className="h-4 w-4" strokeWidth={3} />}
+        {state === 'current' && <Clock className="h-4 w-4" />}
+        {state === 'locked' && <Lock className="h-3.5 w-3.5" />}
+      </span>
+      <div className="min-w-0">
+        <p
+          className={cn(
+            'text-[15px] font-bold leading-tight sm:text-base',
+            state === 'locked' ? 'text-[#6B746E] dark:text-text-tertiary' : 'text-[#14201A] dark:text-text',
+          )}
+        >
+          {title}
+        </p>
+        <p className="mt-0.5 text-sm text-[#55605A] dark:text-text-secondary">{hint}</p>
+      </div>
+    </li>
+  )
+}
+
+/** "9876543210" → "+91 98765 43210". */
+function formatMobile(mobile?: string | null) {
+  const digits = (mobile ?? '').replace(/\D/g, '').slice(-10)
+  return digits.length === 10 ? `+91 ${digits.slice(0, 5)} ${digits.slice(5)}` : ''
+}
 
 /**
  * Shown while a public user waits for admin approval, and the only page such an
@@ -96,103 +146,121 @@ export function PublicVerificationPendingPage() {
   }
 
   const isRejected = status === 'rejected'
+  const mobileLabel = formatMobile(user?.mobileNumber)
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-emerald-50 via-background to-amber-50/30 dark:from-emerald-950/40 dark:via-background dark:to-amber-950/20 p-4">
-      <div className="w-full max-w-md rounded-xl border border-border-subtle bg-white shadow-md p-6 sm:p-8 text-center dark:bg-surface">
-        <div
-          className={`flex h-16 w-16 items-center justify-center rounded-full mx-auto mb-4 ${
-            isRejected
-              ? 'bg-rose-100 dark:bg-rose-950/40'
-              : 'bg-emerald-100 dark:bg-emerald-950/40'
-          }`}
-        >
-          {isRejected ? (
-            <XCircle className="h-8 w-8 text-rose-600 dark:text-rose-400" />
-          ) : (
-            <ShieldCheck className="h-8 w-8 text-emerald-600 dark:text-emerald-400" />
-          )}
+    <div className="flex min-h-screen flex-col bg-[#F6F5EF] dark:bg-background">
+      {/* Header */}
+      <header className="sm:border-b sm:border-[#E4E2D8] sm:bg-white dark:sm:border-border-subtle dark:sm:bg-surface">
+        <div className="flex h-16 items-center justify-between px-6 sm:px-7">
+          <div className="flex items-center gap-2.5">
+            <img src={markUrl} alt="" draggable={false} className="h-9 w-9 sm:h-[34px] sm:w-[34px]" />
+            <span className={cn(FONT_HEADING, 'text-lg font-bold text-[#14201A] dark:text-text sm:text-[19px]')}>
+              {t('app.name')}
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={handleLogout}
+            className="inline-flex items-center gap-2 text-sm font-bold text-[#55605A] transition-colors hover:text-[#14201A] sm:h-10 sm:rounded-xl sm:border sm:border-[#E4E2D8] sm:bg-white sm:px-4 sm:text-[#14201A] sm:hover:bg-white/70 dark:text-text-secondary dark:hover:text-text dark:sm:border-border-subtle dark:sm:bg-surface dark:sm:text-text"
+          >
+            <LogOut className="h-4 w-4 rotate-180" aria-hidden="true" />
+            Log out
+          </button>
         </div>
-        <h1 className="text-xl sm:text-2xl font-extrabold text-foreground">
-          {isRejected ? 'Profile Rejected' : t('verificationPending.welcomeHeading')}
-        </h1>
-        <p className="mt-2 text-xs sm:text-sm text-text-secondary">
-          {isRejected
-            ? 'Your profile needs updates before it can be approved. Please review the feedback below and resubmit.'
-            : t('verificationPending.subtitle')}
-        </p>
+      </header>
 
-        {isRejected ? (
-          <div className="mt-6 rounded-lg border border-rose-200 bg-rose-50/70 p-4 text-left dark:border-rose-900/50 dark:bg-rose-950/30">
-            <p className="text-xs font-semibold uppercase tracking-wide text-rose-700 dark:text-rose-300">
-              Rejection Reason
-            </p>
-            <p className="mt-1.5 text-sm font-medium text-foreground">
-              {rejectionReason || 'No reason provided. Please review your profile details and resubmit.'}
-            </p>
-            {rejectedAt && (
-              <p className="mt-2 text-[11px] text-text-tertiary">
-                Rejected on {formatDate(rejectedAt)}
-              </p>
+      <main className="flex flex-1 flex-col items-center px-5 pb-6 pt-6 sm:justify-center sm:px-6 sm:py-12">
+        <div className="flex w-full max-w-[455px] flex-1 flex-col text-center sm:flex-none sm:rounded-3xl sm:border sm:border-[#E4E2D8] sm:bg-white sm:p-8 dark:sm:border-border-subtle dark:sm:bg-surface">
+          {/* Status icon */}
+          <div
+            className={cn(
+              'mx-auto flex h-[68px] w-[68px] items-center justify-center rounded-full',
+              isRejected
+                ? 'bg-rose-100 shadow-[0_0_0_14px_rgba(254,226,226,0.5)] sm:shadow-none dark:bg-rose-950/40'
+                : 'bg-[#FFF3D6] shadow-[0_0_0_14px_rgba(255,243,214,0.55)] sm:shadow-none dark:bg-amber-950/40',
+            )}
+          >
+            {isRejected ? (
+              <XCircle className="h-8 w-8 text-rose-600 dark:text-rose-400" />
+            ) : (
+              <Hourglass className="h-7 w-7 text-[#8A5A00] dark:text-amber-300" />
             )}
           </div>
-        ) : (
-          <div className="mt-6 grid grid-cols-1 gap-3 text-left">
-            <div className="flex items-start gap-3 rounded-lg border border-emerald-100 bg-emerald-50/40 p-3 dark:border-emerald-900/40 dark:bg-emerald-950/20">
-              <CheckCircle2 className="h-5 w-5 text-emerald-600 dark:text-emerald-400 mt-0.5 shrink-0" />
-              <div>
-                <p className="text-xs sm:text-sm font-semibold text-foreground">{t('verificationPending.accountCreated')}</p>
-                <p className="text-[11px] sm:text-xs text-text-secondary">{t('verificationPending.detailsSaved')}</p>
-              </div>
+
+          <h1 className={cn(FONT_HEADING, 'mt-6 text-[26px] font-bold text-[#14201A] dark:text-text sm:text-[32px]')}>
+            {isRejected ? 'Profile Rejected' : t('verificationPending.welcomeHeading')}
+          </h1>
+          <p className="mx-auto mt-2 max-w-sm text-[15px] leading-relaxed text-[#55605A] dark:text-text-secondary sm:text-base">
+            {isRejected
+              ? 'Your profile needs updates before it can be approved. Please review the feedback below and resubmit.'
+              : "You can submit questions once an admin verifies your account. We'll send you an SMS when it's done."}
+          </p>
+
+          {isRejected ? (
+            <div className="mt-6 rounded-2xl border border-rose-200 bg-rose-50/70 p-4 text-left dark:border-rose-900/50 dark:bg-rose-950/30">
+              <p className="text-xs font-semibold uppercase tracking-wide text-rose-700 dark:text-rose-300">
+                Rejection Reason
+              </p>
+              <p className="mt-1.5 text-sm font-medium text-foreground">
+                {rejectionReason || 'No reason provided. Please review your profile details and resubmit.'}
+              </p>
+              {rejectedAt && (
+                <p className="mt-2 text-[11px] text-text-tertiary">Rejected on {formatDate(rejectedAt)}</p>
+              )}
             </div>
-            <div className="flex items-start gap-3 rounded-lg border border-amber-100 bg-amber-50/40 p-3">
-              <Clock className="h-5 w-5 text-amber-600 mt-0.5 shrink-0" />
-              <div>
-                <p className="text-xs sm:text-sm font-semibold text-foreground">{t('verificationPending.pendingCardTitle')}</p>
-                <p className="text-[11px] sm:text-xs text-text-secondary">{t('verificationPending.pendingCardHint')}</p>
-              </div>
-            </div>
+          ) : (
+            <ul className="mt-7 space-y-4 rounded-2xl border border-[#E4E2D8] bg-white p-5 sm:border-0 sm:bg-[#F6F5EF] dark:border-border-subtle dark:bg-surface dark:sm:bg-surface-variant">
+              <ProgressRow
+                state="done"
+                title={t('verificationPending.accountCreated')}
+                hint={mobileLabel ? `Signed in with ${mobileLabel}` : t('verificationPending.detailsSaved')}
+              />
+              <ProgressRow state="done" title="Profile submitted" hint={t('verificationPending.detailsSaved')} />
+              <ProgressRow state="current" title="Admin review" hint={t('verificationPending.pendingCardHint')} />
+              <ProgressRow
+                state="locked"
+                title="Start asking questions"
+                hint="Earn rewards for every approved question."
+              />
+            </ul>
+          )}
+
+          {/* Actions */}
+          <div className="mt-auto flex flex-col pt-8 sm:mt-8 sm:flex-row-reverse sm:justify-center sm:gap-3 sm:pt-0">
+            {isRejected && user && (
+              <Button
+                onClick={() => setEditProfileOpen(true)}
+                className="mb-2.5 h-14 w-full gap-2 rounded-xl text-base font-bold sm:mb-0 sm:h-[46px] sm:w-auto sm:px-5 sm:text-[15px]"
+              >
+                <PencilLine className="h-4 w-4" />
+                Update Profile &amp; Resubmit
+              </Button>
+            )}
+            <Button
+              onClick={checkNow}
+              disabled={checking}
+              variant={isRejected ? 'outline' : 'default'}
+              className="h-14 w-full gap-2 rounded-xl text-base font-bold sm:h-[46px] sm:w-auto sm:px-5 sm:text-[15px]"
+            >
+              {checking ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />}
+              {checking ? t('verificationPending.checkingStatus') : t('verificationPending.checkStatus')}
+            </Button>
+            <p className="mt-3 text-[13px] text-[#55605A] dark:text-text-secondary sm:mt-0">
+              <span className="sm:hidden">Questions? </span>
+              <a
+                href={RAISE_TICKET_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="font-bold text-primary underline underline-offset-2 dark:text-emerald-300 sm:inline-flex sm:h-[46px] sm:items-center sm:rounded-xl sm:border sm:border-[#E4E2D8] sm:bg-white sm:px-5 sm:text-[15px] sm:text-[#14201A] sm:no-underline sm:hover:bg-white/70 dark:sm:border-border-subtle dark:sm:bg-surface dark:sm:text-text"
+              >
+                Visit Help
+                <span className="sr-only"> (opens in a new tab)</span>
+              </a>
+            </p>
           </div>
-        )}
-
-        <p className="mt-4 text-[11px] sm:text-xs text-text-tertiary">
-          <Trans
-            i18nKey="verificationPending.currentStatus"
-            values={{ status }}
-            components={{ bold: <span className="font-semibold capitalize" /> }}
-          />
-        </p>
-
-        {isRejected && user && (
-          <Button
-            onClick={() => setEditProfileOpen(true)}
-            className="mt-5 w-full gap-1.5 bg-emerald-600 hover:bg-emerald-700 text-white"
-          >
-            <PencilLine className="h-4 w-4" />
-            Update Profile &amp; Resubmit
-          </Button>
-        )}
-
-        <Button
-          onClick={checkNow}
-          disabled={checking}
-          variant={isRejected ? 'outline' : 'default'}
-          className={isRejected ? 'mt-2.5 w-full' : 'mt-5 w-full bg-emerald-500 hover:bg-emerald-600'}
-        >
-          {checking ? <Loader2 className="h-4 w-4 animate-spin" /> : <ArrowRight className="h-4 w-4" />}
-          {checking
-            ? t('verificationPending.checkingStatus')
-            : t('verificationPending.checkStatus')}
-        </Button>
-
-        <Button
-          variant="ghost"
-          onClick={handleLogout}
-          className="mt-2 w-full text-xs text-text-secondary sm:text-sm"
-        >
-          {t('verificationPending.logout')}
-        </Button>
-      </div>
+        </div>
+      </main>
 
       {user && (
         <EditPublicProfileDialog

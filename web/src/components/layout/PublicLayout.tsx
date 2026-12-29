@@ -15,6 +15,8 @@ import { PublicSidebar } from './PublicSidebar'
 import { PublicHeader } from './PublicHeader'
 import { PublicMobileNav } from './PublicMobileNav'
 import { PublicBottomNav } from './PublicBottomNav'
+import { isTabPage } from './mobileHeaderSlot'
+import { cn } from '@/lib/utils'
 import { useAuth } from '@/context/AuthContext'
 import { questionApi, type AnveshanMilestoneResponse } from '@/api/client'
 import { anveshanProgressEmitter } from '@/events/anveshanProgressEvents'
@@ -112,7 +114,7 @@ export function PublicLayout() {
   return (
     // Framer Motion animations in the public app follow the user's reduced-motion setting.
     <MotionConfig reducedMotion="user">
-    <div className="flex h-screen w-screen overflow-hidden bg-background">
+    <div className="flex h-screen w-screen overflow-hidden bg-[#F6F5EF] dark:bg-background">
       {/* Desktop sidebar (hidden on mobile) */}
       <div className="hidden md:flex h-full shrink-0">
         <PublicSidebar />
@@ -120,7 +122,10 @@ export function PublicLayout() {
 
       <div className="flex flex-1 flex-col overflow-hidden">
         <PublicHeader onOpenMobileNav={() => setMobileNavOpen(true)} />
-        <EmailLinkBanner />
+        {/* The phone Ask page draws its own header inside <main>, so keep this banner from sitting above it. */}
+        <div className={location.pathname === '/home/ask' ? 'max-md:hidden' : 'contents'}>
+          <EmailLinkBanner />
+        </div>
         <VerificationBanner />
         <TesterBanner />
         <AnveshanProgressBanner
@@ -137,7 +142,7 @@ export function PublicLayout() {
           onStart={() => navigate(ANVESHAN_ANSWERS_ROUTE)}
           onDismiss={() => setAnswerTaskDismissed(true)}
         />
-        <main className="flex-1 overflow-y-auto p-4 pb-24 sm:p-6 md:pb-6">
+        <main className={cn('flex-1 overflow-y-auto p-4 sm:p-6 md:pb-6', user?.isAnveshanUser || isTabPage(location.pathname, false) || location.pathname === '/home/ask' ? 'pb-24' : 'pb-6')}>
           {/* Keyed by path so each page fades and rises in on navigation; query-only changes (tabs) do not replay it. */}
           <motion.div
             key={location.pathname}
