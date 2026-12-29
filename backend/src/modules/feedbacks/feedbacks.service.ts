@@ -98,8 +98,8 @@ export class FeedbacksService {
               id: String(user._id),
               name: user.name,
               mobileNumber: user.mobileNumber,
-              state: user.state,
-              district: user.district,
+              state: user.location?.state ?? '',
+              district: user.location?.district ?? '',
             }
           : null,
       };

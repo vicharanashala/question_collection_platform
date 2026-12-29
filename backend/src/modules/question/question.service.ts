@@ -32,7 +32,8 @@ import {
 } from '../../shared/database/repositories';
 import { REPOSITORY_TOKENS } from '../../shared/database/repositories';
 import { Types } from 'mongoose';
-import { Question } from '@/shared/database/mongodb/schemas/question.schema';
+import { Question, SubmissionLocation } from '@/shared/database/mongodb/schemas/question.schema';
+import { toFlatQuestion, toQuestionDotUpdate } from '../../shared/utils/question-fields.util';
 
 @Injectable()
 export class QuestionService {
@@ -444,12 +445,15 @@ export class QuestionService {
     const objectId = new Types.ObjectId(userId);
     const user = await this.userService.getProfile(objectId);
     if (!user) throw new NotFoundException('User not found');
-    if (!user.state || !user.district) {
+    const userState = user.location?.state ?? '';
+    const userDistrict = user.location?.district ?? '';
+    const userBlock = user.location?.block ?? null;
+    if (!userState || !userDistrict) {
       throw new BadRequestException(
         'Your profile is missing state or district. Please update your profile before submitting a question.',
       );
     }
-    if (user.verificationStatus !== VerificationStatus.VERIFIED) {
+    if (user.moderation?.verificationStatus !== VerificationStatus.VERIFIED) {
       throw new ForbiddenException(
         'Your account has not been verified by an admin yet. You can submit questions only after verification.',
       );
@@ -520,7 +524,7 @@ export class QuestionService {
       // 4b. Fast exact-duplicate gate via Redis
       await this.duplicateDetectionService.checkDuplicate(
         userIdNum,
-        user.state,
+        userState,
         cropType,
         dto.questionText,
       );
@@ -529,36 +533,31 @@ export class QuestionService {
       const dbDup = await this.findExactDuplicate(dto.questionText, userId);
       if (dbDup) {
         const dup = dbDup.matchedQuestion;
-        const duplicateQuestion = await this.questionRepo.create({
-          userId,
-          domains,
-          season: dto.season,
-          cropType,
-          agroClimaticZone: dto.agroClimaticZone ?? this.deriveAgroClimaticZone(user.state),
-          questionText: dto.questionText,
-          state: user.state,
-          district: user.district,
-          block: user.block ?? null,
-          mediaType: (dto.mediaType as MediaType) ?? MediaType.NONE,
-          mediaUrls: dto.mediaUrls?.length ? dto.mediaUrls : null,
-          audioUrls: dto.audioUrls ?? [],
-          deviceInfo: dto.deviceInfo ?? null,
-          status: QuestionStatus.REJECTED,
-          rejectionReason: `Question already submitted by ${dbDup.matchedUserName ?? 'another user'} in our database`,
-          submittedAt: now,
-          embedding: [0],
+        const duplicateQuestion = await this.questionRepo.create(
+          this.buildQuestionDocumentInput({
+            userId,
+            domains,
+            season: dto.season,
+            cropType,
+            agroClimaticZone: dto.agroClimaticZone ?? this.deriveAgroClimaticZone(userState),
+            questionText: dto.questionText,
+            state: userState,
+            district: userDistrict,
+            block: userBlock,
+            mediaType: (dto.mediaType as MediaType) ?? MediaType.NONE,
+            mediaUrls: dto.mediaUrls?.length ? dto.mediaUrls : null,
+            audioUrls: dto.audioUrls ?? [],
+            deviceInfo: dto.deviceInfo ?? null,
+            status: QuestionStatus.REJECTED,
+            rejectionReason: `Question already submitted by ${dbDup.matchedUserName ?? 'another user'} in our database`,
+            submittedAt: now,
+            embedding: [0],
             isAnveshan,
-          ...(submissionLocation ? { submissionLocation } : {}),
-        });
-        // await this.auditRepo.save({
-        //   actorType: ActorType.USER,
-        //   actorId: userId,
-        //   action: AuditAction.QUESTION_REJECTED,
-        //   entityType: 'question',
-        //   entityId: duplicateQuestion.id,
-        //   newValue: { status: QuestionStatus.REJECTED, reason: 'DUPLICATE' },
-        //   metadata: { duplicateQuestionId: duplicateQuestion.id, matchedQuestionId: dup?.id },
-        // });
+            submissionLocation,
+            duplicateOfId: dup?._id.toString() ?? null,
+            isDuplicate: true,
+          }),
+        );
         return {
           id: duplicateQuestion._id.toString(),
           status: 'DUPLICATE',
@@ -582,7 +581,7 @@ export class QuestionService {
       this.assertNotRejected(duplicateResult.rejection);
     }
 
-    const agroClimaticZone = dto.agroClimaticZone ?? this.deriveAgroClimaticZone(user.state);
+    const agroClimaticZone = dto.agroClimaticZone ?? this.deriveAgroClimaticZone(userState);
 
     const [embedding] = await Promise.all([
       this.embedService.embed(dto.questionText),
@@ -590,36 +589,31 @@ export class QuestionService {
 
     if (duplicateResult.isDuplicate) {
       const dup = duplicateResult as { isDuplicate: true; matchedQuestionId: string | null; matchedQuestion: string | null; matchedAnswer: string | null; similarityScore: number | null; matchedUserName: string | null };
-      const duplicateQuestion = await this.questionRepo.create({
-        userId,
-        domains,
-        season: dto.season,
-        cropType,
-        agroClimaticZone,
-        questionText: dto.questionText,
-        state: user.state,
-        district: user.district,
-        block: user.block ?? null,
-        mediaType: (dto.mediaType as MediaType) ?? MediaType.NONE,
-        mediaUrls: dto.mediaUrls?.length ? dto.mediaUrls : null,
+      const duplicateQuestion = await this.questionRepo.create(
+        this.buildQuestionDocumentInput({
+          userId,
+          domains,
+          season: dto.season,
+          cropType,
+          agroClimaticZone,
+          questionText: dto.questionText,
+          state: userState,
+          district: userDistrict,
+          block: userBlock,
+          mediaType: (dto.mediaType as MediaType) ?? MediaType.NONE,
+          mediaUrls: dto.mediaUrls?.length ? dto.mediaUrls : null,
           audioUrls: dto.audioUrls ?? [],
-        deviceInfo: dto.deviceInfo ?? null,
-        status: QuestionStatus.REJECTED,
-        rejectionReason: `Question already answered by ${dup.matchedUserName ?? 'another user'} in our knowledge base`,
-        submittedAt: now,
-        embedding: [0],
+          deviceInfo: dto.deviceInfo ?? null,
+          status: QuestionStatus.REJECTED,
+          rejectionReason: `Question already answered by ${dup.matchedUserName ?? 'another user'} in our knowledge base`,
+          submittedAt: now,
+          embedding: [0],
           isAnveshan,
-        ...(submissionLocation ? { submissionLocation } : {}),
-      });
-      // await this.auditRepo.save({
-      //   actorType: ActorType.USER,
-      //   actorId: userId,
-      //   action: AuditAction.QUESTION_REJECTED,
-      //   entityType: 'question',
-      //   entityId: duplicateQuestion.id,
-      //   newValue: { status: QuestionStatus.REJECTED, reason: 'DUPLICATE' },
-      //   metadata: { duplicateQuestionId: duplicateQuestion.id, matchedQuestionId: dup.matchedQuestionId },
-      // });
+          submissionLocation,
+          duplicateOfId: dup.matchedQuestionId,
+          isDuplicate: true,
+        }),
+      );
       return {
         id: duplicateQuestion._id.toString(),
         status: 'DUPLICATE',
@@ -639,7 +633,7 @@ export class QuestionService {
     if (!user.isAnveshanUser) {
       await this.duplicateDetectionService.recordQuestion(
         userIdNum,
-        user.state,
+        userState,
         cropType,
         dto.questionText,
       );
@@ -657,26 +651,28 @@ export class QuestionService {
     }
 
     // 8. Persist question in a transaction
-    const saved = await this.questionRepo.create({
-      userId,
-      domains,
-      season: dto.season,
-      cropType,
-      agroClimaticZone,
-      questionText: dto.questionText,
-      state: user.state,
-      district: user.district,
-      block: user.block ?? null,
-      mediaType: (dto.mediaType as MediaType) ?? MediaType.NONE,
-      mediaUrls: dto.mediaUrls?.length ? dto.mediaUrls : null,
-          audioUrls: dto.audioUrls ?? [],
-      deviceInfo: dto.deviceInfo ?? null,
-      status,
-      submittedAt: now,
-      embedding,
+    const saved = await this.questionRepo.create(
+      this.buildQuestionDocumentInput({
+        userId,
+        domains,
+        season: dto.season,
+        cropType,
+        agroClimaticZone,
+        questionText: dto.questionText,
+        state: userState,
+        district: userDistrict,
+        block: userBlock,
+        mediaType: (dto.mediaType as MediaType) ?? MediaType.NONE,
+        mediaUrls: dto.mediaUrls?.length ? dto.mediaUrls : null,
+        audioUrls: dto.audioUrls ?? [],
+        deviceInfo: dto.deviceInfo ?? null,
+        status,
+        submittedAt: now,
+        embedding,
         isAnveshan,
-      ...(submissionLocation ? { submissionLocation } : {}),
-    });
+        submissionLocation,
+      }),
+    );
 
     // 10. Audit log
     // await this.auditRepo.save({
@@ -715,15 +711,20 @@ export class QuestionService {
 
     if (!question) throw new NotFoundException('Question not found');
     if (question.userId !== userId) throw new ForbiddenException('Not your question');
-    if (question.status !== QuestionStatus.REJECTED || question.audioUrls?.length) {
+    if (question.status !== QuestionStatus.REJECTED || question.media?.audioUrls?.length) {
       throw new ForbiddenException('Audio can only be attached to a rejected duplicate without audio');
     }
 
     this.assertOwnedStorageMedia(dto.audioUrls, userId, '/audios/', 'Audio must be uploaded by the question owner');
 
-    question.audioUrls = dto.audioUrls;
-    const saved = await this.questionRepo.save(question);
-    return { id: saved._id.toString(), audioUrls: saved.audioUrls ?? [] };
+    const updated = await this.questionRepo.update(
+      questionId,
+      toQuestionDotUpdate({ audioUrls: dto.audioUrls }) as Partial<Question>,
+    );
+    return {
+      id: (updated?._id ?? question._id).toString(),
+      audioUrls: updated?.media?.audioUrls ?? dto.audioUrls,
+    };
   }
 
   // ─── Get single ─────────────────────────────────────────────────────────────
@@ -735,7 +736,7 @@ export class QuestionService {
     if (question.userId !== userId) {
       throw new ForbiddenException('Question not available');
     }
-    return question;
+    return toFlatQuestion(question) as unknown as Question;
   }
 
   // ─── List ───────────────────────────────────────────────────────────────────
@@ -794,48 +795,34 @@ export class QuestionService {
     const question = await this.questionRepo.findOne({ where: { id: questionId } });
     if (!question) throw new NotFoundException('Question not found');
 
-    question.status = QuestionStatus.APPROVED;
-    question.reviewedAt = new Date();
-    question.reviewerId = reviewerId;
-    question.approvalReason = reason ?? null;
+    const saved = await this.questionRepo.update(
+      questionId,
+      toQuestionDotUpdate({
+        status: QuestionStatus.APPROVED,
+        reviewedAt: new Date(),
+        reviewerId,
+        approvalReason: reason ?? null,
+      }) as Partial<Question>,
+    );
 
-    const saved = await this.questionRepo.save(question);
-
-    // await this.auditRepo.save({
-    //   actorType: ActorType.ADMIN,
-    //   actorId: reviewerId,
-    //   action: AuditAction.QUESTION_APPROVED,
-    //   entityType: 'question',
-    //   entityId: questionId,
-    //   oldValue: { status: question.status },
-    //   newValue: { status: saved.status },
-    // });
-
-    return saved;
+    return saved ?? question;
   }
 
   async reject(questionId: string, reviewerId: string, reason: string): Promise<Question> {
     const question = await this.questionRepo.findOne({ where: { id: questionId } });
     if (!question) throw new NotFoundException('Question not found');
 
-    question.status = QuestionStatus.REJECTED;
-    question.reviewedAt = new Date();
-    question.reviewerId = reviewerId;
-    question.rejectionReason = reason;
+    const saved = await this.questionRepo.update(
+      questionId,
+      toQuestionDotUpdate({
+        status: QuestionStatus.REJECTED,
+        reviewedAt: new Date(),
+        reviewerId,
+        rejectionReason: reason,
+      }) as Partial<Question>,
+    );
 
-    const saved = await this.questionRepo.save(question);
-
-    // await this.auditRepo.save({
-    //   actorType: ActorType.ADMIN,
-    //   actorId: reviewerId,
-    //   action: AuditAction.QUESTION_REJECTED,
-    //   entityType: 'question',
-    //   entityId: questionId,
-    //   oldValue: { status: question.status },
-    //   newValue: { status: saved.status, rejectionReason: reason },
-    // });
-
-    return saved;
+    return saved ?? question;
   }
 
   // ─── Get daily count ────────────────────────────────────────────────────────
@@ -916,7 +903,7 @@ export class QuestionService {
     const objectId = new Types.ObjectId(userId)
     const user = await this.userService.getProfile(objectId);
     if (!user) throw new NotFoundException('User not found');
-    if (user.verificationStatus !== VerificationStatus.VERIFIED) {
+    if (user.moderation?.verificationStatus !== VerificationStatus.VERIFIED) {
       throw new ForbiddenException(
         'Your account has not been verified by an admin yet. You can submit questions only after verification.',
       );
@@ -932,7 +919,7 @@ export class QuestionService {
       this.assertOwnedStorageMedia(dto.audioUrls, userId, '/audios/');
     }
 
-    const { state, district, block } = user;
+    const { state = '', district = '', block = null } = user.location ?? {};
 
     // 1b. Translate to English via GDB before any AI processing below — Gemma
     //     inference and the GDB semantic search both expect English text. The
@@ -982,24 +969,28 @@ export class QuestionService {
       const dup = dbDup.matchedQuestion;
       const now = new Date();
 
-      const duplicateQuestion = await this.questionRepo.create({
-        userId,
-        domains: inferred.domains,
-        season,
-        cropType: inferred.crop,
-        agroClimaticZone,
-        questionText: dto.questionText,
-        state,
-        district,
-        block: block ?? null,
-        mediaType: (dto.mediaType as MediaType) ?? MediaType.NONE,
-        mediaUrls: dto.mediaUrls?.length ? dto.mediaUrls : null,
+      const duplicateQuestion = await this.questionRepo.create(
+        this.buildQuestionDocumentInput({
+          userId,
+          domains: inferred.domains,
+          season,
+          cropType: inferred.crop,
+          agroClimaticZone,
+          questionText: dto.questionText,
+          state,
+          district,
+          block: block ?? null,
+          mediaType: (dto.mediaType as MediaType) ?? MediaType.NONE,
+          mediaUrls: dto.mediaUrls?.length ? dto.mediaUrls : null,
           audioUrls: dto.audioUrls ?? [],
-        status: QuestionStatus.REJECTED,
-        rejectionReason: `Question already submitted by ${dbDup.matchedUserName ?? 'another user'} in our database`,
-        submittedAt: now,
-        embedding: [0], // zero embedding — saved to satisfy FK, not for search
-      });
+          status: QuestionStatus.REJECTED,
+          rejectionReason: `Question already submitted by ${dbDup.matchedUserName ?? 'another user'} in our database`,
+          submittedAt: now,
+          embedding: [0],
+          duplicateOfId: dup._id.toString(),
+          isDuplicate: true,
+        }),
+      );
       // await this.auditRepo.save({
       //   actorType: ActorType.USER,
       //   actorId: userId,
@@ -1053,24 +1044,28 @@ export class QuestionService {
       };
       const now = new Date();
 
-      const duplicateQuestion = await this.questionRepo.create({
-        userId,
-        domains: inferred.domains,
-        season,
-        cropType: inferred.crop,
-        agroClimaticZone,
-        questionText: dto.questionText,
-        state,
-        district,
-        block: block ?? null,
-        mediaType: (dto.mediaType as MediaType) ?? MediaType.NONE,
-        mediaUrls: dto.mediaUrls?.length ? dto.mediaUrls : null,
+      const duplicateQuestion = await this.questionRepo.create(
+        this.buildQuestionDocumentInput({
+          userId,
+          domains: inferred.domains,
+          season,
+          cropType: inferred.crop,
+          agroClimaticZone,
+          questionText: dto.questionText,
+          state,
+          district,
+          block: block ?? null,
+          mediaType: (dto.mediaType as MediaType) ?? MediaType.NONE,
+          mediaUrls: dto.mediaUrls?.length ? dto.mediaUrls : null,
           audioUrls: dto.audioUrls ?? [],
-        status: QuestionStatus.REJECTED,
-        rejectionReason: `Question already answered by ${dup.matchedUserName ?? 'another user'} in our knowledge base`,
-        submittedAt: now,
-        embedding: [0], // zero embedding — saved to satisfy FK, not for search
-      });
+          status: QuestionStatus.REJECTED,
+          rejectionReason: `Question already answered by ${dup.matchedUserName ?? 'another user'} in our knowledge base`,
+          submittedAt: now,
+          embedding: [0],
+          duplicateOfId: dup.matchedQuestionId,
+          isDuplicate: true,
+        }),
+      );
       // await this.auditRepo.save({
       //   actorType: ActorType.USER,
       //   actorId: userId,
@@ -1136,6 +1131,68 @@ export class QuestionService {
 
       // No duplicate found — pass through for normal preview flow
       duplicate: gdbDup,
+    };
+  }
+
+  private buildQuestionDocumentInput(params: {
+    userId: string;
+    domains: string[];
+    season: string;
+    cropType: string;
+    agroClimaticZone: string | null;
+    questionText: string;
+    state: string;
+    district: string;
+    block: string | null;
+    mediaType: MediaType;
+    mediaUrls: string[] | null;
+    audioUrls: string[] | null;
+    deviceInfo?: Record<string, unknown> | null;
+    status: QuestionStatus;
+    submittedAt: Date;
+    embedding: number[] | null;
+    isAnveshan?: boolean;
+    submissionLocation?: SubmissionLocation;
+    rejectionReason?: string | null;
+    isDuplicate?: boolean;
+    duplicateOfId?: string | null;
+  }): Partial<Question> {
+    return {
+      userId: params.userId,
+      questionText: params.questionText,
+      status: params.status,
+      submittedAt: params.submittedAt,
+      context: {
+        domains: params.domains,
+        season: params.season,
+        cropType: params.cropType,
+        agroClimaticZone: params.agroClimaticZone,
+      },
+      location: {
+        state: params.state,
+        district: params.district,
+        block: params.block,
+        captured: params.submissionLocation ?? null,
+      },
+      media: {
+        type: params.mediaType,
+        urls: params.mediaUrls,
+        audioUrls: params.audioUrls,
+      },
+      review: {
+        reviewerId: null,
+        reviewedAt: null,
+        approvalReason: null,
+        heldReason: null,
+        rejectionReason: params.rejectionReason ?? null,
+      },
+      duplicate: {
+        isDuplicate: Boolean(params.isDuplicate),
+        ofId: params.duplicateOfId ?? null,
+      },
+      embedding: params.embedding,
+      deviceInfo: params.deviceInfo ?? null,
+      ...(params.isAnveshan !== undefined ? { isAnveshan: params.isAnveshan } : {}),
     };
   }
 

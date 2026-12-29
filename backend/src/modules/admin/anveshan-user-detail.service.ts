@@ -71,21 +71,24 @@ export class AnveshanUserDetailService {
       user: { ...user, isAnveshanUser: true },
       progress: progressById.get(userId) ?? null,
       questions: questions.map((question) => {
-        const answer = answerByQuestion.get(question._id.toString());
+        const questionId = question._id
+          ? question._id.toString()
+          : String((question as unknown as { id?: string }).id ?? "");
+        const answer = answerByQuestion.get(questionId);
         return {
-          id: question._id.toString(),
+          id: questionId,
           questionText: question.questionText,
-          cropType: question.cropType,
-          season: question.season,
-          state: question.state,
-          district: question.district,
+          cropType: question.context?.cropType ?? "",
+          season: question.context?.season ?? "",
+          state: question.location?.state ?? "",
+          district: question.location?.district ?? "",
           language: question.language,
           status: question.status,
           submittedAt: question.submittedAt,
-          reviewedAt: question.reviewedAt,
-          rejectionReason: question.rejectionReason,
-          heldReason: question.heldReason,
-          approvalReason: question.approvalReason,
+          reviewedAt: question.review?.reviewedAt ?? null,
+          rejectionReason: question.review?.rejectionReason ?? null,
+          heldReason: question.review?.heldReason ?? null,
+          approvalReason: question.review?.approvalReason ?? null,
           isAnswerSubmitted: question.isAnswerSubmitted,
           answer: answer
             ? {

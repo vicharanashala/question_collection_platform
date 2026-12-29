@@ -324,9 +324,9 @@ describe("LegalDocumentsService", () => {
       expect(userRepo.updateMany).toHaveBeenCalledWith(
         expect.objectContaining({
           role: "user",
-          consentGiven: true,
+          "consent.given": true,
         }),
-        { $set: { consentGiven: false } },
+        { $set: { "consent.given": false } },
         mockSession,
       );
     });
@@ -556,9 +556,9 @@ describe("LegalDocumentsService", () => {
       expect(userRepo.update).toHaveBeenCalledWith(
         "user-1",
         expect.objectContaining({
-          consentGiven: true,
-          acceptedTermsVersion: "2.0",
-          acceptedTermsDocId: termsId,
+          "consent.given": true,
+          "consent.acceptedTermsVersion": "2.0",
+          "consent.acceptedTermsDocId": termsId,
         }),
       );
       expect(consentLogModel.insertMany).toHaveBeenCalledWith([

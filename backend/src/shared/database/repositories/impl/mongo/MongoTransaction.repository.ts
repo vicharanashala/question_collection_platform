@@ -124,7 +124,7 @@ export class MongoTransactionRepository
             },
           },
           { $unwind: '$user' },
-          { $match: { 'user.state': state } },
+          { $match: { 'user.location.state': state } },
         ]
       : [];
 
@@ -220,7 +220,7 @@ export class MongoTransactionRepository
       ? [
           {
             $match: {
-              'user.state': state,
+              'user.location.state': state,
             },
           },
         ]

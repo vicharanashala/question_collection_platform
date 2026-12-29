@@ -190,8 +190,8 @@ export class CuratorService {
 
   // Optional filters shared by every query.
   const filter: Record<string, unknown> = {};
-  if (state) filter['state'] = state;
-  if (cropType) filter['cropType'] = cropType;
+  if (state) filter['location.state'] = state;
+  if (cropType) filter['context.cropType'] = cropType;
 
   const whereClause = { ...filter, submittedAt: Between(from, to) };
   const priorWhere = { ...filter, submittedAt: Between(priorFrom, priorTo) };
@@ -290,31 +290,31 @@ export class CuratorService {
     const [approved, rejected, held, pending] = await Promise.all([
       this.questionRepo.count({
         where: {
-          reviewerId: userId,
+          'review.reviewerId': userId,
           status: QuestionStatus.APPROVED,
-          reviewedAt: Between(startOfWeek, now),
-        },
+          'review.reviewedAt': Between(startOfWeek, now),
+        } as never,
       }),
       this.questionRepo.count({
         where: {
-          reviewerId: userId,
+          'review.reviewerId': userId,
           status: QuestionStatus.REJECTED,
-          reviewedAt: Between(startOfWeek, now),
-        },
+          'review.reviewedAt': Between(startOfWeek, now),
+        } as never,
       }),
       this.questionRepo.count({
         where: {
-          reviewerId: userId,
+          'review.reviewerId': userId,
           status: QuestionStatus.HELD,
-          reviewedAt: Between(startOfWeek, now),
-        },
+          'review.reviewedAt': Between(startOfWeek, now),
+        } as never,
       }),
       // Questions still in queue assigned to / reviewed by this curator
       this.questionRepo.count({
         where: {
-          reviewerId: userId,
+          'review.reviewerId': userId,
           status: QuestionStatus.PENDING,
-        },
+        } as never,
       }),
     ]);
 

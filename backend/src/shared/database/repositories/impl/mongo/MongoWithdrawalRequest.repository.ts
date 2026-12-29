@@ -435,7 +435,7 @@ export class MongoWithdrawalRequestRepository
     if (state) {
       pipeline.push({
         $match: {
-          "user.state": state,
+          "user.location.state": state,
         },
       });
     }
@@ -585,7 +585,7 @@ export class MongoWithdrawalRequestRepository
                     id: { $toString: "$user._id" },
                     name: "$user.name",
                     mobileNumber: "$user.mobileNumber",
-                    state: "$user.state",
+                    state: "$user.location.state",
                   },
                   null,
                 ],
@@ -621,7 +621,7 @@ export class MongoWithdrawalRequestRepository
         { $match: { createdAt: { $gte: from, $lte: to } } },
         { $sort: { createdAt: -1 } },
         ...lookupByStringId("users", "userId", "u"),
-        ...(state ? [{ $match: { "u.state": state } }] : []),
+        ...(state ? [{ $match: { "u.location.state": state } }] : []),
         {
           $lookup: {
             from: "transactions",

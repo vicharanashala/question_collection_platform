@@ -27,7 +27,7 @@ function ownerFlagCondition(scope: 'only' | 'exclude'): unknown {
  */
 export function walletScopeStages(scope: AdminWalletScope): PipelineStage[] {
   const ownerMatch: Record<string, unknown> = { 'owner.isDeleted': NOT_DELETED };
-  if (scope.state) ownerMatch['owner.state'] = scope.state;
+  if (scope.state) ownerMatch['owner.location.state'] = scope.state;
   if (scope.search) {
     const pattern = mongoLike(scope.search);
     ownerMatch.$or = [{ 'owner.name': pattern }, { 'owner.mobileNumber': pattern }];
@@ -105,11 +105,15 @@ interface AdminWalletDoc {
     _id: Types.ObjectId;
     name: string;
     mobileNumber: string | null;
-    state: string;
-    district: string | null;
+    location?: {
+      state?: string;
+      district?: string | null;
+    };
     category: string | null;
     role: string;
-    verificationStatus: string;
+    moderation?: {
+      verificationStatus?: string;
+    };
     createdAt: Date;
     is_tester?: boolean;
   };
@@ -126,11 +130,11 @@ function toAdminWalletRow(doc: AdminWalletDoc): AdminWalletRow {
       id: String(doc.owner._id),
       name: doc.owner.name,
       mobileNumber: doc.owner.mobileNumber,
-      state: doc.owner.state,
-      district: doc.owner.district,
+      state: doc.owner.location?.state ?? '',
+      district: doc.owner.location?.district ?? null,
       category: doc.owner.category,
       role: doc.owner.role,
-      verificationStatus: doc.owner.verificationStatus,
+      verificationStatus: doc.owner.moderation?.verificationStatus ?? '',
       createdAt: doc.owner.createdAt,
       isTester: !!doc.owner.is_tester,
     },

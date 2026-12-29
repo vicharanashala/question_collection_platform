@@ -19,6 +19,7 @@ import { CacheInvalidate } from '../../shared/database/cache/decorators/cache-in
 import { Cacheable } from '../../shared/database/cache/decorators/cacheable.decorator';
 import { ApiKeyAuth } from '../../shared/middleware/decorators/api-key-auth.decorator';
 import { Types } from 'mongoose';
+import { toFlatPublicUser } from '../../shared/utils/user-fields.util';
 
 interface AuthenticatedRequest extends Request {
   user: { id: string; mobileNumber: string; role: string };
@@ -39,38 +40,12 @@ export class UserController {
   async getProfile(@Req() req: AuthenticatedRequest) {
     const userObjectId = new Types.ObjectId(req.user.id);
     const user = await this.userService.getProfile(userObjectId);
-    const userStringId = user._id.toString();
+    const flat = toFlatPublicUser(user);
     return {
-      id: userStringId,
-      mobileNumber: user.mobileNumber,
-      name: user.name,
-      username: user.username,
-      category: user.category,
-      state: user.state,
-      district: user.district,
-      block: user.block,
-      village: user.village,
-      languagePreference: user.languagePreference,
-      verificationStatus: user.verificationStatus,
-      rejectionReason: user.rejectionReason ?? null,
-      rejectedAt: user.rejectedAt ?? null,
-      role: user.role,
-      age:              user.age,
-      gender:           user.gender,
-      farmSize:         user.farmSize,
-      season:           user.season,
-      cropType:         user.cropType,
-      courseName:       user.courseName,
-      collegeName:      user.collegeName,
-      universityName:   user.universityName,
-      organisationType: user.organisationType,
-      organizationName: user.organizationName,
-      organizationRole: user.organizationRole,
-      consentGiven: user.consentGiven,
-      consentTimestamp: user.consentTimestamp,
-      createdAt: user.createdAt,
-      lastLoginAt: user.lastLoginAt,
-      crops: user.crops,
+      ...flat,
+      consentTimestamp: user.consent?.acceptedAt ?? null,
+      lastLoginAt: user.auth?.lastLoginAt ?? null,
+      crops: user.farming?.crops ?? [],
     };
   }
 
@@ -118,7 +93,14 @@ export class UserController {
   ) {
     const objectId = new Types.ObjectId(req.user.id)
     const user = await this.userService.updateProfile(objectId, dto);
-    return { user };
+    return {
+      user: {
+        ...toFlatPublicUser(user),
+        consentTimestamp: user.consent?.acceptedAt ?? null,
+        lastLoginAt: user.auth?.lastLoginAt ?? null,
+        crops: user.farming?.crops ?? [],
+      },
+    };
   }
 
   /**
@@ -132,7 +114,11 @@ export class UserController {
     const { user, updatedFields } = await this.userService.refreshFromAnveshan(req.user.id);
     return {
       updatedFields,
-      user: { name: user.name, state: user.state, district: user.district },
+      user: {
+        name: user.name,
+        state: user.location?.state ?? '',
+        district: user.location?.district ?? '',
+      },
     };
   }
 

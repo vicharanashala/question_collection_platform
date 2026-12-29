@@ -1,9 +1,29 @@
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
 import { Document, Types } from 'mongoose';
 import { QuestionStatus, MediaType } from '../../../classes/enums';
+
 export type QuestionDocument = Question & Document;
 
-// Embedded location captured at submission time; stored as a sub-document without its own _id.
+/* ---------- Agricultural context ---------- */
+
+@Schema({ _id: false })
+export class QuestionAgriContext {
+  @Prop({ type: [String], default: [] })
+  domains: string[];
+
+  @Prop({ type: String, required: true })
+  season: string;
+
+  @Prop({ type: String, required: true })
+  cropType: string;
+
+  @Prop({ type: String, default: null })
+  agroClimaticZone: string | null;
+}
+
+/* ---------- Location ---------- */
+
+// GPS location captured on the device at submission time.
 @Schema({ _id: false })
 export class SubmissionLocation {
   @Prop({ required: true })
@@ -28,109 +48,146 @@ export class SubmissionLocation {
   capturedAt: Date;
 }
 
-@Schema({ collection: 'questions', timestamps: { createdAt: 'createdAt', updatedAt: 'updatedAt' } })
-export class Question {
-  _id: Types.ObjectId;
-
-  @Prop({ name: 'userId', required: true, index: true })
-  userId: string;
-
-  @Prop({ required: true, default: 'en', index: true })
-  language: string;
-
-  @Prop({ type: [String], default: [], index: true })
-  domains: string[];
-
-  @Prop({ required: true })
-  season: string;
-
-  @Prop({ name: 'cropType', required: true, index: true })
-  cropType: string;
-
-  @Prop({ name: 'agroClimaticZone', type: String, default: null })
-  agroClimaticZone: string | null;
-
-  @Prop({ required: true, index: true })
+// Region the question is about, plus the optional device-captured location.
+@Schema({ _id: false })
+export class QuestionLocation {
+  @Prop({ type: String, required: true })
   state: string;
 
-  @Prop({ required: true })
+  @Prop({ type: String, required: true })
   district: string;
 
   @Prop({ type: String, default: null })
   block: string | null;
 
-  @Prop({ name: 'questionText', required: true })
+  @Prop({ type: SubmissionLocation, default: null })
+  captured: SubmissionLocation | null;
+}
+
+/* ---------- Media ---------- */
+
+@Schema({ _id: false })
+export class QuestionMedia {
+  @Prop({ type: String, required: true, enum: MediaType, default: MediaType.NONE })
+  type: MediaType;
+
+  @Prop({ type: [String], default: null })
+  urls: string[] | null;
+
+  @Prop({ type: [String], default: null })
+  audioUrls: string[] | null;
+}
+
+/* ---------- Review ---------- */
+
+@Schema({ _id: false })
+export class QuestionReview {
+  @Prop({ type: String, default: null })
+  reviewerId: string | null;
+
+  @Prop({ type: Date, default: null })
+  reviewedAt: Date | null;
+
+  @Prop({ type: String, default: null })
+  approvalReason: string | null;
+
+  @Prop({ type: String, default: null })
+  heldReason: string | null;
+
+  @Prop({ type: String, default: null })
+  rejectionReason: string | null;
+}
+
+/* ---------- Duplicate detection ---------- */
+
+@Schema({ _id: false })
+export class QuestionDuplicate {
+  @Prop({ type: Boolean, default: false })
+  isDuplicate: boolean;
+
+  @Prop({ type: String, default: null })
+  ofId: string | null;
+}
+
+/* ---------- Question ---------- */
+
+@Schema({ collection: 'questions', timestamps: { createdAt: 'createdAt', updatedAt: 'updatedAt' } })
+export class Question {
+  _id: Types.ObjectId;
+
+  // Stringified users._id.
+  @Prop({ type: String, required: true })
+  userId: string;
+
+  @Prop({ type: String, required: true })
   questionText: string;
 
-  /** Vector embedding — stored as array of floats. For external vector DB lookups (GdbService). */
+  @Prop({ type: String, required: true, default: 'en' })
+  language: string;
+
+  @Prop({ type: String, required: true, enum: QuestionStatus, default: QuestionStatus.PENDING })
+  status: QuestionStatus;
+
+  @Prop({ type: Date, required: true })
+  submittedAt: Date;
+
+  // Grouped sections
+  @Prop({ type: QuestionAgriContext, required: true })
+  context: QuestionAgriContext;
+
+  @Prop({ type: QuestionLocation, required: true })
+  location: QuestionLocation;
+
+  @Prop({ type: QuestionMedia, default: () => ({}) })
+  media: QuestionMedia;
+
+  @Prop({ type: QuestionReview, default: () => ({}) })
+  review: QuestionReview;
+
+  @Prop({ type: QuestionDuplicate, default: () => ({}) })
+  duplicate: QuestionDuplicate;
+
+  /** Vector embedding for external vector DB lookups (GdbService). */
   @Prop({ type: [Number], default: null })
   embedding: number[] | null;
 
-  @Prop({ name: 'mediaType', required: true, enum: MediaType, default: MediaType.NONE })
-  mediaType: MediaType;
-
-  @Prop({ name: 'mediaUrls', type: [String], default: null })
-  mediaUrls: string[] | null;
-
-  @Prop({ name: 'audioUrls', type: [String], default: null })
-  audioUrls: string[] | null;
-
-  @Prop({ name: 'deviceInfo', type: Object, default: null })
+  @Prop({ type: Object, default: null })
   deviceInfo: Record<string, unknown> | null;
 
-  @Prop({ required: true, enum: QuestionStatus, default: QuestionStatus.PENDING, index: true })
-  status: QuestionStatus;
-
-  @Prop({ name: 'duplicateFlag', default: false })
-  duplicateFlag: boolean;
-
-  @Prop({ name: 'duplicateOfId', type: String, index: true, default: null })
-  duplicateOfId: string | null;
-
-  @Prop({ name: 'submittedAt', required: true, index: true })
-  submittedAt: Date;
-
-  @Prop({ name: 'reviewedAt', type: Date, default: null })
-  reviewedAt: Date | null;
-
-  @Prop({ name: 'reviewerId', type: String, default: null })
-  reviewerId: string | null;
-
-  @Prop({ name: 'rejectionReason', type: String, default: null })
-  rejectionReason: string | null;
-
-  @Prop({ name: 'heldReason', type: String, default: null })
-  heldReason: string | null;
-
-  @Prop({ name: 'approvalReason', type: String, default: null })
-  approvalReason: string | null;
-
-  @Prop({ name: 'submissionLocation', type: SubmissionLocation, default: null })
-  submissionLocation: SubmissionLocation | null;
-
-  @Prop({name: 'is_Anveshan', type: Boolean, default: false})
+  // Anveshan
+  @Prop({ type: Boolean, default: false })
   isAnveshan: boolean;
 
-  @Prop({name: 'isDeleted', type: Boolean, default: false})
-  isDeleted: boolean;
   /** True once the Anveshan user has answered this question; the answer lives in `anveshan_answers`. */
-  @Prop({ name: 'isAnswerSubmitted', type: Boolean, default: false })
+  @Prop({ type: Boolean, default: false })
   isAnswerSubmitted: boolean;
 
+  // Soft delete
+  @Prop({ type: Boolean, default: false })
+  isDeleted: boolean;
+
   @Prop({ type: Date, default: null })
-deletedAt: Date | null;
+  deletedAt: Date | null;
 
-  @Prop({ name: 'createdAt' })
   createdAt: Date;
-
-  @Prop({ name: 'updatedAt' })
   updatedAt: Date;
 }
 
 export const QuestionSchema = SchemaFactory.createForClass(Question);
 
-// Text index for full-text search on question text
+// Single-field indexes, including nested paths.
+QuestionSchema.index({ userId: 1 });
+QuestionSchema.index({ language: 1 });
+QuestionSchema.index({ status: 1 });
+QuestionSchema.index({ submittedAt: 1 });
+QuestionSchema.index({ 'context.domains': 1 });
+QuestionSchema.index({ 'context.cropType': 1 });
+QuestionSchema.index({ 'location.state': 1 });
+QuestionSchema.index({ 'duplicate.ofId': 1 });
+
+// Full-text search on question text.
 QuestionSchema.index({ questionText: 'text' });
-// Compound indexes for common query patterns
+
+// Compound indexes for common query patterns.
 QuestionSchema.index({ userId: 1, submittedAt: -1 });
 QuestionSchema.index({ status: 1, submittedAt: -1 });

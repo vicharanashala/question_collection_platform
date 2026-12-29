@@ -20,6 +20,7 @@ import { BadRequestException, ForbiddenException, NotFoundException } from '@nes
 const mockQuestionRepo = () => ({
   create: jest.fn(),
   save: jest.fn(),
+  update: jest.fn(),
   findOne: jest.fn(),
   findAndCount: jest.fn(),
   count: jest.fn(),
@@ -365,17 +366,28 @@ describe('QuestionService', () => {
         id: questionId,
         userId,
         status: QuestionStatus.PENDING,
-        reviewedAt: null,
-        reviewerId: null,
+        review: { reviewedAt: null, reviewerId: null, approvalReason: null, heldReason: null, rejectionReason: null },
       };
       questionRepo.findOne.mockResolvedValue(question);
-      questionRepo.save.mockImplementation((q) => Promise.resolve(q));
+      questionRepo.update.mockImplementation((_id, dotUpdate) =>
+        Promise.resolve({
+          ...question,
+          status: dotUpdate.status,
+          review: {
+            reviewerId: dotUpdate['review.reviewerId'],
+            reviewedAt: dotUpdate['review.reviewedAt'],
+            approvalReason: dotUpdate['review.approvalReason'],
+            heldReason: null,
+            rejectionReason: null,
+          },
+        }),
+      );
 
       const result = await service.approve(questionId, reviewerId);
 
       expect(result.status).toBe(QuestionStatus.APPROVED);
-      expect(result.reviewerId).toBe(reviewerId);
-      expect(result.reviewedAt).toBeInstanceOf(Date);
+      expect(result.review?.reviewerId).toBe(reviewerId);
+      expect(result.review?.reviewedAt).toBeInstanceOf(Date);
     });
 
     it('should throw NotFoundException when approving unknown question', async () => {
@@ -391,16 +403,27 @@ describe('QuestionService', () => {
         id: questionId,
         userId,
         status: QuestionStatus.PENDING,
-        reviewedAt: null,
-        reviewerId: null,
+        review: { reviewedAt: null, reviewerId: null, approvalReason: null, heldReason: null, rejectionReason: null },
       };
       questionRepo.findOne.mockResolvedValue(question);
-      questionRepo.save.mockImplementation((q) => Promise.resolve(q));
+      questionRepo.update.mockImplementation((_id, dotUpdate) =>
+        Promise.resolve({
+          ...question,
+          status: dotUpdate.status,
+          review: {
+            reviewerId: dotUpdate['review.reviewerId'],
+            reviewedAt: dotUpdate['review.reviewedAt'],
+            rejectionReason: dotUpdate['review.rejectionReason'],
+            approvalReason: null,
+            heldReason: null,
+          },
+        }),
+      );
 
       const result = await service.reject(questionId, userId, 'Off-topic question');
 
       expect(result.status).toBe(QuestionStatus.REJECTED);
-      expect(result.rejectionReason).toBe('Off-topic question');
+      expect(result.review?.rejectionReason).toBe('Off-topic question');
     });
   });
 
