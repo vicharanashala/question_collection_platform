@@ -1,4 +1,6 @@
 import { Controller, Get, UseGuards } from '@nestjs/common';
+import { Throttle } from '@nestjs/throttler';
+import { RateLimit } from '../../shared/database/cache/decorators/rate-limit.decorator';
 import { SkipJwtAuth } from '../auth/decorators/skip-jwt-auth.decorator';
 import { RedisService } from '../../shared/database/cache/redis.service';
 import { ALL_PATTERNS, KeyPrefix } from '../../shared/database/cache/cache.keys';
@@ -58,6 +60,8 @@ export class HealthController {
 
   @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles(UserRole.SUPER_ADMIN)
+  @Throttle({ default: { limit: 15, ttl: 60_000 } })
+  @RateLimit(10, 60, 'health_cache_stats')
   @Get('health/cache')
   async cacheStats() {
     if (!this.redisService.isEnabled()) {

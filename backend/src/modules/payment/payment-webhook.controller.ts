@@ -8,6 +8,7 @@ import {
   Headers,
   Inject,
 } from '@nestjs/common';
+import { Throttle } from '@nestjs/throttler';
 import { PinelabsService } from './pinelabs.service';
 import { WalletsService } from '../wallets/wallets.service';
 import { PaymentLog, WithdrawalRequest } from '../../shared/database/entities';
@@ -44,6 +45,7 @@ export class PaymentWebhookController {
    * The status field values per docs: AUTHORIZED, FAILED, etc.
    */
   @Post()
+  @Throttle({ default: { limit: 300, ttl: 60_000 } })
   @HttpCode(HttpStatus.OK)
   async handleWebhook(
     @Body() body: Record<string, unknown>,

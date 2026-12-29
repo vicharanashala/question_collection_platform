@@ -42,6 +42,26 @@ export const redisConfig = registerAs("redis", () => ({
     process.env.RATE_LIMIT_PUBLIC_PER_MIN || "60",
     10,
   ),
+  rateLimitWalletPerMin: parseInt(
+    process.env.RATE_LIMIT_WALLET_PER_MIN || "5",
+    10,
+  ),
+  rateLimitSpeechPerMin: parseInt(
+    process.env.RATE_LIMIT_SPEECH_PER_MIN || "20",
+    10,
+  ),
+  rateLimitUploadPerMin: parseInt(
+    process.env.RATE_LIMIT_UPLOAD_PER_MIN || "15",
+    10,
+  ),
+  rateLimitExportPerMin: parseInt(
+    process.env.RATE_LIMIT_EXPORT_PER_MIN || "5",
+    10,
+  ),
+  rateLimitAdminSensitivePerMin: parseInt(
+    process.env.RATE_LIMIT_ADMIN_SENSITIVE_PER_MIN || "10",
+    10,
+  ),
 }));
 
 export const smsConfig = registerAs("sms", () => ({

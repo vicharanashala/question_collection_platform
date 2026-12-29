@@ -18,6 +18,8 @@ import { AddPaymentDetailDto } from './dto/payment-details.dto';
 import { Request } from 'express';
 import { CacheInvalidate } from '../../shared/database/cache/decorators/cache-invalidate.decorator';
 import { Cacheable } from '../../shared/database/cache/decorators/cacheable.decorator';
+import { Throttle } from '@nestjs/throttler';
+import { RateLimit, RateLimitPreset } from '../../shared/database/cache/decorators/rate-limit.decorator';
 import { Roles, RolesGuard, UserRole } from '@/shared';
 
 interface AuthenticatedRequest extends Request {
@@ -107,6 +109,8 @@ export class WalletsController {
   @Post('withdraw')
   @Roles(UserRole.USER)
   @UseGuards(JwtAuthGuard, RolesGuard)
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
+  @RateLimitPreset('WALLET', 'wallet_withdraw')
   @HttpCode(HttpStatus.CREATED)
   @CacheInvalidate('wallet:*')
   async withdraw(@Req() req: AuthenticatedRequest, @Body() dto: WithdrawDto) {
@@ -114,6 +118,8 @@ export class WalletsController {
   }
 
   @Delete('withdrawals/:id')
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
+  @RateLimitPreset('WALLET', 'wallet_cancel_withdrawal')
   @HttpCode(HttpStatus.OK)
   @CacheInvalidate('wallet:*')
   async cancelWithdrawal(@Req() req: AuthenticatedRequest, @Param('id') id: string) {
@@ -126,6 +132,8 @@ export class WalletsController {
   @Post('payment-details')
   @Roles(UserRole.USER)
   @UseGuards(JwtAuthGuard, RolesGuard)
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
+  @RateLimitPreset('WALLET', 'wallet_add_payment_detail')
   @HttpCode(HttpStatus.CREATED)
   @CacheInvalidate('wallet:*')
   async addPaymentDetail(@Req() req: AuthenticatedRequest, @Body() dto: AddPaymentDetailDto) {
@@ -144,6 +152,8 @@ export class WalletsController {
 
   /** Delete a payment detail (only allowed for non-verified details). */
   @Delete('payment-details/:id')
+  @Throttle({ default: { limit: 15, ttl: 60_000 } })
+  @RateLimit(10, 60, 'wallet_delete_payment_detail')
   @HttpCode(HttpStatus.OK)
   @CacheInvalidate('wallet:*')
   async deletePaymentDetail(@Req() req: AuthenticatedRequest, @Param('id') id: string) {
@@ -157,6 +167,8 @@ export class WalletsController {
    * Skips the ₹1 micro-transaction and marks the detail as verified immediately.
    */
   @Post('payment-details/:id/auto-verify')
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
+  @RateLimitPreset('WALLET', 'wallet_auto_verify_payment_detail')
   @HttpCode(HttpStatus.OK)
   async autoVerifyPaymentDetail(@Req() req: AuthenticatedRequest, @Param('id') id: string) {
     return this.walletsService.autoVerifyPaymentDetail(req.user.id, id);

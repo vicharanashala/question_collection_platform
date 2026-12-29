@@ -29,6 +29,8 @@ import { JwtAuthGuard } from "../../shared/middleware/guards/jwt-auth.guard";
 import { RolesGuard } from "../../shared/middleware/guards/roles.guard";
 import { Cacheable } from "../../shared/database/cache/decorators/cacheable.decorator";
 import { CacheInvalidate } from "../../shared/database/cache/decorators/cache-invalidate.decorator";
+import { Throttle } from "@nestjs/throttler";
+import { RateLimit } from "../../shared/database/cache/decorators/rate-limit.decorator";
 import {
   ReqMeta,
   RequestMeta,
@@ -111,6 +113,8 @@ export class LegalDocumentsController {
   @SkipConsentCheck()
   @UseGuards(JwtAuthGuard)
   @Post("legal-documents/accept")
+  @Throttle({ default: { limit: 15, ttl: 60_000 } })
+  @RateLimit(10, 60, "legal_docs_accept")
   @HttpCode(HttpStatus.OK)
   async acceptDocuments(
     @Req() req: AuthenticatedRequest,

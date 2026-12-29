@@ -8,6 +8,8 @@ import {
   Res,
 } from '@nestjs/common';
 import { Response } from 'express';
+import { Throttle } from '@nestjs/throttler';
+import { RateLimitPreset } from '../../shared/database/cache/decorators/rate-limit.decorator';
 import { AdminService } from './admin.service';
 import { AnalyticsQueryDto, ExportQueryDto } from './dto';
 import { JwtAuthGuard } from '../../shared/middleware/guards/jwt-auth.guard';
@@ -85,6 +87,8 @@ export class ExportController {
   constructor(private readonly adminService: AdminService) {}
 
   @Get('csv')
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
+  @RateLimitPreset('EXPORT', 'export_csv')
   @HttpCode(HttpStatus.OK)
   async exportCSV(@Query() dto: ExportQueryDto, @Res() res: Response) {
     dto.format = 'csv';
@@ -98,6 +102,8 @@ export class ExportController {
   }
 
   @Get('excel')
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
+  @RateLimitPreset('EXPORT', 'export_excel')
   @HttpCode(HttpStatus.OK)
   async exportExcel(@Query() dto: ExportQueryDto, @Res() res: Response) {
     dto.format = 'excel';
