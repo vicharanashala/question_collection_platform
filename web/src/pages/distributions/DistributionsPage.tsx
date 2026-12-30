@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback, useMemo } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { distributor, getErrorMessage } from '@/api/client'
 import { useAuth } from '@/context/AuthContext'
 import { isDistributor } from '@/lib/roles'
@@ -11,8 +12,9 @@ import {
   relativeTimeShort,
   languageName,
 } from '@/components/admin/AdminUi'
+import { AssignStatesDialog } from './AssignStatesDialog'
 import { cn, formatNumber } from '@/lib/utils'
-import { Search, Check, Send, ArrowUp } from 'lucide-react'
+import { Search, Check, Send, RefreshCw, ArrowUp } from 'lucide-react'
 import { toast } from 'sonner'
 import type { DistributorStats, FinalQuestion, Question } from '@/types'
 
@@ -34,27 +36,47 @@ function formatDomain(domain?: string): string {
   return domain.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase())
 }
 
+function shortDateTime(iso?: string | null): string {
+  if (!iso) return '—'
+  const d = new Date(iso)
+  if (Number.isNaN(d.getTime())) return '—'
+  return d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short' }) + ', ' +
+    d.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: false })
+}
+
 export function DistributionsPage() {
   const { user } = useAuth()
   const canAssign = isDistributor(user)
+  const [searchParams, setSearchParams] = useSearchParams()
+  const showAllDistributions = !canAssign || searchParams.get('tab') === 'all'
+  const initialStateFilter = searchParams.get('state') || ''
 
   const [stats, setStats] = useState<DistributorStats | null>(null)
   const [indianStates, setIndianStates] = useState<string[]>([])
   const [queue, setQueue] = useState<Question[]>([])
   const [queueTotal, setQueueTotal] = useState(0)
-  const [recentDistributions, setRecentDistributions] = useState<FinalQuestion[]>([])
+  const [distributions, setDistributions] = useState<FinalQuestion[]>([])
   const [distTotal, setDistTotal] = useState(0)
+  const [recentDistributions, setRecentDistributions] = useState<FinalQuestion[]>([])
   const [loading, setLoading] = useState(true)
 
   const [page, setPage] = useState(1)
   const [search, setSearch] = useState('')
   const [cropFilter, setCropFilter] = useState('')
+  const [stateFilter, setStateFilter] = useState(initialStateFilter)
+  const [typeFilter, setTypeFilter] = useState<'' | 'original' | 'distributed'>('')
   const [selectedQuestionIds, setSelectedQuestionIds] = useState<Set<string>>(new Set())
   const [selectedStates, setSelectedStates] = useState<Set<string>>(new Set(['Maharashtra']))
   const [assigning, setAssigning] = useState(false)
+  const [dialogOpen, setDialogOpen] = useState(false)
 
-  const limit = 6
+  const limit = showAllDistributions ? 7 : 6
   const debouncedSearch = useDebouncedValue(search, 300)
+
+  useEffect(() => {
+    setStateFilter(searchParams.get('state') || '')
+    setPage(1)
+  }, [searchParams])
 
   const loadMeta = useCallback(() => {
     distributor.getStats().then(setStats).catch(() => { /* ignore */ })
@@ -63,79 +85,53 @@ export function DistributionsPage() {
       .listDistributions({ page: 1, limit: 6 })
       .then((res) => {
         setRecentDistributions(res.items)
-        setDistTotal(res.total)
+        if (!showAllDistributions) setDistTotal(res.total)
       })
       .catch(() => { /* ignore */ })
-  }, [])
+  }, [showAllDistributions])
 
-  const loadQueue = useCallback(() => {
+  const loadData = useCallback(() => {
     setLoading(true)
-    const req = canAssign
-      ? distributor.listApprovedQuestions({
+    if (showAllDistributions) {
+      distributor
+        .listDistributions({
           page,
           limit,
           search: debouncedSearch || undefined,
+          distributionState: stateFilter || undefined,
+          questionType: typeFilter || undefined,
         })
-      : distributor
-          .listDistributions({
-            page,
-            limit,
-            search: debouncedSearch || undefined,
-          })
-          .then((res) => ({
-            items: res.items.map((fq) => ({
-              id: fq.id,
-              userId: '',
-              questionText: fq.questionText,
-              status: 'moved_to_final' as const,
-              domains: [],
-              season: '',
-              cropType: fq.state || 'All states',
-              state: fq.state ?? '',
-              district: '',
-              block: null,
-              village: null,
-              language: 'en',
-              mediaType: 'none',
-              mediaUrls: null,
-              duplicateFlag: false,
-              submittedAt: fq.createdAt,
-              reviewedAt: fq.createdAt,
-              rejectionReason: null,
-              approvalReason: null,
-              heldReason: null,
-              submissionLocation: {
-                latitude: 0,
-                longitude: 0,
-                state: fq.state ?? '',
-                district: '',
-                block: '',
-                village: '',
-              },
-            })),
-            total: res.total,
-            page: res.page,
-            limit: res.limit,
-            pages: res.pages,
-          }))
+        .then((res) => {
+          setDistributions(res.items)
+          setDistTotal(res.total)
+        })
+        .catch((e) => toast.error(getErrorMessage(e, 'Failed to load distributions')))
+        .finally(() => setLoading(false))
+      return
+    }
 
-    req
+    distributor
+      .listApprovedQuestions({
+        page,
+        limit,
+        search: debouncedSearch || undefined,
+      })
       .then((res) => {
         const items = res.items as Question[]
         setQueue(cropFilter ? items.filter((q) => q.cropType === cropFilter) : items)
         setQueueTotal(res.total)
       })
-      .catch((e) => toast.error(getErrorMessage(e, 'Failed to load distributions')))
+      .catch((e) => toast.error(getErrorMessage(e, 'Failed to load approved queue')))
       .finally(() => setLoading(false))
-  }, [canAssign, page, debouncedSearch, cropFilter])
+  }, [showAllDistributions, page, limit, debouncedSearch, stateFilter, typeFilter, cropFilter])
 
   useEffect(() => {
     loadMeta()
   }, [loadMeta])
 
   useEffect(() => {
-    loadQueue()
-  }, [loadQueue])
+    loadData()
+  }, [loadData])
 
   const cropOptions = useMemo(() => {
     const unique = [...new Set(queue.map((q) => q.cropType).filter(Boolean))]
@@ -176,10 +172,12 @@ export function DistributionsPage() {
         await distributor.assignStates(qId, { states: statesArr })
         success += 1
       }
-      toast.success(`Distributed ${success} question${success === 1 ? '' : 's'} to ${statesArr.length} state${statesArr.length === 1 ? '' : 's'}`)
+      toast.success(
+        `Distributed ${success} question${success === 1 ? '' : 's'} to ${statesArr.length} state${statesArr.length === 1 ? '' : 's'}`,
+      )
       setSelectedQuestionIds(new Set())
       loadMeta()
-      loadQueue()
+      loadData()
     } catch (e) {
       toast.error(getErrorMessage(e, 'Distribution failed'))
     } finally {
@@ -187,16 +185,193 @@ export function DistributionsPage() {
     }
   }
 
+  const selectedQuestions = queue.filter((q) => selectedQuestionIds.has(q.id))
   const stateChips = indianStates.length > 0
-    ? QUICK_STATES.filter((s) => indianStates.includes(s)).concat(
-        indianStates.filter((s) => !QUICK_STATES.includes(s)).slice(0, 0),
-      )
+    ? QUICK_STATES.filter((s) => indianStates.includes(s))
     : QUICK_STATES
   const statesReached = stats?.byState?.filter((s) => s.count > 0).length ?? 0
-  const distributedTotal = stats?.byState?.reduce((sum, s) => sum + s.count, 0) ?? distTotal
-  const totalStates = indianStates.length || 36
-  const totalPages = Math.max(1, Math.ceil(queueTotal / limit))
+  const distributedTotal = stats?.totalDistributed ?? stats?.byState?.reduce((sum, s) => sum + s.count, 0) ?? distTotal
+  const totalStates = stats?.indianStatesTotal || indianStates.length || 36
+  const openCount = stats?.openDistributions ?? queueTotal
+  const avgDistLabel = stats?.avgTimeToDistributeHours != null
+    ? stats.avgTimeToDistributeHours >= 24
+      ? `${(stats.avgTimeToDistributeHours / 24).toFixed(1)} days`
+      : `${stats.avgTimeToDistributeHours}h`
+    : '—'
+  const totalPages = Math.max(1, Math.ceil((showAllDistributions ? distTotal : queueTotal) / limit))
 
+  // ── 04 Distributions view (Distributor `?tab=all` or Admin read-only) ─────
+  if (showAllDistributions) {
+    return (
+      <div className="space-y-5">
+        {/* 4 KPI cards */}
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+          <div className="rounded-[14px] border border-[#DCE4DD] bg-white px-5 py-4">
+            <p className="text-[13px] text-[#55605A]">Question-state rows</p>
+            <p className="font-heading mt-1.5 text-[28px] font-bold text-[#14201A] tabular-nums">
+              {formatNumber(distributedTotal)}
+            </p>
+            <p className="mt-1.5 text-[12px] text-[#6B746E]">total distributed</p>
+          </div>
+
+          <div className="rounded-[14px] border border-[#DCE4DD] bg-white px-5 py-4">
+            <p className="text-[13px] text-[#55605A]">Distributed (30d)</p>
+            <p className="font-heading mt-1.5 text-[28px] font-bold text-[#14201A] tabular-nums">
+              {formatNumber(stats?.distributedThisMonth ?? 0)}
+            </p>
+            <p className="mt-1.5 inline-flex items-center gap-0.5 text-[12px] font-semibold text-[#00552F]">
+              <ArrowUp className="h-3 w-3" /> Active
+            </p>
+          </div>
+
+          <div className="rounded-[14px] border border-[#DCE4DD] bg-white px-5 py-4">
+            <p className="text-[13px] text-[#55605A]">States covered</p>
+            <p className="font-heading mt-1.5 text-[28px] font-bold text-[#14201A] tabular-nums">
+              {statesReached} / {totalStates}
+            </p>
+            <p className="mt-1.5 text-[12px] text-[#6B746E]">
+              {Math.max(0, totalStates - statesReached)} remaining
+            </p>
+          </div>
+
+          <div className="rounded-[14px] border border-[#DCE4DD] bg-white px-5 py-4">
+            <p className="text-[13px] text-[#55605A]">Last distribution</p>
+            <p className="font-heading mt-1.5 text-[28px] font-bold text-[#14201A] tabular-nums">
+              {stats?.lastDistributedAt ? relativeTimeShort(stats.lastDistributedAt) : '—'}
+            </p>
+            <p className="mt-1.5 text-[12px] text-[#6B746E]">
+              {stats?.lastDistributedByName ? `by ${stats.lastDistributedByName}` : 'No distributions yet'}
+            </p>
+          </div>
+        </div>
+
+        {/* Table card */}
+        <div className="overflow-hidden rounded-[14px] border border-[#DCE4DD] bg-white">
+          <div className="flex flex-wrap items-center gap-2.5 px-5 py-4">
+            <div className="relative w-full min-w-[200px] sm:w-[260px]">
+              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#6B746E]" />
+              <input
+                type="search"
+                value={search}
+                onChange={(e) => { setSearch(e.target.value); setPage(1) }}
+                placeholder="Search distributions..."
+                className="h-9 w-full rounded-[10px] border border-[#DCE4DD] bg-white pl-9 pr-3 text-[13px] text-[#14201A] placeholder:text-[#8B958F] focus:border-[#00552F] focus:outline-none focus:ring-1 focus:ring-[#00552F]"
+              />
+            </div>
+
+            <InlineSelectPill
+              prefix="State"
+              value={stateFilter}
+              onChange={(v) => {
+                setStateFilter(v)
+                setPage(1)
+                const next = new URLSearchParams(searchParams)
+                if (v) next.set('state', v)
+                else next.delete('state')
+                setSearchParams(next, { replace: true })
+              }}
+              options={[
+                { value: '', label: 'All States' },
+                ...indianStates.map((s) => ({ value: s, label: s })),
+              ]}
+              ariaLabel="Filter by state"
+            />
+
+            <InlineSelectPill
+              prefix="Type"
+              value={typeFilter}
+              onChange={(v) => { setTypeFilter(v as '' | 'original' | 'distributed'); setPage(1) }}
+              options={[
+                { value: '', label: 'All Questions' },
+                { value: 'distributed', label: 'Distributed' },
+                { value: 'original', label: 'Original' },
+              ]}
+              ariaLabel="Filter by type"
+            />
+
+            <button
+              type="button"
+              onClick={() => { loadMeta(); loadData() }}
+              className="ml-auto inline-flex h-9 items-center gap-2 rounded-[10px] border border-[#DCE4DD] bg-white px-3.5 text-[13px] font-semibold text-[#14201A] hover:bg-[#F1F5EE]"
+            >
+              <RefreshCw className={cn('h-3.5 w-3.5 text-[#55605A]', loading && 'animate-spin')} />
+              Refresh
+            </button>
+          </div>
+
+          <div className="overflow-x-auto border-t border-[#EEF1EC]">
+            <table className="w-full border-collapse text-[13.5px]">
+              <thead>
+                <tr className="border-b border-[#E6EBE5]">
+                  <th className="px-5 py-3 text-left text-[11px] font-semibold uppercase tracking-[0.06em] text-[#6B746E]">Question</th>
+                  <th className="px-4 py-3 text-left text-[11px] font-semibold uppercase tracking-[0.06em] text-[#6B746E]">State</th>
+                  <th className="px-4 py-3 text-left text-[11px] font-semibold uppercase tracking-[0.06em] text-[#6B746E]">Distributor</th>
+                  <th className="px-4 py-3 text-left text-[11px] font-semibold uppercase tracking-[0.06em] text-[#6B746E]">Distributed</th>
+                  <th className="px-5 py-3 text-right text-[11px] font-semibold uppercase tracking-[0.06em] text-[#6B746E]">Type</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#EEF1EC]">
+                {loading ? (
+                  Array.from({ length: limit }).map((_, i) => (
+                    <tr key={i}>
+                      {Array.from({ length: 5 }).map((__, j) => (
+                        <td key={j} className="px-4 py-4">
+                          <div className="h-4 w-20 animate-pulse rounded bg-[#EDF1EB]" />
+                        </td>
+                      ))}
+                    </tr>
+                  ))
+                ) : distributions.length === 0 ? (
+                  <tr>
+                    <td colSpan={5} className="px-5 py-12 text-center text-[#6B746E]">
+                      No distributions match your filters.
+                    </td>
+                  </tr>
+                ) : (
+                  distributions.map((row) => (
+                    <tr key={row.id} className="transition-colors hover:bg-[#FAFBF9]">
+                      <td className="max-w-[360px] px-5 py-3.5 text-[#14201A]">
+                        <p className="line-clamp-2 font-medium leading-snug">{row.questionText}</p>
+                        {row.notes && (
+                          <p className="mt-0.5 truncate text-[12px] text-[#6B746E]">Note: {row.notes}</p>
+                        )}
+                      </td>
+                      <td className="px-4 py-3.5">
+                        <TagPill>{row.distributionState || 'All states'}</TagPill>
+                      </td>
+                      <td className="whitespace-nowrap px-4 py-3.5 text-[#3F4943]">
+                        {row.distributor?.name || 'Distributor'}
+                      </td>
+                      <td className="whitespace-nowrap px-4 py-3.5 text-[12.5px] text-[#55605A]">
+                        {shortDateTime(row.createdAt)}
+                      </td>
+                      <td className="px-5 py-3.5 text-right">
+                        {row.isReference || !row.distributionState ? (
+                          <StatusPill variant="neutral" label="Original" />
+                        ) : (
+                          <StatusPill variant="approved" label="Distributed" />
+                        )}
+                      </td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
+
+          <AdminPagination
+            page={page}
+            totalPages={totalPages}
+            total={distTotal}
+            limit={limit}
+            onPageChange={setPage}
+          />
+        </div>
+      </div>
+    )
+  }
+
+  // ── 02 Approved queue view (Distributor default) ──────────────────────────
   return (
     <div className="space-y-5">
       {/* 4 KPI Cards */}
@@ -204,13 +379,13 @@ export function DistributionsPage() {
         <div className="rounded-[14px] border border-[#DCE4DD] bg-white px-5 py-4">
           <p className="text-[13px] text-[#55605A]">Approved, not distributed</p>
           <p className="font-heading mt-1.5 text-[28px] font-bold text-[#14201A] tabular-nums">
-            {canAssign ? formatNumber(queueTotal) : '—'}
+            {formatNumber(openCount)}
           </p>
         </div>
         <div className="rounded-[14px] border border-[#DCE4DD] bg-white px-5 py-4">
-          <p className="text-[13px] text-[#55605A]">Distributed total</p>
+          <p className="text-[13px] text-[#55605A]">Distributed this month</p>
           <p className="font-heading mt-1.5 text-[28px] font-bold text-[#14201A] tabular-nums">
-            {formatNumber(distributedTotal)}
+            {formatNumber(stats?.distributedThisMonth ?? distributedTotal)}
           </p>
           <p className="mt-1.5 inline-flex items-center gap-0.5 text-[12px] font-semibold text-[#00552F]">
             <ArrowUp className="h-3 w-3" /> Active
@@ -223,21 +398,18 @@ export function DistributionsPage() {
           </p>
         </div>
         <div className="rounded-[14px] border border-[#DCE4DD] bg-white px-5 py-4">
-          <p className="text-[13px] text-[#55605A]">Recent batches</p>
+          <p className="text-[13px] text-[#55605A]">Avg time to distribute</p>
           <p className="font-heading mt-1.5 text-[28px] font-bold text-[#14201A] tabular-nums">
-            {formatNumber(distTotal)}
+            {avgDistLabel}
           </p>
         </div>
       </div>
 
       {/* Main 2-column Split */}
       <div className="grid grid-cols-1 items-start gap-5 xl:grid-cols-[minmax(0,1fr)_328px]">
-        {/* Left Card: Approved Queue / Distributed List */}
         <div className="overflow-hidden rounded-[14px] border border-[#DCE4DD] bg-white">
           <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-4">
-            <h3 className="font-heading text-[16px] font-bold text-[#14201A]">
-              {canAssign ? 'Approved queue' : 'Distributed questions'}
-            </h3>
+            <h3 className="font-heading text-[16px] font-bold text-[#14201A]">Approved queue</h3>
             <div className="flex items-center gap-2.5">
               <div className="relative w-full min-w-[180px] sm:w-[220px]">
                 <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#6B746E]" />
@@ -249,15 +421,13 @@ export function DistributionsPage() {
                   className="h-9 w-full rounded-[10px] border border-[#DCE4DD] bg-white pl-9 pr-3 text-[13px] text-[#14201A] placeholder:text-[#8B958F] focus:border-[#00552F] focus:outline-none focus:ring-1 focus:ring-[#00552F]"
                 />
               </div>
-              {canAssign && (
-                <InlineSelectPill
-                  prefix="Crop"
-                  value={cropFilter}
-                  onChange={(v) => { setCropFilter(v); setPage(1) }}
-                  options={cropOptions}
-                  ariaLabel="Filter by crop"
-                />
-              )}
+              <InlineSelectPill
+                prefix="Crop"
+                value={cropFilter}
+                onChange={(v) => { setCropFilter(v); setPage(1) }}
+                options={cropOptions}
+                ariaLabel="Filter by crop"
+              />
             </div>
           </div>
 
@@ -265,29 +435,19 @@ export function DistributionsPage() {
             <table className="w-full border-collapse text-[13.5px]">
               <thead>
                 <tr className="border-b border-[#E6EBE5]">
-                  {canAssign && <th className="w-10 px-4 py-2.5" />}
-                  <th className="px-4 py-2.5 text-left text-[11px] font-semibold uppercase tracking-[0.06em] text-[#6B746E]">
-                    Question
-                  </th>
-                  <th className="px-4 py-2.5 text-left text-[11px] font-semibold uppercase tracking-[0.06em] text-[#6B746E]">
-                    {canAssign ? 'Crop' : 'State'}
-                  </th>
-                  <th className="px-4 py-2.5 text-left text-[11px] font-semibold uppercase tracking-[0.06em] text-[#6B746E]">
-                    Domain
-                  </th>
-                  <th className="px-4 py-2.5 text-left text-[11px] font-semibold uppercase tracking-[0.06em] text-[#6B746E]">
-                    Language
-                  </th>
-                  <th className="px-4 py-2.5 text-right text-[11px] font-semibold uppercase tracking-[0.06em] text-[#6B746E]">
-                    {canAssign ? 'Approved' : 'Added'}
-                  </th>
+                  <th className="w-10 px-4 py-2.5" />
+                  <th className="px-4 py-2.5 text-left text-[11px] font-semibold uppercase tracking-[0.06em] text-[#6B746E]">Question</th>
+                  <th className="px-4 py-2.5 text-left text-[11px] font-semibold uppercase tracking-[0.06em] text-[#6B746E]">Crop</th>
+                  <th className="px-4 py-2.5 text-left text-[11px] font-semibold uppercase tracking-[0.06em] text-[#6B746E]">Domain</th>
+                  <th className="px-4 py-2.5 text-left text-[11px] font-semibold uppercase tracking-[0.06em] text-[#6B746E]">Language</th>
+                  <th className="px-4 py-2.5 text-right text-[11px] font-semibold uppercase tracking-[0.06em] text-[#6B746E]">Approved</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#EEF1EC]">
                 {loading ? (
                   Array.from({ length: limit }).map((_, i) => (
                     <tr key={i}>
-                      {Array.from({ length: canAssign ? 6 : 5 }).map((__, j) => (
+                      {Array.from({ length: 6 }).map((__, j) => (
                         <td key={j} className="px-4 py-4">
                           <div className="h-4 w-20 animate-pulse rounded bg-[#EDF1EB]" />
                         </td>
@@ -296,8 +456,8 @@ export function DistributionsPage() {
                   ))
                 ) : queue.length === 0 ? (
                   <tr>
-                    <td colSpan={canAssign ? 6 : 5} className="px-5 py-12 text-center text-[#6B746E]">
-                      {canAssign ? 'No approved questions awaiting distribution.' : 'No distributions recorded yet.'}
+                    <td colSpan={6} className="px-5 py-12 text-center text-[#6B746E]">
+                      No approved questions awaiting distribution.
                     </td>
                   </tr>
                 ) : (
@@ -306,28 +466,25 @@ export function DistributionsPage() {
                     return (
                       <tr
                         key={q.id}
-                        onClick={() => canAssign && toggleQuestion(q.id)}
+                        onClick={() => toggleQuestion(q.id)}
                         className={cn(
-                          'transition-colors',
-                          canAssign && 'cursor-pointer hover:bg-[#FAFBF9]',
+                          'cursor-pointer transition-colors hover:bg-[#FAFBF9]',
                           checked && 'bg-[#F2F7F3]',
                         )}
                       >
-                        {canAssign && (
-                          <td className="px-4 py-3.5 text-center" onClick={(e) => e.stopPropagation()}>
-                            <input
-                              type="checkbox"
-                              checked={checked}
-                              onChange={() => toggleQuestion(q.id)}
-                              className="h-4 w-4 rounded border-[#C4D6CA] accent-[#00552F]"
-                            />
-                          </td>
-                        )}
+                        <td className="px-4 py-3.5 text-center" onClick={(e) => e.stopPropagation()}>
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            onChange={() => toggleQuestion(q.id)}
+                            className="h-4 w-4 rounded border-[#C4D6CA] accent-[#00552F]"
+                          />
+                        </td>
                         <td className="max-w-[300px] px-4 py-3.5 text-[#14201A]">
                           <p className="line-clamp-2 leading-snug">{q.questionText}</p>
                         </td>
                         <td className="px-4 py-3.5">
-                          <TagPill className="capitalize">{q.cropType || 'All states'}</TagPill>
+                          <TagPill className="capitalize">{q.cropType || 'General'}</TagPill>
                         </td>
                         <td className="px-4 py-3.5">
                           <TagPill>{formatDomain(q.domains?.[0])}</TagPill>
@@ -357,13 +514,10 @@ export function DistributionsPage() {
 
         {/* Right Column: Assign states + Recent distributions */}
         <div className="space-y-4">
-          {/* Assign states card */}
           <div className="rounded-[16px] border-[1.5px] border-[#00552F] bg-white p-5">
             <h3 className="font-heading text-[16px] font-bold text-[#14201A]">Assign states</h3>
             <p className="mt-1 text-[12.5px] text-[#55605A]">
-              {canAssign
-                ? `${selectedQuestionIds.size} question${selectedQuestionIds.size === 1 ? '' : 's'} selected. Send them to one or more Indian states.`
-                : 'Super admin and admin view is read-only. Sign in as a Distributor to assign states.'}
+              {selectedQuestionIds.size} question{selectedQuestionIds.size === 1 ? '' : 's'} selected. Send them to one or more Indian states.
             </p>
 
             <div className="mt-4 flex flex-wrap gap-2">
@@ -373,10 +527,9 @@ export function DistributionsPage() {
                   <button
                     key={state}
                     type="button"
-                    disabled={!canAssign}
                     onClick={() => toggleState(state)}
                     className={cn(
-                      'inline-flex items-center gap-1 rounded-full border px-3 py-1 text-[12px] font-medium transition-colors disabled:opacity-60',
+                      'inline-flex items-center gap-1 rounded-full border px-3 py-1 text-[12px] font-medium transition-colors',
                       active
                         ? 'border-[#00552F] bg-[#E6F4EC] text-[#00552F] font-semibold'
                         : 'border-[#DCE4DD] bg-white text-[#3F4943] hover:bg-[#F1F5EE]',
@@ -389,22 +542,30 @@ export function DistributionsPage() {
               })}
             </div>
 
-            {canAssign && (
+            <div className="mt-3 flex items-center justify-between gap-2">
               <button
                 type="button"
                 onClick={selectAllStates}
-                className="mt-3 text-[12.5px] font-semibold text-[#00552F] hover:underline"
+                className="text-[12.5px] font-semibold text-[#00552F] hover:underline"
               >
                 {selectedStates.size === (indianStates.length || QUICK_STATES.length)
                   ? 'Clear state selection'
                   : `Select all ${indianStates.length || 36} states and UTs`}
               </button>
-            )}
+              <button
+                type="button"
+                disabled={selectedQuestionIds.size === 0}
+                onClick={() => setDialogOpen(true)}
+                className="text-[12.5px] font-semibold text-[#55605A] hover:text-[#14201A] disabled:opacity-40"
+              >
+                All 36 modal
+              </button>
+            </div>
 
             <button
               type="button"
               onClick={handleDistribute}
-              disabled={!canAssign || assigning || selectedQuestionIds.size === 0 || selectedStates.size === 0}
+              disabled={assigning || selectedQuestionIds.size === 0 || selectedStates.size === 0}
               className="mt-4 flex h-10 w-full items-center justify-center gap-2 rounded-[10px] bg-[#00552F] text-[13.5px] font-semibold text-white transition-colors hover:bg-[#004425] disabled:cursor-not-allowed disabled:opacity-50"
             >
               <Send className="h-4 w-4" />
@@ -414,7 +575,6 @@ export function DistributionsPage() {
             </button>
           </div>
 
-          {/* Recent distributions */}
           <div className="rounded-[16px] border border-[#DCE4DD] bg-white p-5">
             <h3 className="font-heading text-[15px] font-bold text-[#14201A] mb-3.5">
               Recent distributions
@@ -427,7 +587,7 @@ export function DistributionsPage() {
                   <div key={d.id} className="flex items-start justify-between gap-2 py-2.5 first:pt-0 last:pb-0">
                     <div className="min-w-0">
                       <p className="truncate text-[13px] font-semibold text-[#14201A]">
-                        {d.state || 'All states'}
+                        {d.distributionState || d.state || 'All states'}
                       </p>
                       <p className="truncate text-[11.5px] text-[#6B746E]">
                         {d.distributor?.name || 'Distributor'} · {relativeTimeShort(d.createdAt)}
@@ -441,6 +601,19 @@ export function DistributionsPage() {
           </div>
         </div>
       </div>
+
+      {dialogOpen && selectedQuestions.length > 0 && (
+        <AssignStatesDialog
+          questions={selectedQuestions}
+          onClose={() => setDialogOpen(false)}
+          onDone={() => {
+            setDialogOpen(false)
+            setSelectedQuestionIds(new Set())
+            loadMeta()
+            loadData()
+          }}
+        />
+      )}
     </div>
   )
 }

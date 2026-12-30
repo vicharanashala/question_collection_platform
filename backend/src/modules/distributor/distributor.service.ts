@@ -612,11 +612,84 @@ export class DistributorService {
     };
   }
 
-  async getStats() {
-    const counts = await this.finalQuestionRepo.countByDistributionState();
+  async getStats(actorId?: string) {
+    const thirtyDaysAgo = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
+    const actorOid = actorId ? toObjectIdOrNull(actorId) : null;
+
+    const [
+      counts,
+      openDistributions,
+      distributedThisMonth,
+      distributedByMe30d,
+      recentPage,
+    ] = await Promise.all([
+      this.finalQuestionRepo.countByDistributionState(),
+      this.questionRepo
+        .count({ status: QuestionStatus.APPROVED, isDeleted: { $ne: true } } as Record<string, unknown>)
+        .catch(() => 0),
+      this.finalQuestionRepo
+        .count({
+          distributionState: { $ne: null },
+          createdAt: { $gte: thirtyDaysAgo },
+        } as Record<string, unknown>)
+        .catch(() => 0),
+      actorOid
+        ? this.finalQuestionRepo
+            .count({
+              distributionState: { $ne: null },
+              distributorId: actorOid,
+              createdAt: { $gte: thirtyDaysAgo },
+            } as Record<string, unknown>)
+            .catch(() => 0)
+        : Promise.resolve(0),
+      this.finalQuestionRepo
+        .findAndCount(
+          { distributionState: { $ne: null } },
+          { pagination: { page: 1, limit: 25, sort: { createdAt: -1 } } },
+        )
+        .catch(() => ({ data: [], total: 0, page: 1, limit: 25, totalPages: 0 })),
+    ]);
+
+    const totalDistributed = counts.reduce((sum, r) => sum + Number(r.count ?? 0), 0);
+    const coveredSet = new Set(counts.filter((r) => Number(r.count ?? 0) > 0).map((r) => r.state));
+    const uncoveredStates = INDIAN_STATES.filter((s) => !coveredSet.has(s));
+
+    const latestRow = recentPage.data[0] as unknown as {
+      createdAt?: Date | string;
+      distributorId?: unknown;
+    } | undefined;
+    let lastDistributedByName: string | null = null;
+    if (latestRow?.distributorId) {
+      const latestUsers = await this.userRepo
+        .findByIds([String(latestRow.distributorId)])
+        .catch(() => []);
+      lastDistributedByName = latestUsers[0]?.name ?? null;
+    }
+
+    const deltasHours: number[] = [];
+    for (const row of recentPage.data) {
+      const r = row as unknown as { createdAt?: Date | string; reviewedAt?: Date | string | null };
+      if (r.createdAt && r.reviewedAt) {
+        const diffMs = new Date(r.createdAt).getTime() - new Date(r.reviewedAt).getTime();
+        if (diffMs > 0) deltasHours.push(diffMs / (1000 * 60 * 60));
+      }
+    }
+    const avgTimeToDistributeHours =
+      deltasHours.length > 0
+        ? Number((deltasHours.reduce((a, b) => a + b, 0) / deltasHours.length).toFixed(1))
+        : null;
+
     return {
       indianStatesTotal: INDIAN_STATES.length,
       byState: counts,
+      openDistributions,
+      totalDistributed,
+      distributedThisMonth,
+      distributedByMe30d,
+      lastDistributedAt: latestRow?.createdAt ? new Date(latestRow.createdAt).toISOString() : null,
+      lastDistributedByName,
+      avgTimeToDistributeHours,
+      uncoveredStates,
     };
   }
 }

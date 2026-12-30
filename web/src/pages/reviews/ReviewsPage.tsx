@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef, useCallback } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { curatorApi, questionApi, getErrorMessage } from '@/api/client'
 import {
   InlineSelectPill,
@@ -141,6 +142,10 @@ interface DuplicateMatch {
 }
 
 export function ReviewsPage() {
+  const [searchParams] = useSearchParams()
+  const statusParam = searchParams.get('status') || ''
+  const sortOrderParam = searchParams.get('sortOrder') || ''
+
   const [questions, setQuestions] = useState<Question[]>([])
   const [total, setTotal] = useState(0)
   const [oldestPendingHours, setOldestPendingHours] = useState(0)
@@ -185,6 +190,8 @@ export function ReviewsPage() {
       .getReviewQueue({
         page: 1,
         limit: 40,
+        status: statusParam ? [statusParam] : undefined,
+        sortOrder: sortOrderParam || undefined,
         domain: domainFilter || undefined,
         language: languageFilter || undefined,
         userType: userTypeFilter || undefined,
@@ -200,7 +207,7 @@ export function ReviewsPage() {
       })
       .catch((e) => toast.error(getErrorMessage(e, 'Failed to load review queue')))
       .finally(() => setLoading(false))
-  }, [domainFilter, languageFilter, userTypeFilter])
+  }, [domainFilter, languageFilter, userTypeFilter, statusParam, sortOrderParam])
 
   useEffect(() => {
     loadQueue()

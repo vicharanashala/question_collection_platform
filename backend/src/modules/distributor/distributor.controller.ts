@@ -49,8 +49,8 @@ export class DistributorController {
 
   @Get('stats')
   @HttpCode(HttpStatus.OK)
-  getStats() {
-    return this.distributorService.getStats();
+  getStats(@Req() req: AuthedRequest) {
+    return this.distributorService.getStats(req.user?.id);
   }
 
   // ── Approved-questions queue ─────────────────────────────────────────────

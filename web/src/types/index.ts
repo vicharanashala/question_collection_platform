@@ -258,6 +258,7 @@ export interface SidebarCounts {
   openReports: number;
   openReportsOlderThan48h: number;
   awaitingVerification: number;
+  approvedQueueCount?: number;
 }
 
 export interface UserDetailResponse {
@@ -714,6 +715,13 @@ export interface CuratorStats {
     growthRate: number
     priorTotalQuestions: number
     avgReviewTurnaroundMinutes: number | null
+    slaBreachCount?: number
+    oldestPendingHours?: number
+    possibleDuplicateCount?: number
+    duplicateCount?: number
+    pendingEntitiesCount?: number
+    openReportsCount?: number
+    rejectedQuestionReportsCount?: number
   }
   dailyVolume: Array<{
     date: string
@@ -738,6 +746,39 @@ export interface CuratorReviewerStats {
     approvalRate: number
     pending: number
   }
+  today?: {
+    approved: number
+    rejected: number
+    held: number
+    total: number
+    approvalRate: number
+    avgReviewTurnaroundMinutes: number | null
+  }
+}
+
+export interface FinancialSummaryResponse {
+  totalPaidOut: number
+  pendingWithdrawals: { count: number; amount: number }
+  completedWithdrawals: { count: number; amount: number }
+  processingWithdrawals?: { count: number; amount: number }
+  failedWithdrawals: { count: number; amount?: number }
+  pendingBankCount?: number
+  oldestPendingAt?: string | null
+  totalWalletBalance: number
+  totalWallets?: number
+  totalRewarded?: number
+  rewardsInRange?: number
+  today: { payoutCount: number; payoutAmount: number }
+  dailyPayoutTrend: { date: string; count: number; amount: number }[]
+  oldestPendingWithdrawals?: Array<{
+    id: string
+    amount: number
+    payoutMethod: string
+    payoutDetails: Record<string, unknown> | null
+    status: string
+    createdAt: string
+    user: { id: string; name: string; mobileNumber: string } | null
+  }>
 }
 
 export type ReportStatus = 'open' | 'in_progress' | 'resolved' | 'closed';
@@ -879,6 +920,14 @@ export interface FinalQuestion {
 export interface DistributorStats {
   indianStatesTotal: number;
   byState: { state: string; count: number }[];
+  openDistributions?: number;
+  totalDistributed?: number;
+  distributedThisMonth?: number;
+  distributedByMe30d?: number;
+  lastDistributedAt?: string | null;
+  lastDistributedByName?: string | null;
+  avgTimeToDistributeHours?: number | null;
+  uncoveredStates?: string[];
 }
 export type AgriEntityType = 'crop' | 'weed' | 'pest' | 'disease';
 

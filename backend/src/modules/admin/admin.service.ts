@@ -2156,6 +2156,7 @@ async getUserStats(dto: ListUserStatsDto) {
       openReports,
       openReportsOlderThan48h,
       awaitingVerification,
+      approvedQueueCount,
     ] = await Promise.all([
       this.questionRepo.count({
         status: { $in: [QuestionStatus.PENDING, QuestionStatus.HELD] },
@@ -2178,6 +2179,9 @@ async getUserStats(dto: ListUserStatsDto) {
         verificationStatus: VerificationStatus.PENDING,
         isDeleted: { $ne: true },
       }),
+      this.questionRepo
+        .count({ status: QuestionStatus.APPROVED, isDeleted: { $ne: true } } as Record<string, unknown>)
+        .catch(() => 0),
     ]);
 
     const pendingWithdrawals = pendingWithdrawalDocs.length;
@@ -2197,6 +2201,7 @@ async getUserStats(dto: ListUserStatsDto) {
       openReports,
       openReportsOlderThan48h,
       awaitingVerification,
+      approvedQueueCount,
     };
   }
 
@@ -2316,35 +2321,119 @@ async getUserStats(dto: ListUserStatsDto) {
 
   async getFinancialSummary(query: AnalyticsQueryDto) {
     const days = query.days ?? 30;
-
     const now = new Date();
-
     const since = new Date(now.getTime() - days * 24 * 60 * 60 * 1000);
-
     const todayStart = new Date(now);
-
     todayStart.setHours(0, 0, 0, 0);
 
-    const [withdrawalSummary, totalWalletBalance] = await Promise.all([
+    const [
+      withdrawalSummary,
+      totalWalletBalance,
+      totalWallets,
+      processingDocs,
+      failedDocs,
+      pendingDocs,
+      rewardSummaryAll,
+      rewardSummaryRange,
+    ] = await Promise.all([
       this.withdrawalRepo.getFinancialSummary(since, todayStart, now),
-
       this.walletRepo.getTotalBalance(),
+      this.walletRepo.count({}).catch(() => 0),
+      this.withdrawalRepo.findAll({ status: WithdrawalStatus.PROCESSING }).catch(() => [] as WithdrawalRequest[]),
+      this.withdrawalRepo.findAll({ status: WithdrawalStatus.FAILED }).catch(() => [] as WithdrawalRequest[]),
+      this.withdrawalRepo.findAll({ status: WithdrawalStatus.PENDING }).catch(() => [] as WithdrawalRequest[]),
+      this.transactionRepo.getRewardSummary(new Date(0), now).catch(() => ({ totalRewarded: 0, rewardCount: 0, avgReward: 0 })),
+      this.transactionRepo.getRewardSummary(since, now).catch(() => ({ totalRewarded: 0, rewardCount: 0, avgReward: 0 })),
     ]);
+
+    const processingAmount = processingDocs.reduce(
+      (sum, w) => sum + Number((w as { amount?: number }).amount ?? 0),
+      0,
+    );
+    const failedAmount = failedDocs.reduce(
+      (sum, w) => sum + Number((w as { amount?: number }).amount ?? 0),
+      0,
+    );
+    const pendingBankCount = pendingDocs.filter(
+      (w) => String((w as { payoutMethod?: string }).payoutMethod ?? '') === 'bank_transfer',
+    ).length;
+
+    const sortedPending = [...pendingDocs].sort((a, b) => {
+      const ta = new Date((a as { createdAt?: Date | string }).createdAt ?? 0).getTime();
+      const tb = new Date((b as { createdAt?: Date | string }).createdAt ?? 0).getTime();
+      return ta - tb;
+    });
+    const oldestPendingAt = sortedPending[0]
+      ? new Date((sortedPending[0] as { createdAt?: Date | string }).createdAt ?? 0).toISOString()
+      : null;
+
+    const top5Pending = sortedPending.slice(0, 5);
+    const pendingUserIds = Array.from(
+      new Set(
+        top5Pending
+          .map((w) => String((w as { userId?: unknown }).userId ?? ''))
+          .filter(Boolean),
+      ),
+    );
+    const pendingUsers = pendingUserIds.length > 0
+      ? (
+          await Promise.all(
+            pendingUserIds.map((id) => this.userRepo.findById(id).catch(() => null)),
+          )
+        ).filter((u): u is NonNullable<typeof u> => u != null)
+      : [];
+    const pendingUserMap = new Map(
+      pendingUsers.map((u) => {
+        const rec = u as unknown as { id?: string; _id?: { toString(): string } };
+        return [String(rec.id ?? rec._id?.toString() ?? ''), u];
+      }),
+    );
+
+    const oldestPendingWithdrawals = top5Pending.map((w) => {
+      const rec = w as unknown as {
+        id?: string;
+        _id?: { toString(): string };
+        userId?: unknown;
+        amount?: number;
+        payoutMethod?: string;
+        payoutDetails?: Record<string, unknown> | null;
+        status?: string;
+        createdAt?: Date | string;
+      };
+      const uid = String(rec.userId ?? '');
+      const u = pendingUserMap.get(uid);
+      return {
+        id: String(rec.id ?? rec._id?.toString() ?? ''),
+        amount: Number(rec.amount ?? 0),
+        payoutMethod: rec.payoutMethod ?? 'upi',
+        payoutDetails: rec.payoutDetails ?? null,
+        status: rec.status ?? 'pending',
+        createdAt: rec.createdAt ? new Date(rec.createdAt).toISOString() : new Date().toISOString(),
+        user: u ? { id: uid, name: u.name, mobileNumber: u.mobileNumber } : null,
+      };
+    });
 
     return {
       totalPaidOut: withdrawalSummary.totalPaidOut,
-
       pendingWithdrawals: withdrawalSummary.pendingWithdrawals,
-
       completedWithdrawals: withdrawalSummary.completedWithdrawals,
-
-      failedWithdrawals: withdrawalSummary.failedWithdrawals,
-
+      processingWithdrawals: {
+        count: processingDocs.length,
+        amount: Number(processingAmount.toFixed(2)),
+      },
+      failedWithdrawals: {
+        count: withdrawalSummary.failedWithdrawals.count,
+        amount: Number(failedAmount.toFixed(2)),
+      },
+      pendingBankCount,
+      oldestPendingAt,
       totalWalletBalance,
-
+      totalWallets,
+      totalRewarded: Number(rewardSummaryAll.totalRewarded ?? 0),
+      rewardsInRange: Number(rewardSummaryRange.totalRewarded ?? 0),
       today: withdrawalSummary.today,
-
       dailyPayoutTrend: withdrawalSummary.dailyPayoutTrend,
+      oldestPendingWithdrawals,
     };
   }
 

@@ -1099,15 +1099,9 @@ export const adminApi = {
       Object.entries(params).filter(([, v]) => v !== undefined),
     ) as Record<string, string>;
     const qs = new URLSearchParams(p).toString();
-    return request<{
-      totalPaidOut: number;
-      pendingWithdrawals: { count: number; amount: number };
-      completedWithdrawals: { count: number; amount: number };
-      failedWithdrawals: { count: number };
-      totalWalletBalance: number;
-      today: { payoutCount: number; payoutAmount: number };
-      dailyPayoutTrend: { date: string; count: number; amount: number }[];
-    }>(`/admin/analytics/financial-summary${qs ? `?${qs}` : ""}`);
+    return request<import("@/types").FinancialSummaryResponse>(
+      `/admin/analytics/financial-summary${qs ? `?${qs}` : ""}`,
+    );
   },
 };
 

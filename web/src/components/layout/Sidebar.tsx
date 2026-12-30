@@ -24,6 +24,8 @@ import {
   Star,
   FileText,
   FlaskConical,
+  Map as MapIcon,
+  FileClock,
   PanelLeftClose,
   PanelLeftOpen,
 } from 'lucide-react'
@@ -31,12 +33,14 @@ import { BrandLogo } from '@/components/BrandLogo'
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
 import { SignOutDialog } from '@/components/SignOutDialog'
 
+type BadgeKey = 'pendingReviews' | 'pendingWithdrawals' | 'openReports' | 'approvedQueueCount'
+
 interface NavItem {
   to: string
   label: string
   icon: React.ElementType
-  roles: string[]
-  badgeKey?: 'pendingReviews' | 'pendingWithdrawals' | 'openReports'
+  badgeKey?: BadgeKey
+  match?: (pathname: string, search: string) => boolean
 }
 
 interface NavGroup {
@@ -44,47 +48,152 @@ interface NavGroup {
   items: NavItem[]
 }
 
-const NAV_GROUPS: NavGroup[] = [
+const ADMIN_NAV_GROUPS: NavGroup[] = [
   {
     title: 'OVERVIEW',
     items: [
-      { to: '/dashboard', label: 'Dashboard', icon: LayoutGrid, roles: ['curator', 'finance', 'distributor', 'admin', 'super_admin'] },
+      { to: '/dashboard', label: 'Dashboard', icon: LayoutGrid },
     ],
   },
   {
     title: 'CONTENT',
     items: [
-      { to: '/questions', label: 'Questions', icon: MessageSquare, roles: ['curator', 'admin', 'super_admin'] },
-      { to: '/reviews', label: 'Review queue', icon: CheckSquare, roles: ['curator', 'super_admin'], badgeKey: 'pendingReviews' },
-      { to: '/agri-entities', label: 'Agri entities', icon: Sprout, roles: ['curator', 'admin', 'super_admin'] },
-      { to: '/distributions', label: 'Distributions', icon: Send, roles: ['distributor', 'admin', 'super_admin'] },
-      { to: '/admin/faqs', label: 'FAQ management', icon: HelpCircle, roles: ['admin', 'super_admin'] },
+      { to: '/questions', label: 'Questions', icon: MessageSquare },
+      { to: '/reviews', label: 'Review queue', icon: CheckSquare, badgeKey: 'pendingReviews' },
+      { to: '/agri-entities', label: 'Agri entities', icon: Sprout },
+      { to: '/distributions', label: 'Distributions', icon: Send },
+      { to: '/admin/faqs', label: 'FAQ management', icon: HelpCircle },
     ],
   },
   {
     title: 'PEOPLE & MONEY',
     items: [
-      { to: '/users', label: 'User management', icon: Users, roles: ['finance', 'admin', 'super_admin'] },
-      { to: '/wallets', label: 'Wallets', icon: Wallet, roles: ['finance', 'admin', 'super_admin'] },
-      { to: '/withdrawals', label: 'Withdrawals', icon: CreditCard, roles: ['finance', 'admin', 'super_admin'], badgeKey: 'pendingWithdrawals' },
+      { to: '/users', label: 'User management', icon: Users },
+      { to: '/wallets', label: 'Wallets', icon: Wallet },
+      { to: '/withdrawals', label: 'Withdrawals', icon: CreditCard, badgeKey: 'pendingWithdrawals' },
     ],
   },
   {
     title: 'SUPPORT',
     items: [
-      { to: '/reports', label: 'Reports', icon: Flag, roles: ['admin', 'super_admin', 'curator'], badgeKey: 'openReports' },
-      { to: '/feedbacks', label: 'App feedback', icon: Star, roles: ['admin', 'super_admin'] },
+      { to: '/reports', label: 'Reports', icon: Flag, badgeKey: 'openReports' },
+      { to: '/feedbacks', label: 'App feedback', icon: Star },
     ],
   },
   {
     title: 'SYSTEM',
     items: [
-      { to: '/settings', label: 'Settings', icon: Settings, roles: ['super_admin'] },
-      { to: '/audit-logs', label: 'Audit logs', icon: ScrollText, roles: ['super_admin', 'admin', 'finance', 'curator', 'distributor'] },
-      { to: '/admin/legal-documents', label: 'Legal policies', icon: FileText, roles: ['super_admin'] },
+      { to: '/settings', label: 'Settings', icon: Settings },
+      { to: '/audit-logs', label: 'Audit logs', icon: ScrollText },
+      { to: '/admin/legal-documents', label: 'Legal policies', icon: FileText },
     ],
   },
 ]
+
+const CURATOR_NAV_GROUPS: NavGroup[] = [
+  {
+    title: 'OVERVIEW',
+    items: [
+      { to: '/dashboard', label: 'Dashboard', icon: LayoutGrid },
+    ],
+  },
+  {
+    title: 'REVIEW',
+    items: [
+      { to: '/reviews', label: 'Review queue', icon: CheckSquare, badgeKey: 'pendingReviews' },
+      { to: '/questions', label: 'Questions', icon: MessageSquare },
+      { to: '/agri-entities', label: 'Agri entities', icon: Sprout },
+    ],
+  },
+  {
+    title: 'SUPPORT',
+    items: [
+      { to: '/reports', label: 'Reports', icon: Flag, badgeKey: 'openReports' },
+      { to: '/audit-logs', label: 'My activity', icon: FileClock },
+    ],
+  },
+]
+
+const FINANCE_NAV_GROUPS: NavGroup[] = [
+  {
+    title: 'OVERVIEW',
+    items: [
+      { to: '/dashboard', label: 'Dashboard', icon: LayoutGrid },
+    ],
+  },
+  {
+    title: 'MONEY',
+    items: [
+      { to: '/withdrawals', label: 'Withdrawals', icon: CreditCard, badgeKey: 'pendingWithdrawals' },
+      { to: '/wallets', label: 'Wallets', icon: Wallet },
+    ],
+  },
+  {
+    title: 'PEOPLE',
+    items: [
+      { to: '/users', label: 'User management', icon: Users },
+    ],
+  },
+  {
+    title: 'RECORDS',
+    items: [
+      { to: '/audit-logs', label: 'My activity', icon: FileClock },
+    ],
+  },
+]
+
+const DISTRIBUTOR_NAV_GROUPS: NavGroup[] = [
+  {
+    title: 'OVERVIEW',
+    items: [
+      { to: '/dashboard', label: 'Dashboard', icon: LayoutGrid },
+    ],
+  },
+  {
+    title: 'DISTRIBUTE',
+    items: [
+      {
+        to: '/distributions',
+        label: 'Approved queue',
+        icon: Send,
+        badgeKey: 'approvedQueueCount',
+        match: (p, s) => p === '/distributions' && !s.includes('tab=all'),
+      },
+      {
+        to: '/distributions?tab=all',
+        label: 'Distributions',
+        icon: MapIcon,
+        match: (p, s) => p === '/distributions' && s.includes('tab=all'),
+      },
+    ],
+  },
+  {
+    title: 'RECORDS',
+    items: [
+      { to: '/audit-logs', label: 'My activity', icon: FileClock },
+    ],
+  },
+]
+
+function getGroupsForRole(role?: string): NavGroup[] {
+  if (role === 'curator') return CURATOR_NAV_GROUPS
+  if (role === 'finance') return FINANCE_NAV_GROUPS
+  if (role === 'distributor') return DISTRIBUTOR_NAV_GROUPS
+  if (role === 'admin') {
+    return ADMIN_NAV_GROUPS.map((g) => ({
+      ...g,
+      items: g.items.filter((item) => !['/reviews', '/settings', '/admin/legal-documents'].includes(item.to)),
+    })).filter((g) => g.items.length > 0)
+  }
+  return ADMIN_NAV_GROUPS
+}
+
+function getWorkspaceSubtitle(role?: string): string {
+  if (role === 'curator') return 'Curator workspace'
+  if (role === 'finance') return 'Finance workspace'
+  if (role === 'distributor') return 'Distributor workspace'
+  return 'Admin console'
+}
 
 const COLLAPSED_KEY = 'staff-sidebar-collapsed'
 const HINT_DURATION_MS = 2500
@@ -109,18 +218,14 @@ export function Sidebar() {
   const [hintTo, setHintTo] = useState<string | null>(null)
   const [counts, setCounts] = useState<SidebarCounts | null>(null)
   const navigate = useNavigate()
-  const { pathname } = useLocation()
+  const { pathname, search } = useLocation()
   const navRef = useRef<HTMLElement>(null)
   const hintTimer = useRef<ReturnType<typeof setTimeout>>()
   const anveshanScope = useAnveshanScope()
   const testerScope = useTesterScope()
 
-  const visibleGroups = NAV_GROUPS
-    .map((group) => ({
-      ...group,
-      items: group.items.filter((item) => item.roles.includes(user?.role as string)),
-    }))
-    .filter((group) => group.items.length > 0)
+  const visibleGroups = getGroupsForRole(user?.role)
+  const workspaceSubtitle = getWorkspaceSubtitle(user?.role)
 
   const visibleItems = visibleGroups.flatMap((g) => g.items)
 
@@ -222,7 +327,7 @@ export function Sidebar() {
                 AnnaDatha
               </p>
               <p className="text-[12px] font-normal leading-[1.25] text-[#8FAA99] mt-0.5">
-                Admin console
+                {workspaceSubtitle}
               </p>
             </div>
           )}
@@ -258,8 +363,9 @@ export function Sidebar() {
                   {group.title}
                 </p>
               )}
-              {group.items.map(({ to, label, icon: Icon, badgeKey }) => {
-                const badgeValue = badgeKey && counts ? counts[badgeKey] : 0
+              {group.items.map(({ to, label, icon: Icon, badgeKey, match }) => {
+                const badgeValue = badgeKey && counts ? Number(counts[badgeKey] ?? 0) : 0
+                const customActive = match ? match(pathname, search) : undefined
                 return (
                   <Tooltip key={to} open={hintTo === to}>
                     <TooltipTrigger asChild>
@@ -268,42 +374,46 @@ export function Sidebar() {
                           to={to}
                           title={collapsed ? label : undefined}
                           aria-label={collapsed ? label : undefined}
-                          className={({ isActive }) =>
-                            cn(
+                          className={({ isActive }) => {
+                            const active = customActive ?? isActive
+                            return cn(
                               'group relative flex items-center rounded-[10px] text-[13.5px] leading-[1.25] transition-colors',
                               collapsed ? 'justify-center p-2.5' : 'gap-[12px] px-3 py-[10.5px]',
-                              isActive
+                              active
                                 ? 'bg-[#1D4E39] font-semibold text-white'
                                 : 'font-normal text-[#C6D8CD] hover:bg-white/[0.06] hover:text-white',
                             )
-                          }
+                          }}
                         >
-                          {({ isActive }) => (
-                            <>
-                              {isActive && !collapsed && (
-                                <span
-                                  className="absolute -left-3 top-1/2 h-5 w-[3px] -translate-y-1/2 rounded-r-[2px] bg-[#F2B544]"
-                                  aria-hidden="true"
-                                />
-                              )}
-                              <Icon
-                                className={cn(
-                                  'h-[17px] w-[17px] shrink-0 stroke-[1.75]',
-                                  isActive ? 'text-white' : 'text-[#8FAA99] group-hover:text-white',
+                          {({ isActive }) => {
+                            const active = customActive ?? isActive
+                            return (
+                              <>
+                                {active && !collapsed && (
+                                  <span
+                                    className="absolute -left-3 top-1/2 h-5 w-[3px] -translate-y-1/2 rounded-r-[2px] bg-[#F2B544]"
+                                    aria-hidden="true"
+                                  />
                                 )}
-                              />
-                              {!collapsed && (
-                                <>
-                                  <span className="truncate">{label}</span>
-                                  {badgeValue > 0 && (
-                                    <span className="ml-auto inline-flex h-5 min-w-[26px] items-center justify-center rounded-full bg-[#F2B544] px-1.5 text-[11px] font-bold leading-none text-[#2B1D00] tabular-nums">
-                                      {badgeValue > 99 ? '99+' : badgeValue}
-                                    </span>
+                                <Icon
+                                  className={cn(
+                                    'h-[17px] w-[17px] shrink-0 stroke-[1.75]',
+                                    active ? 'text-white' : 'text-[#8FAA99] group-hover:text-white',
                                   )}
-                                </>
-                              )}
-                            </>
-                          )}
+                                />
+                                {!collapsed && (
+                                  <>
+                                    <span className="truncate">{label}</span>
+                                    {badgeValue > 0 && (
+                                      <span className="ml-auto inline-flex h-5 min-w-[26px] items-center justify-center rounded-full bg-[#F2B544] px-1.5 text-[11px] font-bold leading-none text-[#2B1D00] tabular-nums">
+                                        {badgeValue > 999 ? '999+' : badgeValue}
+                                      </span>
+                                    )}
+                                  </>
+                                )}
+                              </>
+                            )
+                          }}
                         </NavLink>
                       </div>
                     </TooltipTrigger>

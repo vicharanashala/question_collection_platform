@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { adminApi, lgdApi, getErrorMessage, type LgdState } from '@/api/client'
 import { useDebouncedValue } from '@/hooks/useDebouncedValue'
 import {
@@ -66,6 +67,12 @@ function shortDateTime(iso?: string | null): string {
 }
 
 export function WithdrawalsPage() {
+  const [searchParams] = useSearchParams()
+  const initialStatus = (searchParams.get('status') ?? '') as StatusTab
+  const validInitialStatus: StatusTab = ['pending', 'processing', 'completed', 'failed'].includes(initialStatus)
+    ? initialStatus
+    : ''
+
   const [items, setItems] = useState<Withdrawal[]>([])
   const [total, setTotal] = useState(0)
   const [summary, setSummary] = useState<WithdrawalsSummary | null>(null)
@@ -73,7 +80,7 @@ export function WithdrawalsPage() {
   const [page, setPage] = useState(1)
   const [loading, setLoading] = useState(true)
 
-  const [statusTab, setStatusTab] = useState<StatusTab>('')
+  const [statusTab, setStatusTab] = useState<StatusTab>(validInitialStatus)
   const [search, setSearch] = useState('')
   const [stateFilter, setStateFilter] = useState('')
   const [excludeTesters, setExcludeTesters] = useState(true)

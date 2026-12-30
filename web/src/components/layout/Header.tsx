@@ -11,8 +11,30 @@ interface HeaderProps {
   onOpenMobileNav?: () => void
 }
 
-function getPageHeaderMeta(pathname: string): { title: string; subtitle: string } {
+function getPageHeaderMeta(
+  pathname: string,
+  search: string,
+  role?: string,
+): { title: string; subtitle: string } {
   if (pathname === '/dashboard') {
+    if (role === 'curator') {
+      return {
+        title: 'Dashboard',
+        subtitle: 'Your review queue and submission trends.',
+      }
+    }
+    if (role === 'finance') {
+      return {
+        title: 'Financial overview',
+        subtitle: 'Rewards, wallet balances and payouts.',
+      }
+    }
+    if (role === 'distributor') {
+      return {
+        title: 'Distributor dashboard',
+        subtitle: 'Coverage of approved questions across India.',
+      }
+    }
     return {
       title: 'Dashboard',
       subtitle: 'Platform health across questions, users and payouts.',
@@ -49,6 +71,18 @@ function getPageHeaderMeta(pathname: string): { title: string; subtitle: string 
     }
   }
   if (pathname === '/distributions') {
+    if (role === 'distributor' && search.includes('tab=all')) {
+      return {
+        title: 'Distributions',
+        subtitle: 'Every question sent to a state, and whether it became an FAQ.',
+      }
+    }
+    if (role === 'distributor') {
+      return {
+        title: 'Approved queue',
+        subtitle: 'Distribute approved questions to one or more Indian states.',
+      }
+    }
     return {
       title: 'Distributions',
       subtitle: 'Distribute approved questions to one or more Indian states.',
@@ -91,6 +125,24 @@ function getPageHeaderMeta(pathname: string): { title: string; subtitle: string 
     }
   }
   if (pathname === '/audit-logs') {
+    if (role === 'curator') {
+      return {
+        title: 'My activity',
+        subtitle: 'Everything you have reviewed, newest first. Read only.',
+      }
+    }
+    if (role === 'finance') {
+      return {
+        title: 'My activity',
+        subtitle: 'Payouts and wallet changes you made, newest first. Read only.',
+      }
+    }
+    if (role === 'distributor') {
+      return {
+        title: 'My activity',
+        subtitle: 'Distributions you made, newest first. Read only.',
+      }
+    }
     return {
       title: 'Audit logs',
       subtitle: 'Every staff action on the platform, newest first. Read only.',
@@ -109,7 +161,7 @@ function getPageHeaderMeta(pathname: string): { title: string; subtitle: string 
 }
 
 export function Header({ onOpenMobileNav }: HeaderProps) {
-  const { pathname } = useLocation()
+  const { pathname, search } = useLocation()
   const { user } = useAuth()
   const { theme, toggleTheme } = useTheme()
   const { t } = useTranslation()
@@ -117,7 +169,7 @@ export function Header({ onOpenMobileNav }: HeaderProps) {
   const [logoutConfirmOpen, setLogoutConfirmOpen] = useState(false)
   const menuRef = useRef<HTMLDivElement>(null)
 
-  const { title, subtitle } = getPageHeaderMeta(pathname)
+  const { title, subtitle } = getPageHeaderMeta(pathname, search, user?.role)
   const initials = user ? getInitials(user.name || '', user.mobileNumber) : '?'
 
   useEffect(() => {
