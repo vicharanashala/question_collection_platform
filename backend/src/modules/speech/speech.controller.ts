@@ -11,6 +11,8 @@ import {
   HttpException,
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
+import { Throttle } from '@nestjs/throttler';
+import { RateLimit, RateLimitPreset } from '../../shared/database/cache/decorators/rate-limit.decorator';
 import { JwtAuthGuard } from '../../shared/middleware/guards/jwt-auth.guard';
 import { SarvamService } from './sarvam.service';
 import {
@@ -122,6 +124,8 @@ export class SpeechController {
    * segments and processes sequentially.
    */
   @Post('stt')
+  @Throttle({ default: { limit: 20, ttl: 60_000 } })
+  @RateLimitPreset('SPEECH', 'speech_stt')
   @HttpCode(HttpStatus.OK)
   @UseInterceptors(FileInterceptor('audio', { limits: { fileSize: 100 * 1024 * 1024 } }))
   async speechToText(
@@ -157,6 +161,8 @@ export class SpeechController {
    * File is streamed directly to Sarvam — never written to disk.
    */
   @Post('transcribe-chunk')
+  @Throttle({ default: { limit: 40, ttl: 60_000 } })
+  @RateLimit(30, 60, 'speech_transcribe_chunk')
   @HttpCode(HttpStatus.OK)
   @UseInterceptors(FileInterceptor('audio', { limits: { fileSize: 25 * 1024 * 1024, files: 1 } }))
   async transcribeChunk(
@@ -183,6 +189,8 @@ export class SpeechController {
    * Final transcription when user stops recording.
    */
   @Post('transcribe-final')
+  @Throttle({ default: { limit: 20, ttl: 60_000 } })
+  @RateLimitPreset('SPEECH', 'speech_transcribe_final')
   @HttpCode(HttpStatus.OK)
   @UseInterceptors(FileInterceptor('audio', { limits: { fileSize: 25 * 1024 * 1024, files: 1 } }))
   async transcribeFinal(
@@ -206,6 +214,8 @@ export class SpeechController {
   }
 
   @Post('translate')
+  @Throttle({ default: { limit: 30, ttl: 60_000 } })
+  @RateLimitPreset('SPEECH', 'speech_translate')
   @HttpCode(HttpStatus.OK)
   async translate(
     @Body() dto: TranslateDto,

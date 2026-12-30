@@ -18,6 +18,8 @@ import {
   RequestMeta,
 } from "../../shared/middleware/decorators/request-meta.decorator";
 import { CacheInvalidate } from "../../shared/database/cache/decorators/cache-invalidate.decorator";
+import { Throttle } from "@nestjs/throttler";
+import { RateLimitPreset } from "../../shared/database/cache/decorators/rate-limit.decorator";
 import {
   ActorType,
   AuditAction,
@@ -51,6 +53,8 @@ export class UserRoleController {
 
   /** Super admin: switch a user's role to admin, curator, distributor or finance. */
   @Patch(":id/role")
+  @Throttle({ default: { limit: 20, ttl: 60_000 } })
+  @RateLimitPreset("ADMIN_SENSITIVE", "admin_change_user_role")
   @HttpCode(HttpStatus.OK)
   @CacheInvalidate("user:*", "admin_user:*")
   async changeUserRole(

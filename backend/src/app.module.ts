@@ -41,6 +41,8 @@ import { JwtAuthGuard } from './shared/middleware/guards/jwt-auth.guard';
 import { ConsentGuard } from './shared/middleware/guards/consent.guard';
 import { HealthController } from './modules/health/health.controller';
 import { CacheModule } from './shared/database/cache/cache.module';
+import { RateLimitGuard } from './shared/database/cache/guards/rate-limit.guard';
+import { DistributedThrottlerStorage } from './shared/database/cache/throttler-storage.service';
 import { CacheInterceptor } from './shared/database/cache/interceptors/cache.interceptor';
 import { CacheInvalidationInterceptor } from './shared/database/cache/interceptors/cache-invalidation.interceptor';
 import { EndpointLoggerModule } from './shared/services/endpoint-logger/endpoint-logger.module';
@@ -62,19 +64,22 @@ import { DataRetentionModule } from './modules/data-retention/data-retention.mod
       envFilePath: ['.env'],
     }),
  
-    // Rate limiting — global throttle (disabled when THROTTLE_ENABLED=false, e.g. in dev)
+    // Rate limiting — global IP throttle backed by Redis/Mongo (disabled when THROTTLE_ENABLED=false)
     ...(process.env.THROTTLE_ENABLED !== 'false'
       ? [
           ThrottlerModule.forRootAsync({
-            imports: [ConfigModule],
-            inject: [ConfigService],
-            useFactory: (configService: ConfigService) => [
-              {
-                ttl: 60_000, // 1 minute window
-                limit: 100, // 100 requests per minute globally
-                name: 'default',
-              },
-            ],
+            imports: [CacheModule],
+            inject: [DistributedThrottlerStorage],
+            useFactory: (storage: DistributedThrottlerStorage) => ({
+              storage,
+              throttlers: [
+                {
+                  ttl: 60_000, // 1 minute window
+                  limit: 100, // 100 requests per minute per IP globally
+                  name: 'default',
+                },
+              ],
+            }),
           }),
         ]
       : []),
@@ -130,6 +135,15 @@ import { DataRetentionModule } from './modules/data-retention/data-retention.mod
       provide: APP_GUARD,
       useClass: ConsentGuard,
     },
+    // User/key-based rate-limit guard — runs after JwtAuthGuard so req.user.id is populated
+    ...(process.env.THROTTLE_ENABLED !== 'false'
+      ? [
+          {
+            provide: APP_GUARD,
+            useClass: RateLimitGuard,
+          },
+        ]
+      : []),
     // Global cache interceptors
     { provide: APP_INTERCEPTOR, useClass: CacheInterceptor },
     { provide: APP_INTERCEPTOR, useClass: CacheInvalidationInterceptor },

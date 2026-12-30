@@ -7,6 +7,8 @@ import { UserRole } from '../../shared/classes/enums';
 import { AgriEntitiesService } from './agri-entities.service';
 import { AnveshanSubmissionsOpenGuard } from '../user/guards/anveshan-submissions-open.guard';
 import { CacheInvalidate } from '../../shared/database/cache/decorators/cache-invalidate.decorator';
+import { Throttle } from '@nestjs/throttler';
+import { RateLimitPreset } from '../../shared/database/cache/decorators/rate-limit.decorator';
 import { UserFilterQueryDto, ListAgriEntitiesDto, SubmitAgriEntityDto, SubmitAgriEntityResponseDto } from './dto';
 
 interface AuthenticatedRequest extends Request {
@@ -62,6 +64,8 @@ export class AgriEntitiesController {
   @Get('export')
   @UseGuards(RolesGuard)
   @Roles(UserRole.SUPER_ADMIN, UserRole.ADMIN)
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
+  @RateLimitPreset('EXPORT', 'agri_entity_export')
   async exportAnveshan(@Query() dto: ListAgriEntitiesDto, @Req() req: AuthenticatedRequest, @Res() res: Response) {
     const file = await this.agriEntitiesService.exportAnveshanEntities(dto, req.user.role);
     res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
@@ -72,6 +76,8 @@ export class AgriEntitiesController {
   // POST /agri-entities — submit a crop, weed, pest or disease record.
   @Post()
   @UseGuards(AnveshanSubmissionsOpenGuard, RolesGuard)
+  @Throttle({ default: { limit: 20, ttl: 60_000 } })
+  @RateLimitPreset('SUBMISSION', 'agri_entity_submit')
   @HttpCode(HttpStatus.CREATED)
   @CacheInvalidate('anveshan_milestone*')
   async submit(

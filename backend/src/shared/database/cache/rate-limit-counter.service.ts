@@ -26,15 +26,23 @@ export class RateLimitCounterService {
     private readonly counterModel: Model<RateLimitCounterDocument>,
   ) {}
 
+  private shouldUseRedis(): boolean {
+    return this.redis.isEnabled() && !this.redis.isBypassed();
+  }
+
   // Records one request against the key and returns the resulting window state.
   async hit(key: string, windowSeconds: number): Promise<RateLimitHit> {
-    if (this.redis.isEnabled()) {
-      const count = await this.redis.incr(key);
-      if (count === 1) {
-        await this.redis.expire(key, windowSeconds);
+    if (this.shouldUseRedis()) {
+      try {
+        const count = await this.redis.incr(key);
+        if (count === 1) {
+          await this.redis.expire(key, windowSeconds);
+        }
+        const ttl = await this.redis.ttl(key);
+        return { count, ttlSeconds: ttl > 0 ? ttl : windowSeconds };
+      } catch {
+        // Fall through to MongoDB counter if Redis fails mid-flight
       }
-      const ttl = await this.redis.ttl(key);
-      return { count, ttlSeconds: ttl > 0 ? ttl : windowSeconds };
     }
 
     const now = new Date();
@@ -64,14 +72,18 @@ export class RateLimitCounterService {
 
   // Reads the current window without recording a request.
   async peek(key: string): Promise<RateLimitHit | null> {
-    if (this.redis.isEnabled()) {
-      const current = await this.redis.get(key);
-      if (current === null) return null;
-      const ttl = await this.redis.ttl(key);
-      return {
-        count: parseInt(current, 10) || 0,
-        ttlSeconds: ttl > 0 ? ttl : 0,
-      };
+    if (this.shouldUseRedis()) {
+      try {
+        const current = await this.redis.get(key);
+        if (current === null) return null;
+        const ttl = await this.redis.ttl(key);
+        return {
+          count: parseInt(current, 10) || 0,
+          ttlSeconds: ttl > 0 ? ttl : 0,
+        };
+      } catch {
+        // Fall through to MongoDB counter if Redis fails mid-flight
+      }
     }
 
     const existing = await this.counterModel.findOne({
@@ -87,9 +99,13 @@ export class RateLimitCounterService {
 
   // Clears the window for a key, e.g. after a successful verification.
   async reset(key: string): Promise<void> {
-    if (this.redis.isEnabled()) {
-      await this.redis.del(key);
-      return;
+    if (this.shouldUseRedis()) {
+      try {
+        await this.redis.del(key);
+        return;
+      } catch {
+        // Fall through to MongoDB counter if Redis fails mid-flight
+      }
     }
     await this.counterModel.deleteOne({ key });
   }

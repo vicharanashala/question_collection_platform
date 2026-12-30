@@ -10,6 +10,7 @@ import {
   UsePipes,
   ValidationPipe,
 } from '@nestjs/common';
+import { Throttle } from '@nestjs/throttler';
 import { Public } from '../../shared/middleware/decorators/public.decorator';
 import { Inject } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
@@ -98,6 +99,7 @@ export class RazorpayWebhookController {
   }
 
   @Post()
+  @Throttle({ default: { limit: 300, ttl: 60_000 } })
   @HttpCode(HttpStatus.OK)
   @UsePipes(new ValidationPipe({ forbidNonWhitelisted: false }))
   async handleWebhook(

@@ -15,6 +15,8 @@ import {
   PayloadTooLargeException,
 } from "@nestjs/common";
 import { FileInterceptor } from "@nestjs/platform-express";
+import { Throttle } from "@nestjs/throttler";
+import { RateLimitPreset } from "../../shared/database/cache/decorators/rate-limit.decorator";
 import { JwtAuthGuard } from "../../shared/middleware/guards/jwt-auth.guard";
 import { StorageService } from "./storage.service";
 import { AdminService } from "../admin/admin.service";
@@ -88,6 +90,8 @@ export class StorageController {
   ) {}
 
 @Post("upload")
+@Throttle({ default: { limit: 20, ttl: 60_000 } })
+@RateLimitPreset("UPLOAD", "storage_upload_image")
 @HttpCode(HttpStatus.OK)
 @UseInterceptors(FileInterceptor("file", GENERIC_IMAGE_UPLOAD_OPTIONS))
 async uploadFile(
@@ -112,6 +116,8 @@ async uploadFile(
 }
 
 @Post("upload/agri-entity-image")
+@Throttle({ default: { limit: 20, ttl: 60_000 } })
+@RateLimitPreset("UPLOAD", "storage_upload_agri_image")
 @HttpCode(HttpStatus.OK)
 @UseInterceptors(FileInterceptor("file", AGRI_ENTITY_UPLOAD_OPTIONS))
 async uploadAgriEntityImage(
@@ -147,6 +153,7 @@ async uploadAgriEntityImage(
    */
   @Public()
   @Get("media")
+  @Throttle({ default: { limit: 60, ttl: 60_000 } })
   async getMedia(
     @Query("o") objectName: string,
     @Query("e") expires: string,
@@ -246,6 +253,8 @@ async uploadAgriEntityImage(
    * response carries a time-limited signed URL minted from the returned storage URI.
    */
   @Post("upload/audio")
+  @Throttle({ default: { limit: 20, ttl: 60_000 } })
+  @RateLimitPreset("UPLOAD", "storage_upload_audio")
   @HttpCode(HttpStatus.OK)
   @UseInterceptors(FileInterceptor("file", { limits: { fileSize: MAX_AUDIO_SIZE_BYTES, files: 1 } }))
   async uploadAudio(
