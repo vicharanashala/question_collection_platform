@@ -29,7 +29,7 @@ import {
   AlertCircle,
   ExternalLink,
 } from "lucide-react";
-import markUrl from "@/assets/annadatha-mark-light.svg";
+import { BrandLogo } from "@/components/BrandLogo";
 import loginWavesUrl from "@/assets/login-waves.svg";
 import { LegalDocumentModal } from "@/components/ui/legal-document-modal";
 import { toast } from "sonner";
@@ -699,7 +699,7 @@ export function LoginPage() {
         />
         <div className="relative flex items-center justify-between">
           <div className="flex items-center gap-3">
-            <img src={markUrl} alt="" className="h-11 w-11" draggable={false} />
+            <BrandLogo className="h-11 w-11 shrink-0" />
             <span className={cn(FONT_HEADING, "text-xl font-bold")}>{t('app.name')}</span>
           </div>
           <ThemeToggle
@@ -728,7 +728,7 @@ export function LoginPage() {
         />
 
         <div className="relative flex items-center gap-3">
-          <img src={markUrl} alt="" className="h-11 w-11" draggable={false} />
+          <BrandLogo className="h-11 w-11 shrink-0" />
           <span className={cn(FONT_HEADING, "text-[22px] font-bold")}>{t('app.name')}</span>
         </div>
 

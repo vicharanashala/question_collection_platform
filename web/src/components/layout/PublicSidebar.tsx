@@ -21,7 +21,7 @@ import { ANVESHAN_TAGLINE, REWARD_TIERS } from "@/constants/public";
 import { useQuestionDraft } from "@/hooks/useQuestionDraft";
 import { useUnreadNotifications } from "@/hooks/useUnreadNotifications";
 import { canAccessPayments, showWalletNav, PAYMENT_ROUTES } from "@/utils/paymentAccess";
-import logoMark from "@/assets/annadatha-mark.svg";
+import { BrandLogo } from "@/components/BrandLogo";
 import { isPublicNavItemActive } from "./publicNavActive";
 
 interface NavItem {
@@ -104,7 +104,7 @@ export function PublicSidebar() {
     <aside className="flex h-full w-60 flex-col border-r border-border-subtle bg-white dark:bg-surface">
       {/* Brand */}
       <div className="flex items-center gap-2.5 px-4 pb-4 pt-5">
-        <img src={logoMark} alt="" className="h-8 w-8" draggable={false} />
+        <BrandLogo className="h-8 w-8 shrink-0" />
         <div className="min-w-0">
           <p className={cn("text-[19px] font-bold leading-tight text-foreground", FONT_HEADING)}>
             {t("app.name")}

@@ -27,7 +27,7 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
 } from 'lucide-react'
-import annadathaMarkLight from '@/assets/annadatha-mark-light.svg'
+import { BrandLogo } from '@/components/BrandLogo'
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
 import { SignOutDialog } from '@/components/SignOutDialog'
 
@@ -215,12 +215,7 @@ export function Sidebar() {
         )}
       >
         <div className="flex items-center gap-[10px] min-w-0">
-          <img
-            src={annadathaMarkLight}
-            alt="AnnaDatha"
-            draggable={false}
-            className="h-[34px] w-[34px] shrink-0 object-contain"
-          />
+          <BrandLogo className="h-[34px] w-[34px] shrink-0" />
           {!collapsed && (
             <div className="min-w-0">
               <p className="font-heading text-[17px] font-bold leading-[1.2] text-white tracking-[-0.01em]">
