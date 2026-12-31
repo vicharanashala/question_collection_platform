@@ -1,62 +1,78 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useMemo } from 'react'
 import { distributor, getErrorMessage } from '@/services/api'
-import { Button } from '@/components/atoms/button'
-import { Textarea } from '@/components/atoms/textarea'
-import { Label } from '@/components/atoms/label'
 import {
-  Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter,
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
 } from '@/components/atoms/dialog'
-import { Loader2 } from 'lucide-react'
+import { cn } from '@/lib/utils'
+import { Loader2, Search, Check, Send } from 'lucide-react'
 import { toast } from 'sonner'
 import type { Question } from '@/types'
-import { useTranslation } from 'react-i18next'
 
-interface AssignResult {
-  success: boolean
-  message: string
-  count: number
-  questionIds: string[]
-  reviewerResponse?: unknown
+interface AssignStatesDialogProps {
+  question?: Question
+  questions?: Question[]
+  onClose: () => void
+  onDone: () => void
 }
 
 export function AssignStatesDialog({
-  question, onClose, onDone,
-}: {
-  question: Question
-  onClose: () => void
-  onDone: () => void
-}) {
-  const { t } = useTranslation()
-  const [states, setStates] = useState<string[]>([])
+  question,
+  questions,
+  onClose,
+  onDone,
+}: AssignStatesDialogProps) {
+  const targets = useMemo(
+    () => (questions && questions.length > 0 ? questions : question ? [question] : []),
+    [question, questions],
+  )
+  const [selected, setSelected] = useState<string[]>([])
   const [indianStates, setIndianStates] = useState<string[]>([])
+  const [query, setQuery] = useState('')
   const [notes, setNotes] = useState('')
   const [submitting, setSubmitting] = useState(false)
-  const [result, setResult] = useState<AssignResult | null>(null)
 
   useEffect(() => {
-    distributor.listIndianStates()
-      .then((r) => setIndianStates(r.states))
+    distributor
+      .listIndianStates()
+      .then((r) => setIndianStates(r.states ?? []))
       .catch((e) => toast.error(getErrorMessage(e, 'Failed to load states.')))
   }, [])
 
-  const toggleState = (s: string) => {
-    setStates((prev) => prev.includes(s) ? prev.filter((x) => x !== s) : [...prev, s])
-  }
-  const selectAll = () => setStates(indianStates)
-  const clearAll = () => setStates([])
+  const filteredStates = useMemo(() => {
+    const q = query.trim().toLowerCase()
+    if (!q) return indianStates
+    return indianStates.filter((s) => s.toLowerCase().includes(q))
+  }, [indianStates, query])
 
-  const submit = async () => {
+  const toggleState = (s: string) => {
+    setSelected((prev) =>
+      prev.includes(s) ? prev.filter((x) => x !== s) : [...prev, s],
+    )
+  }
+
+  const selectAll = () => setSelected(indianStates)
+  const clearAll = () => setSelected([])
+
+  const submit = async (overrideStates?: string[]) => {
+    if (targets.length === 0) return
+    const targetStates = overrideStates ?? selected
     setSubmitting(true)
     try {
-      const r = await distributor.assignStates(question.id, { states, notes: notes || undefined })
-      setResult(r)
-      // The backend returns a local summary (`success`, `message`, `count`,
-      // `questionIds`) plus an optional `reviewerResponse` that carries the
-      // raw reviewer-API body (or is `undefined` when reviewer ingestion
-      // wasn't attempted or failed). The full `r` is surfaced in the
-      // success card below; the toast itself is intentionally neutral.
-      toast.success(t('assignStatesDialog.questionsMoved'))
-      setTimeout(onDone, 1500)
+      for (const q of targets) {
+        await distributor.assignStates(q.id, {
+          states: targetStates,
+          notes: notes.trim() || undefined,
+        })
+      }
+      toast.success(
+        targetStates.length === 0
+          ? `Moved ${targets.length} question${targets.length === 1 ? '' : 's'} to final`
+          : `Distributed ${targets.length} question${targets.length === 1 ? '' : 's'} to ${targetStates.length} state${targetStates.length === 1 ? '' : 's'}`,
+      )
+      onDone()
     } catch (e) {
       toast.error(getErrorMessage(e, 'Failed to assign states.'))
     } finally {
@@ -64,92 +80,150 @@ export function AssignStatesDialog({
     }
   }
 
+  const primary = targets[0]
+
   return (
-    <Dialog open onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className="min-w-[75vw] p-2">
-        <DialogHeader>
-          <DialogTitle>{t('assignStatesDialog.assignStatesToQuestion')}</DialogTitle>
-          <DialogDescription>
-            Pick the Indian states where this question should be distributed. You can
-            also submit with no states selected if the question is not state-specific.
-            The parent question status will flip to <em>{t('assignStatesDialog.movedToFinal')}</em>.
-          </DialogDescription>
+    <Dialog open onOpenChange={(o) => !o && !submitting && onClose()}>
+      <DialogContent className="max-w-3xl gap-0 overflow-hidden rounded-[18px] border border-[#DCE4DD] bg-white p-0">
+        <DialogHeader className="border-b border-[#E6EBE5] px-6 py-4">
+          <DialogTitle className="font-heading text-[18px] font-bold text-[#14201A]">
+            Assign states to question
+          </DialogTitle>
+          <p className="mt-1 text-[13px] text-[#55605A]">
+            {targets.length} approved question{targets.length === 1 ? '' : 's'} selected
+          </p>
         </DialogHeader>
 
-        <div className="space-y-3">
-          <div className="rounded-md border border-border bg-surface p-3 text-xs sm:text-xs sm:text-sm line-clamp-3">
-            {question.questionText}
-          </div>
+        <div className="space-y-4 px-6 py-5">
+          {/* Preview card */}
+          {primary && (
+            <div className="rounded-[12px] border border-[#E6EBE5] bg-[#F8F7F2] px-4 py-3 text-[13.5px] text-[#14201A]">
+              <p className="line-clamp-2 font-medium leading-snug">{primary.questionText}</p>
+              {targets.length > 1 && (
+                <p className="mt-1 text-[12px] font-semibold text-[#6B746E]">
+                  and {targets.length - 1} more
+                </p>
+              )}
+            </div>
+          )}
 
-          <div className="flex items-center justify-between">
-            <Label>{t('assignStatesDialog.indianStatesSelected', { length: states.length })}</Label>
-            <div className="flex gap-2">
-              <Button size="sm" variant="ghost" onClick={selectAll}>{t('dataTable.selectAll')}</Button>
-              <Button size="sm" variant="ghost" onClick={clearAll}>{t('dataTable.clear')}</Button>
+          {/* Header row + Search + Select all / Clear */}
+          <div className="flex flex-wrap items-center justify-between gap-2.5">
+            <p className="text-[13.5px] font-semibold text-[#14201A]">
+              Indian states ({selected.length} selected)
+            </p>
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="relative">
+                <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#6B746E]" />
+                <input
+                  type="search"
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                  placeholder="Find a state"
+                  className="h-8 w-[180px] rounded-[9px] border border-[#DCE4DD] bg-white pl-8 pr-2.5 text-[12.5px] text-[#14201A] placeholder:text-[#8B958F] focus:border-[#00552F] focus:outline-none focus:ring-1 focus:ring-[#00552F]"
+                />
+              </div>
+              <button
+                type="button"
+                onClick={selectAll}
+                className="text-[12.5px] font-semibold text-[#00552F] hover:underline px-1.5"
+              >
+                Select all
+              </button>
+              <button
+                type="button"
+                onClick={clearAll}
+                className="text-[12.5px] font-semibold text-[#55605A] hover:text-[#14201A] px-1.5"
+              >
+                Clear
+              </button>
             </div>
           </div>
 
-          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-1.5 max-h-64 overflow-auto rounded-md border border-border p-2">
-            {indianStates.map((s) => {
-              const selected = states.includes(s)
+          {/* 3-column state checkbox grid */}
+          <div className="grid max-h-[300px] grid-cols-1 gap-2 overflow-y-auto rounded-[12px] border border-[#E6EBE5] bg-[#FAFBF9] p-3 sm:grid-cols-2 md:grid-cols-3">
+            {filteredStates.map((s) => {
+              const isChecked = selected.includes(s)
               return (
                 <button
                   key={s}
                   type="button"
                   onClick={() => toggleState(s)}
-                  className={`text-left text-[11px] sm:text-[11px] sm:text-xs px-2 py-1.5 rounded-md border transition-colors ${
-                    selected
-                      ? 'border-primary bg-primary/10 text-foreground'
-                      : 'border-border hover:bg-surface'
-                  }`}
+                  className={cn(
+                    'flex items-center gap-2.5 rounded-[10px] border px-3 py-2 text-left text-[12.5px] font-medium transition-colors',
+                    isChecked
+                      ? 'border-[#00552F] bg-[#E8F4EC] text-[#00552F] font-semibold'
+                      : 'border-[#DCE4DD] bg-white text-[#14201A] hover:bg-[#F1F5EE]',
+                  )}
                 >
-                  {selected && <span className="mr-1">✓</span>}
-                  {s}
+                  <span
+                    className={cn(
+                      'flex h-4 w-4 shrink-0 items-center justify-center rounded-[4px] border',
+                      isChecked
+                        ? 'border-[#00552F] bg-[#00552F] text-white'
+                        : 'border-[#C4D6CA] bg-white',
+                    )}
+                  >
+                    {isChecked && <Check className="h-3 w-3 stroke-[3]" />}
+                  </span>
+                  <span className="leading-snug">{s}</span>
                 </button>
               )
             })}
+            {filteredStates.length === 0 && (
+              <p className="col-span-full py-6 text-center text-[13px] text-[#6B746E]">
+                No states match &ldquo;{query}&rdquo;.
+              </p>
+            )}
           </div>
 
+          {/* Notes */}
           <div>
-            <Label htmlFor="notes">{t('assignStatesDialog.notesOptional')}</Label>
-            <Textarea
-              id="notes"
+            <label htmlFor="assign-notes" className="block text-[13px] font-semibold text-[#14201A]">
+              Notes (optional)
+            </label>
+            <textarea
+              id="assign-notes"
               rows={2}
-              placeholder={t('assignStatesDialog.optionalNoteAboutThis')}
               value={notes}
               onChange={(e) => setNotes(e.target.value)}
+              placeholder="Optional note about this distribution..."
+              className="mt-1.5 w-full rounded-[10px] border border-[#DCE4DD] bg-white px-3.5 py-2.5 text-[13px] text-[#14201A] placeholder:text-[#8B958F] focus:border-[#00552F] focus:outline-none focus:ring-1 focus:ring-[#00552F]"
             />
           </div>
-
-          {result && (
-            <div className="rounded-md border border-green-200 bg-green-50 dark:bg-green-950/30 dark:border-green-900 p-3 text-[11px] sm:text-[11px] sm:text-xs">
-              <div className="font-medium text-green-700 dark:text-green-300">
-                {result.message}
-              </div>
-              {result.count > 0 && (
-                <div className="mt-1 text-green-700 dark:text-green-400">
-                  Inserted {result.count} new final_question row{result.count === 1 ? '' : 's'}.
-                </div>
-              )}
-              {result.count > 0 && result.reviewerResponse === undefined && (
-                <div className="mt-1 text-amber-700 dark:text-amber-400">{t('assignStatesDialog.noteReviewerIngestionDidn')}</div>
-              )}
-              {result.count > 0 && result.reviewerResponse !== undefined && (
-                <div className="mt-1 text-green-700 dark:text-green-400 opacity-75">{t('assignStatesDialog.reviewerIngestionAcknowledged')}</div>
-              )}
-            </div>
-          )}
         </div>
 
-        <DialogFooter className='mt-2'>
-          <Button variant="outline" onClick={onClose} disabled={submitting}>{t('common.cancel')}</Button>
-          <Button onClick={submit} disabled={submitting}>
-            {submitting && <Loader2 className="h-4 w-4 mr-1.5 animate-spin" />}
-            {states.length === 0
-              ? t('assignStatesDialog.moveToFinalNo')
-              : `Assign to ${states.length} state${states.length === 1 ? '' : 's'}`}
-          </Button>
-        </DialogFooter>
+        {/* Footer */}
+        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[#E6EBE5] bg-[#FAFBF9] px-6 py-4">
+          <button
+            type="button"
+            disabled={submitting}
+            onClick={() => submit([])}
+            className="h-9 rounded-[10px] border border-[#DCE4DD] bg-white px-3.5 text-[13px] font-semibold text-[#3F4943] hover:bg-[#F1F5EE] disabled:opacity-50"
+          >
+            Move to final (no states)
+          </button>
+
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              disabled={submitting}
+              onClick={onClose}
+              className="h-9 rounded-[10px] border border-[#DCE4DD] bg-white px-4 text-[13px] font-semibold text-[#14201A] hover:bg-[#F1F5EE] disabled:opacity-50"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              disabled={submitting || selected.length === 0}
+              onClick={() => submit()}
+              className="inline-flex h-9 items-center gap-2 rounded-[10px] bg-[#00552F] px-4 text-[13px] font-semibold text-white hover:bg-[#004425] disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              {submitting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-3.5 w-3.5" />}
+              Distribute to {selected.length} state{selected.length === 1 ? '' : 's'}
+            </button>
+          </div>
+        </div>
       </DialogContent>
     </Dialog>
   )

@@ -4,6 +4,13 @@ import { request } from '@/services/http'
 // ─── Reports API ────────────────────────────────────────────────────────────────
 
 export const reportsApi = {
+  getCounts: () =>
+    request<{ open: number; in_progress: number; resolved: number; closed: number }>(
+      "/reports/counts",
+      {},
+      false,
+    ),
+
   /** Submit a new report (any authenticated user) */
   create: (body: {
     title: string;

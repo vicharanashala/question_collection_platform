@@ -2,7 +2,6 @@ import type {
   AdminStats,
   ConfigItem,
   PaginatedResponse,
-  Question,
   Transaction,
   User,
   WalletSummary,
@@ -18,10 +17,21 @@ export interface UserStats {
   testers: number;
   anveshan: number;
   nonAnveshan: number;
+  activeToday?: number;
+  awaitingVerification?: number;
+  suspendedOrBanned?: number;
+  totalGrowthPercent?: number;
+  activeTodayGrowthPercent?: number;
 }
 
 export const adminApi = {
   getStats: () => request<AdminStats>("/admin/stats", {}, true),
+
+  getSidebarCounts: () =>
+    request<import("@/types").SidebarCounts>("/admin/sidebar-counts", {}, false),
+
+  getWithdrawalsSummary: () =>
+    request<import("@/types").WithdrawalsSummary>("/admin/withdrawals/summary", {}, false),
 
   getUsers: (params = {} as Record<string, string | number | undefined>) => {
     const p = Object.fromEntries(
@@ -52,11 +62,30 @@ export const adminApi = {
   },
 
   getUserDetail: (userId: string | undefined) =>
-    request<{
-      user: User;
-      questions: Question[];
-      paymentDetails: import("@/types").PaymentDetail[];
-    }>(`/admin/users/${userId}`, {}, false),
+    request<import("@/types").UserDetailResponse>(`/admin/users/${userId}`, {}, false),
+
+  updateUser: (
+    userId: string,
+    body: {
+      name?: string;
+      email?: string;
+      category?: string;
+      state?: string;
+      district?: string;
+      block?: string;
+      village?: string;
+      languagePreference?: string;
+      farmSize?: string;
+    },
+  ) =>
+    request<import("@/types").UserDetailResponse>(
+      `/admin/users/${userId}`,
+      {
+        method: "PATCH",
+        body: JSON.stringify(body),
+      },
+      false,
+    ).finally(() => invalidateCache("/admin/users")),
 
   getAnveshanUserDetail: (userId: string | undefined) =>
     request<import("@/types").AnveshanUserDetail>(
@@ -344,14 +373,8 @@ export const adminApi = {
       Object.entries(params).filter(([, v]) => v !== undefined),
     ) as Record<string, string>;
     const qs = new URLSearchParams(p).toString();
-    return request<{
-      totalPaidOut: number;
-      pendingWithdrawals: { count: number; amount: number };
-      completedWithdrawals: { count: number; amount: number };
-      failedWithdrawals: { count: number };
-      totalWalletBalance: number;
-      today: { payoutCount: number; payoutAmount: number };
-      dailyPayoutTrend: { date: string; count: number; amount: number }[];
-    }>(`/admin/analytics/financial-summary${qs ? `?${qs}` : ""}`);
+    return request<import("@/types").FinancialSummaryResponse>(
+      `/admin/analytics/financial-summary${qs ? `?${qs}` : ""}`,
+    );
   },
 };

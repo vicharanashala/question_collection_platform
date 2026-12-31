@@ -1,472 +1,431 @@
-import { useState, useEffect, useCallback, useRef } from 'react'
-import { useLocation, useNavigate } from 'react-router-dom'
+import { useState, useEffect, useCallback } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { adminApi, getErrorMessage } from '@/services/api'
-import { Button } from '@/components/atoms/button'
-import { Input } from '@/components/atoms/input'
-import { Badge } from '@/components/atoms/badge'
-import { Card, CardContent } from '@/components/atoms/card'
-import { cn, formatINRFull } from '@/lib/utils'
-import { WalletDetailModal } from '@/features/wallets/components/WalletDetailModal'
-import {
-  Wallet, Search, RefreshCw, X, TrendingUp,
-  TrendingDown, Eye,
-} from 'lucide-react'
-import { toast } from 'sonner'
-import type { WalletScopeFilters, WalletSummary, WalletTotals } from '@/types'
+import { useAuth } from '@/stores/AuthContext'
+import { useDebouncedValue } from '@/hooks/ui/useDebouncedValue'
+import { AdminPagination, formatShortDate } from '@/components/admin/AdminUi'
 import { ExportMenu } from '@/shared/components/ExportMenu'
-import { TesterFilter, type TesterFilterValue } from '@/components/user/TesterFilter'
-import { TesterTag } from '@/components/user/TesterTag'
+import { WalletDetailModal } from '@/features/wallets/components/WalletDetailModal'
+import { cn, formatINR, formatNumber } from '@/lib/utils'
+import { Search } from 'lucide-react'
+import { toast } from 'sonner'
 import type { ExportColumn } from '@/lib/exportData'
-import { useTesterScope } from '@/stores/testerMode'
-import { useTranslation } from 'react-i18next'
+import type { WalletSummary, WalletTotals } from '@/types'
 
 const WALLET_EXPORT_COLUMNS: ExportColumn<WalletSummary>[] = [
   { header: 'Name', value: (w) => w.user.name },
   { header: 'Mobile', value: (w) => w.user.mobileNumber },
-  { header: 'Tester', value: (w) => (w.user.isTester ? 'TRUE' : 'FALSE') },
   { header: 'State', value: (w) => w.user.state },
-  { header: 'Category', value: (w) => w.user.category },
-  { header: 'Status', value: (w) => w.user.verificationStatus },
   { header: 'Balance (INR)', value: (w) => Number(w.balance) },
   { header: 'Total Earned (INR)', value: (w) => Number(w.totalEarned) },
   { header: 'Total Withdrawn (INR)', value: (w) => Number(w.totalWithdrawn) },
 ]
 
-type FilterChipKey = 'search' | 'state' | 'user' | 'tester' | 'anveshan'
-
-interface FilterChip {
-  key: FilterChipKey
-  label: string
-  /** True when the filter belongs to this page; header mode filters are changed from the header. */
-  removable: boolean
+function initials(name?: string | null, mobile?: string | null): string {
+  const src = (name || mobile || 'U').trim()
+  const parts = src.split(/\s+/)
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase()
+  return `${parts[0][0]}${parts[1][0]}`.toUpperCase()
 }
-
-const SCOPE_LABELS: Record<'only' | 'exclude', { tester: string; anveshan: string }> = {
-  only: { tester: 'Testers only', anveshan: 'Anveshan users only' },
-  exclude: { tester: 'Testers excluded', anveshan: 'Anveshan users excluded' },
-}
-
-// Chips for the filters the server reports it applied to the totals.
-function buildFilterChips(filters: WalletScopeFilters, testerFromHeader: boolean): FilterChip[] {
-  const chips: FilterChip[] = []
-  if (filters.search) chips.push({ key: 'search', label: `Search: "${filters.search}"`, removable: true })
-  if (filters.state) chips.push({ key: 'state', label: `State: ${filters.state}`, removable: false })
-  if (filters.userId) chips.push({ key: 'user', label: `User: ${filters.userId}`, removable: false })
-  if (filters.tester) {
-    const label = SCOPE_LABELS[filters.tester].tester
-    chips.push({ key: 'tester', label: testerFromHeader ? `Mode: ${label}` : label, removable: !testerFromHeader })
-  }
-  if (filters.anveshanScope) {
-    chips.push({ key: 'anveshan', label: `Mode: ${SCOPE_LABELS[filters.anveshanScope].anveshan}`, removable: false })
-  }
-  return chips
-}
-
-interface AppliedFilterChipsProps {
-  chips: FilterChip[]
-  onRemove: (key: FilterChipKey) => void
-  onClearAll: () => void
-}
-
-function AppliedFilterChips({ chips, onRemove, onClearAll }: AppliedFilterChipsProps) {
-  if (chips.length === 0) return null
-  const hasRemovable = chips.some((chip) => chip.removable)
-  return (
-    <div className="flex flex-wrap items-center gap-2" aria-label="Applied filters">
-      <span className="text-xs text-muted-foreground">Filtered by:</span>
-      {chips.map((chip) => (
-        <Badge
-          key={chip.key}
-          variant="secondary"
-          className="gap-1 text-[11px] sm:text-xs"
-          title={chip.removable ? undefined : 'Change this from the mode selector in the header'}
-        >
-          {chip.label}
-          {chip.removable && (
-            <button
-              type="button"
-              onClick={() => onRemove(chip.key)}
-              className="rounded-full hover:text-foreground"
-              aria-label={`Remove filter ${chip.label}`}
-            >
-              <X className="h-3 w-3" />
-            </button>
-          )}
-        </Badge>
-      ))}
-      {hasRemovable && (
-        <Button type="button" variant="ghost" size="sm" className="h-6 px-2 text-xs" onClick={onClearAll}>
-          Clear filters
-        </Button>
-      )}
-    </div>
-  )
-}
-
-function StatValue({ value, className }: { value: number | undefined; className: string }) {
-  if (value === undefined) {
-    return <span className="mt-1 block h-8 w-28 rounded bg-muted animate-pulse" aria-label="Loading" />
-  }
-  return <p className={cn('mt-1 text-xl sm:text-2xl font-extrabold tabular-nums', className)}>₹{formatINRFull(value)}</p>
-}
-
-// ─── Main Wallets Page ───────────────────────────────────────────────────────
 
 export function WalletsPage() {
-  const { t } = useTranslation()
+  const [searchParams] = useSearchParams()
+  const { user: currentUser } = useAuth()
+  const isSuperAdmin = currentUser?.role === 'super_admin'
+
   const [wallets, setWallets] = useState<WalletSummary[]>([])
   const [total, setTotal] = useState(0)
   const [totals, setTotals] = useState<WalletTotals | null>(null)
-  const latestTotalsRequest = useRef(0)
-  const testerFromHeader = useTesterScope() !== 'all'
   const [page, setPage] = useState(1)
   const [loading, setLoading] = useState(true)
-  const [refreshing, setRefreshing] = useState(false)
-  const [searchQuery, setSearchQuery] = useState('')
-  const [searchInput, setSearchInput] = useState('')
+  const [search, setSearch] = useState('')
+
+  // Right-side adjust balance panel
+  const [selectedWallet, setSelectedWallet] = useState<WalletSummary | null>(null)
+  const [adjustType, setAdjustType] = useState<'credit' | 'debit'>('credit')
+  const [amount, setAmount] = useState('')
+  const [reason, setReason] = useState('')
+  const [adjusting, setAdjusting] = useState(false)
+
+  // Detail modal
   const [detailWallet, setDetailWallet] = useState<WalletSummary | null>(null)
-  const [detailOpen, setDetailOpen] = useState(false)
 
-  const limit = 30
-  const [testerFilter, setTesterFilter] = useState<TesterFilterValue>('')
+  const limit = 7
+  const debouncedSearch = useDebouncedValue(search, 350)
+  const targetUserId = searchParams.get('userId') ?? ''
 
-  const location = useLocation()
-  const navigate = useNavigate()
-  const [pendingOpenUserId, setPendingOpenUserId] = useState<string | null>(null)
+  const loadTotals = useCallback(() => {
+    adminApi
+      .getWalletsSummary({ search: debouncedSearch || undefined })
+      .then(setTotals)
+      .catch(() => { /* ignore */ })
+  }, [debouncedSearch])
 
-  // Pick up openUserId passed from notification click
-  useEffect(() => {
-    const userId = (location.state as { openUserId?: string } | null)?.openUserId
-    if (userId) {
-      setPendingOpenUserId(userId)
-      // Clear state so a refresh doesn't re-open
-      window.history.replaceState({}, '')
-    }
-  }, [])
-
-  // Totals cover every wallet matching the filters, so they are fetched once per filter change, not per page.
-  const fetchTotals = useCallback(async (search: string, tester: TesterFilterValue) => {
-    const requestId = ++latestTotalsRequest.current
-    setTotals(null)
-    try {
-      const res = await adminApi.getWalletsSummary({ search: search || undefined, tester: tester || undefined })
-      if (requestId === latestTotalsRequest.current) setTotals(res)
-    } catch (e) {
-      toast.error(getErrorMessage(e, 'Failed to load wallet totals'))
-    }
-  }, [])
-
-  const fetchWallets = useCallback(async (pageNum = 1, search = searchQuery, tester = testerFilter) => {
+  const loadWallets = useCallback(() => {
     setLoading(true)
-    if (pageNum === 1) void fetchTotals(search, tester)
-    try {
-      const params: Record<string, string | number> = { page: pageNum, limit }
-      if (search) params.search = search
-      if (tester) params.tester = tester
-      const res = await adminApi.getWallets(params)
-      setWallets(pageNum === 1 ? res.items : (prev) => [...prev, ...res.items])
-      setTotal(res.total)
-      setPage(pageNum)
-
-      // Auto-open the wallet modal if a user was passed in from notifications
-      if (pendingOpenUserId) {
-        const target = res.items.find((w: WalletSummary) => w.userId === pendingOpenUserId)
-        if (target) {
-          setDetailWallet(target)
-          setDetailOpen(true)
-          setPendingOpenUserId(null)
-        }
-      }
-    } catch (e) {
-      toast.error(getErrorMessage(e, 'Failed to load wallets'))
-    } finally {
-      setLoading(false)
-      setRefreshing(false)
-    }
-  }, [searchQuery, testerFilter, fetchTotals])
+    adminApi
+      .getWallets({
+        page,
+        limit,
+        search: debouncedSearch || undefined,
+      })
+      .then((res) => {
+        setWallets(res.items)
+        setTotal(res.total)
+        setSelectedWallet((prev) => {
+          if (targetUserId) {
+            const match = res.items.find((w) => w.userId === targetUserId)
+            if (match) return match
+          }
+          if (prev) {
+            const refreshed = res.items.find((w) => w.userId === prev.userId)
+            if (refreshed) return refreshed
+          }
+          return res.items[0] ?? null
+        })
+      })
+      .catch((e) => toast.error(getErrorMessage(e, 'Failed to load wallets')))
+      .finally(() => setLoading(false))
+  }, [page, debouncedSearch, targetUserId])
 
   useEffect(() => {
-    fetchWallets(1, searchQuery)
-  }, [])
+    loadTotals()
+  }, [loadTotals])
 
-  async function onRefresh() {
-    setRefreshing(true)
-    await fetchWallets(1, searchQuery)
+  useEffect(() => {
+    loadWallets()
+  }, [loadWallets])
+
+  const handleAdjust = async () => {
+    if (!selectedWallet || !isSuperAdmin) return
+    const num = Number(amount)
+    if (!Number.isFinite(num) || num <= 0) {
+      toast.error('Enter a valid positive amount')
+      return
+    }
+    if (!reason.trim()) {
+      toast.error('Please enter a reason for the audit log')
+      return
+    }
+    const signed = adjustType === 'debit' ? -num : num
+    setAdjusting(true)
+    try {
+      await adminApi.adjustWallet(selectedWallet.userId, {
+        amount: signed,
+        reason: reason.trim(),
+      })
+      toast.success(
+        adjustType === 'credit'
+          ? `Credited ₹${num} to ${selectedWallet.user.name}`
+          : `Debited ₹${num} from ${selectedWallet.user.name}`,
+      )
+      setAmount('')
+      setReason('')
+      loadWallets()
+      loadTotals()
+    } catch (e) {
+      toast.error(getErrorMessage(e, 'Adjustment failed'))
+    } finally {
+      setAdjusting(false)
+    }
   }
 
-  function handleSearch(e: React.FormEvent) {
-    e.preventDefault()
-    setSearchQuery(searchInput)
-    setPage(1)
-    setWallets([])
-    fetchWallets(1, searchInput)
-  }
-
-  function openDetail(wallet: WalletSummary) {
-    setDetailWallet(wallet)
-    setDetailOpen(true)
-  }
-
-  function closeDetail() {
-    setDetailOpen(false)
-    // Refresh to pick up any balance changes
-    fetchWallets(1, searchQuery)
-    setDetailWallet(null)
-  }
-
-  function clearSearch() {
-    setSearchInput('')
-    setSearchQuery('')
-    setPage(1)
-    setWallets([])
-    fetchWallets(1, '')
-  }
-
-  function changeTesterFilter(value: TesterFilterValue) {
-    setTesterFilter(value)
-    setPage(1)
-    setWallets([])
-    fetchWallets(1, searchQuery, value)
-  }
-
-  function clearPageFilters() {
-    setSearchInput('')
-    setSearchQuery('')
-    setTesterFilter('')
-    setPage(1)
-    setWallets([])
-    fetchWallets(1, '', '')
-  }
-
-  function removeFilter(key: FilterChipKey) {
-    if (key === 'search') clearSearch()
-    if (key === 'tester') changeTesterFilter('')
-  }
-
-  const filterChips = totals ? buildFilterChips(totals.appliedFilters, testerFromHeader) : []
-  const scopeCaption = totals
-    ? `Across ${totals.isFiltered ? '' : 'all '}${totals.totalWallets.toLocaleString('en-IN')}${totals.isFiltered ? ' filtered' : ''} wallet${totals.totalWallets === 1 ? '' : 's'}`
-    : t('walletsPage.acrossAllWallets')
+  const totalPages = Math.max(1, Math.ceil(total / limit))
+  const parsedAmount = Number(amount)
+  const displayAmount = Number.isFinite(parsedAmount) && parsedAmount > 0 ? parsedAmount : 0
 
   return (
     <div className="space-y-5">
-      {/* Header */}
-      <div className="flex items-start justify-between flex-wrap gap-4">
-        <div>
-          <h2 className="text-xl sm:text-2xl font-extrabold text-foreground flex items-center gap-2">
-            <Wallet className="h-6 w-6" />
-            {t('walletsPage.walletManagement')}
-          </h2>
-          <p className="text-xs sm:text-xs sm:text-sm text-muted-foreground mt-1">
-            {total.toLocaleString('en-IN')} wallet{total !== 1 ? 's' : ''} total
+      {/* 4 KPI cards */}
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        <div className="rounded-[14px] border border-[#DCE4DD] bg-white px-5 py-4">
+          <p className="text-[13px] text-[#55605A]">Total balance held</p>
+          <p className="font-heading mt-1.5 text-[28px] font-bold text-[#14201A] tabular-nums">
+            {totals ? `₹${formatINR(totals.totalBalance)}` : '—'}
+          </p>
+          <p className="mt-1.5 text-[12px] text-[#6B746E]">
+            {totals ? `${formatNumber(totals.totalWallets)} wallets` : 'Loading…'}
           </p>
         </div>
-        <div className="flex items-center gap-2">
-          <ExportMenu
-            name="wallets"
-            columns={WALLET_EXPORT_COLUMNS}
-            disabled={total === 0}
-            fetchPage={(page, limit) => adminApi.getWallets({ page, limit, search: searchQuery || undefined, tester: testerFilter || undefined })}
-          />
-          <Button variant="outline" size="sm" onClick={onRefresh} disabled={refreshing}>
-            <RefreshCw className={`h-4 w-4 mr-1.5 ${refreshing ? 'animate-spin' : ''}`} />
-            {t('common.refresh')}
-          </Button>
+        <div className="rounded-[14px] border border-[#DCE4DD] bg-white px-5 py-4">
+          <p className="text-[13px] text-[#55605A]">Rewards credited (30d)</p>
+          <p className="font-heading mt-1.5 text-[28px] font-bold text-[#14201A] tabular-nums">
+            {totals ? `₹${formatINR(totals.rewardsCredited30d ?? 0)}` : '—'}
+          </p>
+          <p className="mt-1.5 text-[12px] font-semibold text-[#00552F]">
+            All-time ₹{formatINR(totals?.totalDistributed ?? 0)}
+          </p>
+        </div>
+        <div className="rounded-[14px] border border-[#DCE4DD] bg-white px-5 py-4">
+          <p className="text-[13px] text-[#55605A]">Withdrawn (30d)</p>
+          <p className="font-heading mt-1.5 text-[28px] font-bold text-[#14201A] tabular-nums">
+            {totals ? `₹${formatINR(totals.withdrawn30d ?? 0)}` : '—'}
+          </p>
+          <p className="mt-1.5 text-[12px] text-[#6B746E]">
+            All-time ₹{formatINR(totals?.totalWithdrawn ?? 0)}
+          </p>
+        </div>
+        <div className="rounded-[14px] border border-[#DCE4DD] bg-white px-5 py-4">
+          <p className="text-[13px] text-[#55605A]">Manual adjustments (30d)</p>
+          <p className="font-heading mt-1.5 text-[28px] font-bold text-[#14201A] tabular-nums">
+            {totals ? `₹${formatINR(Math.abs(totals.manualAdjustments30dAmount ?? 0))}` : '—'}
+          </p>
+          <p className="mt-1.5 text-[12px] text-[#6B746E]">
+            {totals?.manualAdjustments30dCount ?? 0} adjustment{(totals?.manualAdjustments30dCount ?? 0) === 1 ? '' : 's'}
+          </p>
         </div>
       </div>
 
-      <AppliedFilterChips chips={filterChips} onRemove={removeFilter} onClearAll={clearPageFilters} />
-
-      {/* Summary stat cards */}
-      <div className="grid gap-4 md:grid-cols-3">
-        <Card className="shadow-xs">
-          <CardContent className="p-5">
-            <div className="flex items-start justify-between">
-              <div>
-                <p className="text-xs sm:text-xs sm:text-sm text-text-secondary">{t('walletsPage.totalDistributed')}</p>
-                <StatValue value={totals?.totalDistributed} className="text-success" />
-                <p className="text-[11px] sm:text-[11px] sm:text-xs text-text-tertiary mt-1">{scopeCaption}</p>
-              </div>
-              <div className="h-10 w-10 rounded-xl bg-success/10 flex items-center justify-center">
-                <TrendingUp className="h-5 w-5 text-success" />
-              </div>
+      {/* Main 2-column Split */}
+      <div className="grid grid-cols-1 items-start gap-5 xl:grid-cols-[minmax(0,1fr)_336px]">
+        {/* Left: Wallets table */}
+        <div className="overflow-hidden rounded-[14px] border border-[#DCE4DD] bg-white">
+          <div className="flex flex-wrap items-center justify-between gap-2.5 px-5 py-4">
+            <div className="relative w-full min-w-[200px] sm:w-[260px]">
+              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#6B746E]" />
+              <input
+                type="search"
+                value={search}
+                onChange={(e) => { setSearch(e.target.value); setPage(1) }}
+                placeholder="Search by name or mobile..."
+                className="h-9 w-full rounded-[10px] border border-[#DCE4DD] bg-white pl-9 pr-3 text-[13px] text-[#14201A] placeholder:text-[#8B958F] focus:border-[#00552F] focus:outline-none focus:ring-1 focus:ring-[#00552F]"
+              />
             </div>
-          </CardContent>
-        </Card>
-
-        <Card className="shadow-xs">
-          <CardContent className="p-5">
-            <div className="flex items-start justify-between">
-              <div>
-                <p className="text-xs sm:text-xs sm:text-sm text-text-secondary">{t('walletsPage.totalWithdrawn')}</p>
-                <StatValue value={totals?.totalWithdrawn} className="text-destructive" />
-                <p className="text-[11px] sm:text-[11px] sm:text-xs text-text-tertiary mt-1">Completed withdrawal payouts</p>
-              </div>
-              <div className="h-10 w-10 rounded-xl bg-destructive/10 flex items-center justify-center">
-                <TrendingDown className="h-5 w-5 text-destructive" />
-              </div>
-            </div>
-          </CardContent>
-        </Card>
-
-        <Card className="shadow-xs">
-          <CardContent className="p-5">
-            <div className="flex items-start justify-between">
-              <div>
-                <p className="text-xs sm:text-xs sm:text-sm text-text-secondary">{t('walletsPage.activeBalance')}</p>
-                <StatValue value={totals?.totalBalance} className="text-primary" />
-                <p className="text-[11px] sm:text-[11px] sm:text-xs text-text-tertiary mt-1">{t('walletsPage.availableInWallets')}</p>
-              </div>
-              <div className="h-10 w-10 rounded-xl bg-primary/10 flex items-center justify-center">
-                <Wallet className="h-5 w-5 text-primary" />
-              </div>
-            </div>
-          </CardContent>
-        </Card>
-      </div>
-
-      {/* Search bar */}
-      <form onSubmit={handleSearch} className="flex gap-2">
-        <div className="relative flex-1">
-          <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-text-tertiary" />
-          <Input
-            placeholder={t('walletsPage.searchByNameOr')}
-            value={searchInput}
-            onChange={(e) => setSearchInput(e.target.value)}
-            className="pl-9"
-          />
-        </div>
-        <div className="w-44 shrink-0">
-          <TesterFilter
-            value={testerFilter}
-            onChange={changeTesterFilter}
-          />
-        </div>
-        <Button type="submit" size="sm">{t('common.search')}</Button>
-        {searchQuery && (
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            onClick={clearSearch}
-          >
-            <X className="h-4 w-4 mr-1" />
-            {t('dataTable.clear')}
-          </Button>
-        )}
-      </form>
-
-      {/* Wallets table */}
-      <div className="rounded-lg border bg-card shadow-sm overflow-hidden">
-        <div className="overflow-x-auto">
-          <table className="w-full text-xs sm:text-xs sm:text-sm">
-            <thead>
-              <tr className="border-b bg-muted/50">
-                <th className="text-left px-4 py-3 font-semibold text-muted-foreground">{t('roles.user')}</th>
-                <th className="text-left px-4 py-3 font-semibold text-muted-foreground">{t('profile.completion.fieldCategory')}</th>
-                <th className="text-right px-4 py-3 font-semibold text-muted-foreground">{t('admin.balance')}</th>
-                <th className="text-right px-4 py-3 font-semibold text-muted-foreground">{t('home.totalEarned')}</th>
-                <th className="text-right px-4 py-3 font-semibold text-muted-foreground">{t('admin.withdrawn')}</th>
-                <th className="text-center px-4 py-3 font-semibold text-muted-foreground">{t('submissions.status')}</th>
-                <th className="text-center px-4 py-3 font-semibold text-muted-foreground">{t('profile.actions')}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {loading && wallets.length === 0 ? (
-                Array.from({ length: 8 }).map((_, i) => (
-                  <tr key={i} className="border-b">
-                    {Array.from({ length: 7 }).map((_, j) => (
-                      <td key={j} className="px-4 py-3"><div className="h-4 bg-muted rounded animate-pulse w-24" /></td>
-                    ))}
-                  </tr>
-                ))
-              ) : wallets.length === 0 ? (
-                <tr>
-                  <td colSpan={7} className="text-center py-12 text-muted-foreground">
-                    {searchQuery ? t('walletsPage.noWalletsMatchYour') : t('walletsPage.noWalletsFound')}
-                  </td>
-                </tr>
-              ) : (
-                wallets.map((wallet) => (
-                  <tr key={wallet.id} className="border-b hover:bg-muted/30 transition-colors">
-                    <td className="px-4 py-3">
-                      <button
-                          type="button"
-                          className="font-medium text-primary hover:underline text-left"
-                          onClick={() => navigate(`/users/${wallet.user.id}`)}
-                        >
-                          {wallet.user.name}
-                        </button>
-                      {wallet.user.isTester && <span className="ml-2 align-middle"><TesterTag /></span>}
-                      <p className="text-[11px] sm:text-[11px] sm:text-xs text-muted-foreground">{wallet.user.mobileNumber} · {wallet.user.state}</p>
-                    </td>
-                    <td className="px-4 py-3">
-                      <Badge variant="secondary" className="text-[11px] sm:text-[11px] sm:text-xs">{wallet.user.category}</Badge>
-                    </td>
-                    <td className="px-4 py-3 text-right font-bold text-foreground tabular-nums">
-                      ₹{formatINRFull(Number(wallet.balance))}
-                    </td>
-                    <td className="px-4 py-3 text-right text-success tabular-nums">
-                      ₹{formatINRFull(Number(wallet.totalEarned))}
-                    </td>
-                    <td className="px-4 py-3 text-right text-destructive tabular-nums">
-                      ₹{formatINRFull(Number(wallet.totalWithdrawn))}
-                    </td>
-                    <td className="px-4 py-3 text-center">
-                      <Badge className={cn(
-                        'text-[11px] sm:text-[11px] sm:text-xs capitalize',
-                        wallet.user.verificationStatus === 'verified' ? 'bg-success text-white' :
-                        wallet.user.verificationStatus === 'pending' ? 'bg-warning text-white' :
-                        wallet.user.verificationStatus === 'suspended' || wallet.user.verificationStatus === 'banned' ? 'bg-destructive text-white' :
-                        'bg-muted text-muted-foreground',
-                      )}>
-                        {wallet.user.verificationStatus}
-                      </Badge>
-                    </td>
-                    <td className="px-4 py-3 text-center">
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        className="h-7 px-2 text-primary hover:text-primary"
-                        onClick={() => openDetail(wallet)}
-                      >
-                        <Eye className="h-4 w-4 mr-1" />
-                        {t('admin.view')}
-                      </Button>
-                    </td>
-                  </tr>
-                ))
-              )}
-            </tbody>
-          </table>
-        </div>
-
-        {/* Load more */}
-        {total > limit && (
-          <div className="flex items-center justify-center px-4 py-3 border-t bg-muted/30">
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => fetchWallets(page + 1, searchQuery)}
-              disabled={loading}
-            >
-              {loading ? t('leaderboard.loading') : `Load More (${total - wallets.length} remaining)`}
-            </Button>
+            <ExportMenu
+              name="wallets"
+              columns={WALLET_EXPORT_COLUMNS}
+              disabled={total === 0}
+              fetchPage={(p, l) => adminApi.getWallets({ page: p, limit: l, search: debouncedSearch || undefined })}
+            />
           </div>
-        )}
+
+          <div className="overflow-x-auto border-t border-[#EEF1EC]">
+            <table className="w-full border-collapse text-[13.5px]">
+              <thead>
+                <tr className="border-b border-[#E6EBE5]">
+                  <th className="px-5 py-3 text-left text-[11px] font-semibold uppercase tracking-[0.06em] text-[#6B746E]">
+                    User
+                  </th>
+                  <th className="px-4 py-3 text-right text-[11px] font-semibold uppercase tracking-[0.06em] text-[#6B746E]">
+                    Balance
+                  </th>
+                  <th className="px-4 py-3 text-right text-[11px] font-semibold uppercase tracking-[0.06em] text-[#6B746E]">
+                    Earned
+                  </th>
+                  <th className="px-4 py-3 text-right text-[11px] font-semibold uppercase tracking-[0.06em] text-[#6B746E]">
+                    Withdrawn
+                  </th>
+                  <th className="px-5 py-3 text-right text-[11px] font-semibold uppercase tracking-[0.06em] text-[#6B746E]">
+                    Joined
+                  </th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#EEF1EC]">
+                {loading ? (
+                  Array.from({ length: limit }).map((_, i) => (
+                    <tr key={i}>
+                      {Array.from({ length: 5 }).map((__, j) => (
+                        <td key={j} className="px-4 py-4">
+                          <div className="h-4 w-20 animate-pulse rounded bg-[#EDF1EB]" />
+                        </td>
+                      ))}
+                    </tr>
+                  ))
+                ) : wallets.length === 0 ? (
+                  <tr>
+                    <td colSpan={5} className="px-5 py-12 text-center text-[#6B746E]">
+                      No wallets found.
+                    </td>
+                  </tr>
+                ) : (
+                  wallets.map((w) => {
+                    const active = selectedWallet?.userId === w.userId
+                    return (
+                      <tr
+                        key={w.id}
+                        onClick={() => setSelectedWallet(w)}
+                        onDoubleClick={() => setDetailWallet(w)}
+                        className={cn(
+                          'cursor-pointer transition-colors hover:bg-[#FAFBF9]',
+                          active && 'bg-[#F2F7F3]',
+                        )}
+                      >
+                        <td className="px-5 py-3.5">
+                          <div className="flex items-center gap-3">
+                            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#F1F5EE] text-[12px] font-bold text-[#14201A]">
+                              {initials(w.user.name, w.user.mobileNumber)}
+                            </div>
+                            <div className="min-w-0">
+                              <p className="truncate font-semibold text-[#14201A]">
+                                {w.user.name || '—'}
+                              </p>
+                              <p className="truncate text-[12px] text-[#6B746E]">
+                                {w.user.mobileNumber}
+                              </p>
+                            </div>
+                          </div>
+                        </td>
+                        <td className="px-4 py-3.5 text-right font-bold text-[#14201A] tabular-nums">
+                          ₹{Number(w.balance).toFixed(2)}
+                        </td>
+                        <td className="px-4 py-3.5 text-right text-[#3F4943] tabular-nums">
+                          ₹{formatNumber(Number(w.totalEarned))}
+                        </td>
+                        <td className="px-4 py-3.5 text-right text-[#3F4943] tabular-nums">
+                          ₹{formatNumber(Number(w.totalWithdrawn))}
+                        </td>
+                        <td className="whitespace-nowrap px-5 py-3.5 text-right text-[12.5px] text-[#55605A]">
+                          {formatShortDate(w.user.createdAt)}
+                        </td>
+                      </tr>
+                    )
+                  })
+                )}
+              </tbody>
+            </table>
+          </div>
+
+          <AdminPagination
+            page={page}
+            totalPages={totalPages}
+            total={total}
+            limit={limit}
+            onPageChange={setPage}
+          />
+        </div>
+
+        {/* Right: Adjust Balance Panel */}
+        <div className="rounded-[16px] border border-[#DCE4DD] bg-white p-5 xl:sticky xl:top-0">
+          <h3 className="font-heading text-[16px] font-bold text-[#14201A] mb-4">
+            Adjust balance
+          </h3>
+
+          {!selectedWallet ? (
+            <p className="py-10 text-center text-[13px] text-[#6B746E]">
+              Select a wallet row to view balance and make an adjustment.
+            </p>
+          ) : (
+            <>
+              <div className="flex items-center gap-3 mb-4">
+                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#F1F5EE] text-[12px] font-bold text-[#14201A]">
+                  {initials(selectedWallet.user.name, selectedWallet.user.mobileNumber)}
+                </div>
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-[14px] font-semibold text-[#14201A]">
+                    {selectedWallet.user.name}
+                  </p>
+                  <p className="truncate text-[12px] text-[#6B746E]">
+                    {selectedWallet.user.mobileNumber}
+                  </p>
+                </div>
+              </div>
+
+              <div className="mb-4 flex items-center justify-between rounded-[11px] bg-[#F1F5EE] px-4 py-3">
+                <span className="text-[12.5px] text-[#55605A]">Current balance</span>
+                <span className="font-heading text-[16px] font-bold text-[#14201A] tabular-nums">
+                  ₹{Number(selectedWallet.balance).toFixed(2)}
+                </span>
+              </div>
+
+              <p className="mb-1.5 text-[12px] font-semibold text-[#14201A]">Type</p>
+              <div className="grid grid-cols-2 gap-2 mb-4">
+                <button
+                  type="button"
+                  onClick={() => setAdjustType('credit')}
+                  className={cn(
+                    'h-9 rounded-[9px] border text-[13px] font-semibold transition-colors',
+                    adjustType === 'credit'
+                      ? 'border-[#00552F] bg-[#E6F4EC] text-[#00552F]'
+                      : 'border-[#DCE4DD] bg-white text-[#3F4943] hover:bg-[#F8F7F2]',
+                  )}
+                >
+                  Credit
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setAdjustType('debit')}
+                  className={cn(
+                    'h-9 rounded-[9px] border text-[13px] font-semibold transition-colors',
+                    adjustType === 'debit'
+                      ? 'border-[#A3221B] bg-[#FCEAE8] text-[#A3221B]'
+                      : 'border-[#DCE4DD] bg-white text-[#3F4943] hover:bg-[#F8F7F2]',
+                  )}
+                >
+                  Debit
+                </button>
+              </div>
+
+              <label className="mb-1.5 block text-[12px] font-semibold text-[#14201A]">
+                Amount (₹)
+              </label>
+              <input
+                type="number"
+                min="1"
+                step="1"
+                value={amount}
+                onChange={(e) => setAmount(e.target.value)}
+                placeholder="20"
+                disabled={!isSuperAdmin}
+                className="mb-4 h-9 w-full rounded-[9px] border border-[#DCE4DD] bg-white px-3 text-[13.5px] text-[#14201A] placeholder:text-[#8B958F] focus:border-[#00552F] focus:outline-none focus:ring-1 focus:ring-[#00552F] disabled:opacity-60"
+              />
+
+              <label className="mb-1.5 block text-[12px] font-semibold text-[#14201A]">
+                Reason <span className="font-normal text-[#6B746E]">(shown in audit log)</span>
+              </label>
+              <textarea
+                rows={3}
+                value={reason}
+                onChange={(e) => setReason(e.target.value)}
+                placeholder="Bonus for Anveshan field visit…"
+                disabled={!isSuperAdmin}
+                className="mb-3 w-full resize-none rounded-[9px] border border-[#DCE4DD] bg-white px-3 py-2 text-[13px] text-[#14201A] placeholder:text-[#8B958F] focus:border-[#00552F] focus:outline-none focus:ring-1 focus:ring-[#00552F] disabled:opacity-60"
+              />
+
+              <p className="mb-4 text-[11.5px] text-[#6B746E]">
+                Adjustments over ₹500 need a second super admin to approve.
+              </p>
+
+              <button
+                type="button"
+                onClick={handleAdjust}
+                disabled={!isSuperAdmin || adjusting || displayAmount <= 0}
+                className={cn(
+                  'h-10 w-full rounded-[10px] text-[13.5px] font-semibold text-white transition-colors disabled:opacity-50',
+                  adjustType === 'credit'
+                    ? 'bg-[#00552F] hover:bg-[#004425]'
+                    : 'bg-[#A3221B] hover:bg-[#8A1C16]',
+                )}
+              >
+                {adjusting
+                  ? 'Processing…'
+                  : adjustType === 'credit'
+                    ? `Credit ₹${displayAmount} to wallet`
+                    : `Debit ₹${displayAmount} from wallet`}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setDetailWallet(selectedWallet)}
+                className="mt-2.5 h-9 w-full rounded-[10px] border border-[#DCE4DD] bg-white text-[13px] font-semibold text-[#14201A] hover:bg-[#F1F5EE]"
+              >
+                View transaction history
+              </button>
+            </>
+          )}
+        </div>
       </div>
 
-      {/* Wallet detail modal — shared component */}
       {detailWallet && (
         <WalletDetailModal
+          open={!!detailWallet}
           userId={detailWallet.userId}
-          open={detailOpen}
-          onClose={closeDetail}
-          summary={detailWallet}
+          onClose={() => {
+            setDetailWallet(null)
+            loadWallets()
+            loadTotals()
+          }}
         />
       )}
     </div>
   )
 }
-
-export default WalletsPage

@@ -1,446 +1,367 @@
-import { useState, useEffect, useCallback } from "react";
-import {
-  TesterFilter,
-  type TesterFilterValue,
-} from "@/components/user/TesterFilter";
-import { TesterTag } from "@/components/user/TesterTag";
-import { useNavigate } from "react-router-dom";
-import { reportsApi, getErrorMessage } from "@/services/api";
-import { Badge } from "@/components/atoms/badge";
-import { Button } from "@/components/atoms/button";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/atoms/select";
-import { formatDateTime } from "@/lib/utils";
-import { ChevronLeft, ChevronRight, Eye, Flag } from "lucide-react";
-import { toast } from "sonner";
-import type { Report } from "@/types";
-import { useTranslation } from "react-i18next";
-import { ExportMenu } from "@/shared/components/ExportMenu";
-import { ExportColumn, exportDateTime } from "@/lib/exportData";
+import { useState, useEffect, useCallback } from 'react'
+import { reportsApi, getErrorMessage } from '@/services/api'
+import { StatusPill, TagPill, formatShortDate } from '@/components/admin/AdminUi'
+import { cn, formatNumber } from '@/lib/utils'
+import { Search, Check, Send } from 'lucide-react'
+import { toast } from 'sonner'
+import type { Report } from '@/types'
 
-const STATUS_OPTIONS = [
-  { value: "", label: "All Statuses" },
-  { value: "open", label: "Open" },
-  { value: "in_progress", label: "In Progress" },
-  { value: "resolved", label: "Resolved" },
-  { value: "closed", label: "Closed" },
-];
-
-const CATEGORY_OPTIONS = [
-  { value: "", label: "All Categories" },
-  { value: "bug", label: "Bug" },
-  { value: "payout_issue", label: "Payout Issue" },
-  { value: "question_issue", label: "Question Issue" },
-  { value: "abuse", label: "Abuse" },
-  { value: "feature_request", label: "Feature Request" },
-  { value: "other", label: "Other" },
-];
-
-const PRIORITY_OPTIONS = [
-  { value: "", label: "All Priorities" },
-  { value: "low", label: "Low" },
-  { value: "medium", label: "Medium" },
-  { value: "high", label: "High" },
-  { value: "urgent", label: "Urgent" },
-];
-
-const CATEGORY_COLORS: Record<string, string> = {
-  bug: "bg-destructive text-white",
-  payout_issue: "bg-warning text-white",
-  question_issue: "bg-amber-500 text-white",
-  abuse: "bg-black text-white",
-  feature_request: "bg-success text-white",
-  other: "bg-surface-variant text-text",
-};
-
-const PRIORITY_COLORS: Record<string, string> = {
-  low: "bg-surface-variant text-text",
-  medium: "bg-warning text-white",
-  high: "bg-orange-500 text-white",
-  urgent: "bg-destructive text-white",
-};
-
-const STATUS_COLORS: Record<string, string> = {
-  open: "bg-blue-500 text-white",
-  in_progress: "bg-warning text-white",
-  resolved: "bg-success text-white",
-  closed: "bg-surface-variant text-text",
-};
+type StatusTab = 'open' | 'in_progress' | 'resolved'
 
 const CATEGORY_LABELS: Record<string, string> = {
-  bug: "Bug",
-  payout_issue: "Payout Issue",
-  question_issue: "Question Issue",
-  abuse: "Abuse",
-  feature_request: "Feature Request",
-  other: "Other",
-};
+  bug: 'App bug',
+  payout_issue: 'Wallet',
+  question_issue: 'Questions',
+  abuse: 'Abuse',
+  feature_request: 'Feature',
+  other: 'Other',
+}
 
-const REPORTS_EXPORT_COLUMN: ExportColumn<Report>[] = [
-  { header: "Id", value: (report) => report.id },
-  { header: "Title", value: (report) => report.title },
-  { header: "Reporter Name", value: (report) => report.user?.name },
-  { header: "Reporter Number", value: (report) => report.user?.mobileNumber },
-  { header: "Category", value: (report) => report.category },
-  { header: "Priority", value: (report) => report.priority },
-  {
-    header: "Status",
-    value: (report) =>
-      STATUS_OPTIONS.find((option) => option.value === report.status)?.label ??
-      report.status,
-  },
-  { header: "Created At", value: (report) => exportDateTime(report.createdAt) },
-];
+function initials(name?: string | null): string {
+  const src = (name || 'U').trim()
+  const parts = src.split(/\s+/)
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase()
+  return `${parts[0][0]}${parts[1][0]}`.toUpperCase()
+}
+
+function reportStatusPill(status: string) {
+  if (status === 'resolved' || status === 'closed') {
+    return <StatusPill variant="approved" label="Resolved" />
+  }
+  if (status === 'in_progress') {
+    return <StatusPill variant="pending" label="In progress" />
+  }
+  return <StatusPill variant="pending" label="Open" />
+}
+
+function shortDateTime(iso?: string | null): string {
+  if (!iso) return '—'
+  const d = new Date(iso)
+  if (Number.isNaN(d.getTime())) return '—'
+  return d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short' }) + ', ' +
+    d.toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit', hour12: true })
+}
 
 export default function ReportsPage() {
-  const { t } = useTranslation();
-  const navigate = useNavigate();
-  const [items, setItems] = useState<Report[]>([]);
-  const [total, setTotal] = useState(0);
-  const [page, setPage] = useState(1);
-  const [pages, setPages] = useState(1);
-  const [loading, setLoading] = useState(false);
+  const [statusTab, setStatusTab] = useState<StatusTab>('open')
+  const [counts, setCounts] = useState({ open: 0, in_progress: 0, resolved: 0, closed: 0 })
+  const [items, setItems] = useState<Report[]>([])
+  const [loading, setLoading] = useState(true)
+  const [search, setSearch] = useState('')
 
-  const [statusFilter, setStatusFilter] = useState("");
-  const [categoryFilter, setCategoryFilter] = useState("");
-  const [priorityFilter, setPriorityFilter] = useState("");
-  const [testerFilter, setTesterFilter] = useState<TesterFilterValue>("");
+  const [selectedId, setSelectedId] = useState<string | null>(null)
+  const [detail, setDetail] = useState<Report | null>(null)
+  const [detailLoading, setDetailLoading] = useState(false)
+  const [replyText, setReplyText] = useState('')
+  const [sending, setSending] = useState(false)
+  const [updatingStatus, setUpdatingStatus] = useState(false)
 
-  const [updatingPriorityId, setUpdatingPriorityId] = useState<string | null>(
-    null,
-  );
+  const loadCounts = useCallback(() => {
+    reportsApi.getCounts().then(setCounts).catch(() => { /* ignore */ })
+  }, [])
 
-  const handlePriorityChange = async (reportId: string, priority: string) => {
-    setUpdatingPriorityId(reportId);
-    try {
-      await reportsApi.updatePriority(reportId, priority);
-      setItems((prev) =>
-        prev.map((r) =>
-          r.id === reportId
-            ? { ...r, priority: priority as Report["priority"] }
-            : r,
-        ),
-      );
-      toast.success(t("reportDetailPage.priorityUpdated"));
-    } catch (e) {
-      toast.error(getErrorMessage(e, "Failed to update priority"));
-    } finally {
-      setUpdatingPriorityId(null);
-    }
-  };
-
-  const limit = 20;
-
-  const fetchReports = useCallback(async () => {
-    setLoading(true);
-    try {
-      const res = await reportsApi.list({
-        status: statusFilter || undefined,
-        category: categoryFilter || undefined,
-        priority: priorityFilter || undefined,
-        tester: testerFilter || undefined,
-        page,
-        limit,
-      });
-      setItems(res.items);
-      setTotal(res.total);
-      setPages(res.pages);
-    } catch (e) {
-      toast.error(getErrorMessage(e, "Failed to load reports"));
-    } finally {
-      setLoading(false);
-    }
-  }, [page, statusFilter, categoryFilter, priorityFilter, testerFilter]);
+  const loadList = useCallback(() => {
+    setLoading(true)
+    reportsApi
+      .list({ status: statusTab, page: 1, limit: 40 })
+      .then((res) => {
+        setItems(res.items)
+        setSelectedId((prev) => {
+          if (prev && res.items.some((r) => r.id === prev)) return prev
+          return res.items[0]?.id ?? null
+        })
+      })
+      .catch((e) => toast.error(getErrorMessage(e, 'Failed to load reports')))
+      .finally(() => setLoading(false))
+  }, [statusTab])
 
   useEffect(() => {
-    fetchReports();
-  }, [fetchReports]);
+    loadCounts()
+  }, [loadCounts])
 
-  // Reset to page 1 when filters change
   useEffect(() => {
-    setPage(1);
-  }, [statusFilter, categoryFilter, priorityFilter, testerFilter]);
+    loadList()
+  }, [loadList])
+
+  useEffect(() => {
+    if (!selectedId) {
+      setDetail(null)
+      return
+    }
+    let cancelled = false
+    setDetailLoading(true)
+    reportsApi
+      .get(selectedId)
+      .then((res) => { if (!cancelled) setDetail(res) })
+      .catch(() => { if (!cancelled) setDetail(null) })
+      .finally(() => { if (!cancelled) setDetailLoading(false) })
+    return () => { cancelled = true }
+  }, [selectedId])
+
+  const filteredItems = search.trim()
+    ? items.filter((r) => {
+        const q = search.toLowerCase()
+        return (
+          r.title?.toLowerCase().includes(q) ||
+          r.user?.name?.toLowerCase().includes(q) ||
+          r.id?.toLowerCase().includes(q)
+        )
+      })
+    : items
+
+  const handleMarkResolved = async () => {
+    if (!detail) return
+    const nextStatus = detail.status === 'resolved' || detail.status === 'closed' ? 'open' : 'resolved'
+    setUpdatingStatus(true)
+    try {
+      await reportsApi.updateStatus(detail.id, nextStatus)
+      toast.success(nextStatus === 'resolved' ? 'Ticket marked resolved' : 'Ticket reopened')
+      loadCounts()
+      loadList()
+      const refreshed = await reportsApi.get(detail.id)
+      setDetail(refreshed)
+    } catch (e) {
+      toast.error(getErrorMessage(e, 'Failed to update status'))
+    } finally {
+      setUpdatingStatus(false)
+    }
+  }
+
+  const handleSendReply = async () => {
+    if (!detail || !replyText.trim()) return
+    setSending(true)
+    try {
+      await reportsApi.addReply(detail.id, replyText.trim())
+      setReplyText('')
+      toast.success('Reply sent to user')
+      const refreshed = await reportsApi.get(detail.id)
+      setDetail(refreshed)
+    } catch (e) {
+      toast.error(getErrorMessage(e, 'Failed to send reply'))
+    } finally {
+      setSending(false)
+    }
+  }
+
+  const tabs: { key: StatusTab; label: string; count: number }[] = [
+    { key: 'open', label: 'Open', count: counts.open },
+    { key: 'in_progress', label: 'In progress', count: counts.in_progress },
+    { key: 'resolved', label: 'Resolved', count: counts.resolved },
+  ]
+
+  const isResolved = detail?.status === 'resolved' || detail?.status === 'closed'
 
   return (
-    <div className="flex flex-col h-full">
-      {/* Page header */}
-      <div className="flex items-center justify-between px-6 py-4 border-b border-border">
-        <div className="flex items-center gap-3">
-          <Flag className="h-5 w-5 text-muted-foreground" />
-          <h1 className="text-base sm:text-base sm:text-lg font-semibold">
-            {t("nav.reports")}
-          </h1>
-          <Badge variant="secondary">{t("reportsPage.total", { total })}</Badge>
+    <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-[348px_minmax(0,1fr)]">
+      {/* Left Column: Status Tabs + Search + Ticket Cards */}
+      <div className="space-y-3">
+        <div className="inline-flex w-full items-center rounded-[11px] bg-[#ECEBE3] p-1 gap-0.5">
+          {tabs.map((tab) => (
+            <button
+              key={tab.key}
+              type="button"
+              onClick={() => setStatusTab(tab.key)}
+              className={cn(
+                'flex flex-1 items-center justify-center gap-1.5 rounded-[8px] px-2.5 py-1.5 text-[12.5px] transition-all',
+                statusTab === tab.key
+                  ? 'bg-white font-semibold text-[#14201A] shadow-[0_1px_2px_rgba(0,0,0,0.06)]'
+                  : 'font-medium text-[#55605A] hover:text-[#14201A]',
+              )}
+            >
+              <span>{tab.label}</span>
+              <span className="text-[11.5px] tabular-nums text-[#6B746E]">
+                {formatNumber(tab.count)}
+              </span>
+            </button>
+          ))}
         </div>
-        <ExportMenu
-          name="reports"
-          columns={REPORTS_EXPORT_COLUMN}
-          disabled={total === 0}
-          fetchPage={(page, limit) =>
-            reportsApi.list({
-              status: statusFilter || undefined,
-              category: categoryFilter || undefined,
-              priority: priorityFilter || undefined,
-              tester: testerFilter || undefined,
-              page,
-              limit,
+
+        <div className="relative">
+          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#6B746E]" />
+          <input
+            type="search"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Search reports"
+            className="h-9 w-full rounded-[10px] border border-[#DCE4DD] bg-white pl-9 pr-3 text-[13px] text-[#14201A] placeholder:text-[#8B958F] focus:border-[#00552F] focus:outline-none focus:ring-1 focus:ring-[#00552F]"
+          />
+        </div>
+
+        <div className="max-h-[calc(100vh-250px)] space-y-2.5 overflow-y-auto pr-0.5">
+          {loading ? (
+            Array.from({ length: 4 }).map((_, i) => (
+              <div key={i} className="h-[88px] animate-pulse rounded-[13px] border border-[#DCE4DD] bg-white" />
+            ))
+          ) : filteredItems.length === 0 ? (
+            <div className="rounded-[13px] border border-[#DCE4DD] bg-white px-4 py-10 text-center text-[13px] text-[#6B746E]">
+              No {statusTab.replace('_', ' ')} reports.
+            </div>
+          ) : (
+            filteredItems.map((r) => {
+              const active = selectedId === r.id
+              return (
+                <button
+                  key={r.id}
+                  type="button"
+                  onClick={() => setSelectedId(r.id)}
+                  className={cn(
+                    'w-full rounded-[13px] border p-3.5 text-left transition-all',
+                    active
+                      ? 'border-[#00552F] bg-[#EAF2EC]'
+                      : 'border-[#E2E7E1] bg-white hover:border-[#C4D6CA]',
+                  )}
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <p className="line-clamp-2 text-[13.5px] font-bold text-[#14201A] leading-snug">
+                      {r.title}
+                    </p>
+                    {reportStatusPill(r.status)}
+                  </div>
+                  <div className="mt-2.5 flex items-center gap-2 text-[11.5px] text-[#6B746E]">
+                    <TagPill className="text-[11px] bg-white/80">
+                      {CATEGORY_LABELS[r.category] ?? r.category}
+                    </TagPill>
+                    <span className="truncate">
+                      {r.user?.name || 'User'} · #{r.id.slice(-4).toUpperCase()}
+                    </span>
+                  </div>
+                </button>
+              )
             })
-          }
-        />
+          )}
+        </div>
       </div>
 
-      {/* Filter bar */}
-      <div className="flex items-center gap-3 px-6 py-3 border-b border-border bg-surface">
-        <Select
-          value={statusFilter}
-          onValueChange={(v) => {
-            setStatusFilter(v);
-            setPage(1);
-          }}
-        >
-          <SelectTrigger className="w-44">
-            <SelectValue placeholder={t("reportsPage.allStatuses")} />
-          </SelectTrigger>
-          <SelectContent>
-            {STATUS_OPTIONS.map((o) => (
-              <SelectItem key={o.value} value={o.value}>
-                {o.label}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
+      {/* Right Column: Ticket Detail & Reply Desk */}
+      <div className="rounded-[16px] border border-[#DCE4DD] bg-white p-6">
+        {detailLoading ? (
+          <div className="h-[360px] animate-pulse rounded-xl bg-[#F4F6F3]" />
+        ) : !detail ? (
+          <p className="py-20 text-center text-[13.5px] text-[#6B746E]">
+            Select a ticket from the left to view details and reply.
+          </p>
+        ) : (
+          <div className="space-y-5">
+            {/* Header row */}
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <p className="text-[12px] text-[#6B746E]">
+                  #T-{detail.id.slice(-4).toUpperCase()} · {CATEGORY_LABELS[detail.category] ?? detail.category} · submitted {formatShortDate(detail.createdAt)}
+                </p>
+                <h2 className="font-heading mt-1 text-[20px] font-bold text-[#14201A]">
+                  {detail.title}
+                </h2>
+              </div>
+              <button
+                type="button"
+                onClick={handleMarkResolved}
+                disabled={updatingStatus}
+                className={cn(
+                  'inline-flex h-9 items-center gap-1.5 rounded-[10px] border px-3.5 text-[13px] font-semibold transition-colors disabled:opacity-50',
+                  isResolved
+                    ? 'border-[#DCE4DD] bg-white text-[#14201A] hover:bg-[#F1F5EE]'
+                    : 'border-[#DCE4DD] bg-white text-[#14201A] hover:bg-[#E6F4EC] hover:border-[#00552F] hover:text-[#00552F]',
+                )}
+              >
+                <Check className="h-4 w-4" />
+                {isResolved ? 'Reopen ticket' : 'Mark resolved'}
+              </button>
+            </div>
 
-        <Select
-          value={categoryFilter}
-          onValueChange={(v) => {
-            setCategoryFilter(v);
-            setPage(1);
-          }}
-        >
-          <SelectTrigger className="w-48">
-            <SelectValue placeholder={t("submissions.allCategories")} />
-          </SelectTrigger>
-          <SelectContent>
-            {CATEGORY_OPTIONS.map((o) => (
-              <SelectItem key={o.value} value={o.value}>
-                {o.label}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
+            {/* Reporter strip */}
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-[12px] bg-[#F4F3EC] px-4 py-3">
+              <div className="flex items-center gap-3">
+                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-white text-[12px] font-bold text-[#14201A]">
+                  {initials(detail.user?.name)}
+                </div>
+                <div>
+                  <p className="text-[13.5px] font-semibold text-[#14201A]">
+                    {detail.user?.name || 'User'}
+                  </p>
+                  <p className="text-[12px] text-[#6B746E]">
+                    {detail.user?.mobileNumber || '—'}
+                  </p>
+                </div>
+              </div>
+              {detail.relatedEntityId && (
+                <p className="text-[12px] text-[#55605A]">
+                  Ref: <span className="font-semibold text-[#00552F] capitalize">{detail.relatedEntityType} · #{detail.relatedEntityId.slice(-6)}</span>
+                </p>
+              )}
+            </div>
 
-        <Select
-          value={priorityFilter}
-          onValueChange={(v) => {
-            setPriorityFilter(v);
-            setPage(1);
-          }}
-        >
-          <SelectTrigger className="w-40">
-            <SelectValue placeholder={t("reportsPage.allPriorities")} />
-          </SelectTrigger>
-          <SelectContent>
-            {PRIORITY_OPTIONS.map((o) => (
-              <SelectItem key={o.value} value={o.value}>
-                {o.label}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
+            {/* Conversation Thread */}
+            <div className="space-y-3">
+              {/* Original report message */}
+              <div className="flex items-start gap-3">
+                <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#F2B544] text-[11px] font-bold text-[#2B1D00]">
+                  {initials(detail.user?.name)}
+                </div>
+                <div className="flex-1 rounded-[12px] border border-[#E6EBE5] bg-[#FAFBF9] px-4 py-3">
+                  <div className="flex items-center justify-between gap-2 mb-1">
+                    <span className="text-[13px] font-semibold text-[#14201A]">
+                      {detail.user?.name || 'User'}
+                    </span>
+                    <span className="text-[11.5px] text-[#6B746E]">
+                      {shortDateTime(detail.createdAt)}
+                    </span>
+                  </div>
+                  <p className="text-[13.5px] leading-relaxed text-[#3F4943] whitespace-pre-wrap">
+                    {detail.description}
+                  </p>
+                </div>
+              </div>
 
-        <div className="w-44">
-          <TesterFilter value={testerFilter} onChange={setTesterFilter} />
-        </div>
+              {/* Replies */}
+              {(detail.replies ?? []).map((reply) => (
+                <div key={reply.id} className="flex items-start gap-3">
+                  <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#0C3D28] text-[11px] font-bold text-white">
+                    {initials(reply.admin?.name || 'AD')}
+                  </div>
+                  <div className="flex-1 rounded-[12px] border border-[#E6EBE5] bg-white px-4 py-3">
+                    <div className="flex items-center justify-between gap-2 mb-1">
+                      <span className="text-[13px] font-semibold text-[#14201A]">
+                        {reply.admin?.name || 'Support team'}
+                      </span>
+                      <span className="text-[11.5px] text-[#6B746E]">
+                        {shortDateTime(reply.createdAt)}
+                      </span>
+                    </div>
+                    <p className="text-[13.5px] leading-relaxed text-[#3F4943] whitespace-pre-wrap">
+                      {reply.message}
+                    </p>
+                  </div>
+                </div>
+              ))}
+            </div>
 
-        {(statusFilter || categoryFilter || priorityFilter || testerFilter) && (
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={() => {
-              setStatusFilter("");
-              setCategoryFilter("");
-              setPriorityFilter("");
-              setTesterFilter("");
-            }}
-          >
-            {t("wallet.clearFilters")}
-          </Button>
+            {/* Reply Composer */}
+            <div className="border-t border-[#EEF1EC] pt-4">
+              <label className="mb-1.5 block text-[12.5px] font-semibold text-[#14201A]">
+                Reply to user
+              </label>
+              <textarea
+                rows={3}
+                value={replyText}
+                onChange={(e) => setReplyText(e.target.value)}
+                placeholder="Write a reply…"
+                className="w-full resize-none rounded-[10px] border border-[#DCE4DD] bg-white px-3 py-2.5 text-[13.5px] text-[#14201A] placeholder:text-[#8B958F] focus:border-[#00552F] focus:outline-none focus:ring-1 focus:ring-[#00552F]"
+              />
+              <div className="mt-3 flex justify-end">
+                <button
+                  type="button"
+                  onClick={handleSendReply}
+                  disabled={sending || !replyText.trim()}
+                  className="inline-flex h-9 items-center gap-1.5 rounded-[10px] bg-[#00552F] px-4 text-[13px] font-semibold text-white transition-colors hover:bg-[#004425] disabled:opacity-50"
+                >
+                  <Send className="h-3.5 w-3.5" />
+                  {sending ? 'Sending…' : 'Send reply'}
+                </button>
+              </div>
+            </div>
+          </div>
         )}
       </div>
-
-      {/* Table */}
-      <div className="flex-1 overflow-auto">
-        <table className="w-full text-xs sm:text-xs sm:text-sm">
-          <thead className="sticky top-0 bg-surface border-b border-border">
-            <tr className="text-left text-muted-foreground">
-              <th className="px-4 py-3 font-medium">
-                {t("reportDetailPage.reporter")}
-              </th>
-              <th className="px-4 py-3 font-medium">
-                {t("report.titleField")}
-              </th>
-              <th className="px-4 py-3 font-medium">
-                {t("profile.completion.fieldCategory")}
-              </th>
-              <th className="px-4 py-3 font-medium">
-                {t("reportDetailPage.priority2")}
-              </th>
-              <th className="px-4 py-3 font-medium">
-                {t("submissions.status")}
-              </th>
-              <th className="px-4 py-3 font-medium">
-                {t("distributionsList.created")}
-              </th>
-              <th className="px-4 py-3 font-medium text-right">
-                {t("profile.actions")}
-              </th>
-            </tr>
-          </thead>
-          <tbody>
-            {loading &&
-              items.length === 0 &&
-              Array.from({ length: 5 }).map((_, i) => (
-                <tr key={i} className="border-b border-border">
-                  {Array.from({ length: 7 }).map((_, j) => (
-                    <td key={j} className="px-4 py-3">
-                      <div className="h-4 w-24 rounded bg-surface-variant animate-pulse" />
-                    </td>
-                  ))}
-                </tr>
-              ))}
-
-            {!loading && items.length === 0 && (
-              <tr>
-                <td
-                  colSpan={7}
-                  className="px-4 py-12 text-center text-muted-foreground"
-                >
-                  {t("reportsPage.noReportsFound")}
-                </td>
-              </tr>
-            )}
-
-            {items.map((report) => (
-              <tr
-                key={report.id}
-                className="border-b border-border cursor-pointer hover:bg-surface transition-colors"
-                onClick={() => navigate(`/reports/${report.id}`)}
-              >
-                <td className="px-4 py-3">
-                  <div className="flex items-center gap-2 font-medium">
-                    {report.user?.name ?? "—"}
-                    {report.user?.isTester && <TesterTag />}
-                  </div>
-                  <div className="text-[11px] sm:text-[11px] sm:text-xs text-muted-foreground">
-                    {report.user?.mobileNumber ?? ""}
-                  </div>
-                </td>
-                <td className="px-4 py-3 max-w-xs">
-                  <div className="truncate font-medium">{report.title}</div>
-                  {report.relatedEntityId && (
-                    <div className="text-[11px] sm:text-[11px] sm:text-xs text-muted-foreground">
-                      {t("reportsPage.ref", {
-                        relatedEntityType: report.relatedEntityType,
-                        value3: report.relatedEntityId.slice(0, 8),
-                      })}
-                    </div>
-                  )}
-                </td>
-                <td className="px-4 py-3">
-                  <Badge
-                    className={
-                      CATEGORY_COLORS[report.category] ??
-                      "bg-surface-variant text-text"
-                    }
-                  >
-                    {CATEGORY_LABELS[report.category] ?? report.category}
-                  </Badge>
-                </td>
-                <td className="px-4 py-3">
-                  <Select
-                    value={report.priority}
-                    onValueChange={(p) => handlePriorityChange(report.id, p)}
-                    disabled={updatingPriorityId === report.id}
-                  >
-                    <SelectTrigger
-                      className={`w-24 h-6 text-[11px] sm:text-[11px] sm:text-xs ${PRIORITY_COLORS[report.priority] ?? "bg-surface-variant text-text"}`}
-                    >
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {PRIORITY_OPTIONS.filter((o) => o.value).map((o) => (
-                        <SelectItem key={o.value} value={o.value}>
-                          {o.label}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </td>
-                <td className="px-4 py-3">
-                  <Badge
-                    className={
-                      STATUS_COLORS[report.status] ??
-                      "bg-surface-variant text-text"
-                    }
-                  >
-                    {(report.status ?? "").replace(/_/g, " ")}
-                  </Badge>
-                </td>
-                <td className="px-4 py-3 text-muted-foreground">
-                  {formatDateTime(report.createdAt)}
-                </td>
-                <td
-                  className="px-4 py-3 text-right"
-                  onClick={(e) => e.stopPropagation()}
-                >
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    onClick={() => navigate(`/reports/${report.id}`)}
-                  >
-                    <Eye className="h-4 w-4 mr-1" />
-                    {t("admin.view")}
-                  </Button>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-
-      {/* Pagination */}
-      {pages > 1 && (
-        <div className="flex items-center justify-between px-6 py-3 border-t border-border bg-surface">
-          <span className="text-xs sm:text-xs sm:text-sm text-muted-foreground">
-            {t("reportsPage.pageOfTotal", { page, pages, total })}
-          </span>
-          <div className="flex items-center gap-2">
-            <Button
-              variant="outline"
-              size="sm"
-              disabled={page <= 1}
-              onClick={() => setPage((p) => p - 1)}
-            >
-              <ChevronLeft className="h-4 w-4 mr-1" />
-              {t("auditLogsPage.previous")}
-            </Button>
-            <Button
-              variant="outline"
-              size="sm"
-              disabled={page >= pages}
-              onClick={() => setPage((p) => p + 1)}
-            >
-              {t("common.next")}
-              <ChevronRight className="h-4 w-4 ml-1" />
-            </Button>
-          </div>
-        </div>
-      )}
     </div>
-  );
+  )
 }

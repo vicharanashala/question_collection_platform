@@ -37,6 +37,16 @@ export class ReportsService {
 
   // ─── User-facing ──────────────────────────────────────────────────────────
 
+  async getStatusCounts() {
+    const [open, in_progress, resolved, closed] = await Promise.all([
+      this.reportRepo.count({ status: ReportStatus.OPEN } as never),
+      this.reportRepo.count({ status: ReportStatus.IN_PROGRESS } as never),
+      this.reportRepo.count({ status: ReportStatus.RESOLVED } as never),
+      this.reportRepo.count({ status: ReportStatus.CLOSED } as never),
+    ]);
+    return { open, in_progress, resolved: resolved + closed, closed };
+  }
+
   async createReport(userId: string, dto: CreateReportDto): Promise<Report> {
     const saved = await this.reportRepo.create({
       userId,

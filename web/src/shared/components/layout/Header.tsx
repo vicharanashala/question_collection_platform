@@ -3,48 +3,175 @@ import { Link, useLocation } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import { useAuth } from '@/stores/AuthContext'
 import { useTheme } from '@/stores/ThemeContext'
-import { LogOut, User, Sun, Moon, Languages, Menu, Sprout, FlaskConical } from 'lucide-react'
-import { setAnveshanScope, useAnveshanScope } from '@/stores/anveshanMode'
-import { setTesterScope, useTesterScope } from '@/stores/testerMode'
-import { ModeSelect } from '@/shared/components/layout/ModeSelect'
+import { LogOut, User, Sun, Moon, Menu, Bell } from 'lucide-react'
 import { getInitials } from '@/lib/utils'
-import { BrandLogo } from '@/components/atoms/BrandLogo'
-import { useLanguage } from '@/hooks/services/useLanguage'
-import { LanguageSwitcher } from '@/shared/components/LanguageSwitcher'
 import { SignOutDialog } from '@/shared/components/SignOutDialog'
-import { isEndUser } from '@/config/roles'
 
 interface HeaderProps {
-  /** Open the mobile drawer. Wired up by `AppLayout`; only used on small screens. */
   onOpenMobileNav?: () => void
 }
 
+function getPageHeaderMeta(
+  pathname: string,
+  search: string,
+  role?: string,
+): { title: string; subtitle: string } {
+  if (pathname === '/dashboard') {
+    if (role === 'curator') {
+      return {
+        title: 'Dashboard',
+        subtitle: 'Your review queue and submission trends.',
+      }
+    }
+    if (role === 'finance') {
+      return {
+        title: 'Financial overview',
+        subtitle: 'Rewards, wallet balances and payouts.',
+      }
+    }
+    if (role === 'distributor') {
+      return {
+        title: 'Distributor dashboard',
+        subtitle: 'Coverage of approved questions across India.',
+      }
+    }
+    return {
+      title: 'Dashboard',
+      subtitle: 'Platform health across questions, users and payouts.',
+    }
+  }
+  if (pathname === '/users') {
+    return {
+      title: 'User management',
+      subtitle: 'Farmers, staff and test accounts.',
+    }
+  }
+  if (/^\/users\/[^/]+/.test(pathname)) {
+    return {
+      title: 'User detail',
+      subtitle: 'Profile, activity and wallet for one user.',
+    }
+  }
+  if (pathname === '/questions') {
+    return {
+      title: 'Questions',
+      subtitle: 'Every question submitted by users, across all statuses.',
+    }
+  }
+  if (pathname === '/reviews') {
+    return {
+      title: 'Review queue',
+      subtitle: 'Approve, reject or hold questions before they reach the knowledge base.',
+    }
+  }
+  if (pathname === '/agri-entities') {
+    return {
+      title: 'Agri entities',
+      subtitle: 'Crop, weed, pest and disease records submitted by all users.',
+    }
+  }
+  if (pathname === '/distributions') {
+    if (role === 'distributor' && search.includes('tab=all')) {
+      return {
+        title: 'Distributions',
+        subtitle: 'Every question sent to a state, and whether it became an FAQ.',
+      }
+    }
+    if (role === 'distributor') {
+      return {
+        title: 'Approved queue',
+        subtitle: 'Distribute approved questions to one or more Indian states.',
+      }
+    }
+    return {
+      title: 'Distributions',
+      subtitle: 'Distribute approved questions to one or more Indian states.',
+    }
+  }
+  if (pathname === '/admin/faqs') {
+    return {
+      title: 'FAQ management',
+      subtitle: 'Help content shown to users in the app and on the web.',
+    }
+  }
+  if (pathname === '/wallets') {
+    return {
+      title: 'Wallets',
+      subtitle: 'Balances, earnings and manual adjustments for every user.',
+    }
+  }
+  if (pathname === '/withdrawals') {
+    return {
+      title: 'Withdrawals',
+      subtitle: 'Review and pay out user withdrawal requests.',
+    }
+  }
+  if (pathname === '/reports' || /^\/reports\/[^/]+/.test(pathname)) {
+    return {
+      title: 'Reports',
+      subtitle: 'Support tickets raised by users.',
+    }
+  }
+  if (pathname === '/feedbacks') {
+    return {
+      title: 'App feedback',
+      subtitle: 'Ratings and comments users leave in the app.',
+    }
+  }
+  if (pathname === '/settings') {
+    return {
+      title: 'System settings',
+      subtitle: 'Platform limits, rewards and payouts.',
+    }
+  }
+  if (pathname === '/audit-logs') {
+    if (role === 'curator') {
+      return {
+        title: 'My activity',
+        subtitle: 'Everything you have reviewed, newest first. Read only.',
+      }
+    }
+    if (role === 'finance') {
+      return {
+        title: 'My activity',
+        subtitle: 'Payouts and wallet changes you made, newest first. Read only.',
+      }
+    }
+    if (role === 'distributor') {
+      return {
+        title: 'My activity',
+        subtitle: 'Distributions you made, newest first. Read only.',
+      }
+    }
+    return {
+      title: 'Audit logs',
+      subtitle: 'Every staff action on the platform, newest first. Read only.',
+    }
+  }
+  if (pathname === '/admin/legal-documents') {
+    return {
+      title: 'Legal policies',
+      subtitle: 'Terms, privacy and consent versions shown to users.',
+    }
+  }
+  if (pathname === '/profile') {
+    return { title: 'Profile', subtitle: 'Manage your account information.' }
+  }
+  return { title: 'AnnaDatha', subtitle: 'Admin console' }
+}
+
 export function Header({ onOpenMobileNav }: HeaderProps) {
-  const { pathname } = useLocation()
+  const { pathname, search } = useLocation()
   const { user } = useAuth()
   const { theme, toggleTheme } = useTheme()
   const { t } = useTranslation()
   const [profileOpen, setProfileOpen] = useState(false)
   const [logoutConfirmOpen, setLogoutConfirmOpen] = useState(false)
-  const [languageOpen, setLanguageOpen] = useState(false)
-  const anveshanScope = useAnveshanScope()
-  const testerScope = useTesterScope()
-  useLanguage()
   const menuRef = useRef<HTMLDivElement>(null)
 
-  // Title map keyed by route — translated via t() (i18next) so it re-renders
-  // on language change. Unknown routes fall back to the platform name.
-  const titles: Record<string, string> = {
-    '/dashboard': t('pageTitle.dashboard'),
-    '/users': t('pageTitle.userManagement'),
-    '/questions': t('pageTitle.questions'),
-    '/reviews': t('pageTitle.reviewQueue'),
-    '/profile': t('pageTitle.profile'),
-  }
-  void titles[pathname]
+  const { title, subtitle } = getPageHeaderMeta(pathname, search, user?.role)
   const initials = user ? getInitials(user.name || '', user.mobileNumber) : '?'
 
-  // Close dropdown on outside click
   useEffect(() => {
     function handleClick(e: MouseEvent) {
       if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
@@ -61,126 +188,84 @@ export function Header({ onOpenMobileNav }: HeaderProps) {
   }
 
   return (
-    <header className="flex h-14 items-center justify-between border-b border-border-subtle bg-surface px-4 sm:px-6">
-      <div className="flex items-center gap-2">
-        {/* Hamburger — opens the mobile drawer. Hidden on `md` and above
-            where the desktop sidebar is always visible. */}
+    <header className="flex h-[86px] shrink-0 items-center justify-between gap-4 border-b border-[#E6EBE5] bg-white px-4 sm:px-8">
+      <div className="flex min-w-0 items-center gap-3">
         {onOpenMobileNav && (
           <button
             type="button"
             onClick={onOpenMobileNav}
-            className="flex h-9 w-9 items-center justify-center rounded-md text-text-secondary hover:bg-accent hover:text-text transition-colors md:hidden"
+            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-[#DCE4DD] text-[#3F4943] hover:bg-[#F1F5EE] transition-colors md:hidden"
             aria-label={t('chrome.openMenu')}
             title={t('chrome.openMenu')}
           >
             <Menu className="h-5 w-5" />
           </button>
         )}
-        <BrandLogo className="h-8 w-8 shrink-0" />
-        <span className="text-sm sm:text-base font-bold text-text leading-tight">{t('app.name')}</span>
+        <div className="min-w-0">
+          <h1 className="font-heading truncate text-[22px] sm:text-[24px] font-bold leading-[1.2] tracking-[-0.02em] text-[#14201A]">
+            {title}
+          </h1>
+          <p className="truncate text-[13px] font-normal leading-[1.35] text-[#55605A] mt-0.5">
+            {subtitle}
+          </p>
+        </div>
       </div>
 
-      <div className="flex items-center gap-2">
-        {/* Theme toggle */}
-        {/* <button
-          onClick={toggleTheme}
-          className="flex items-center justify-center rounded-md p-1.5 text-text-secondary hover:bg-accent hover:text-text transition-colors"
-          aria-label={theme === 'dark' ? t('profile.themeLight') : t('profile.themeDark')}
-          title={theme === 'dark' ? t('profile.themeLight') : t('profile.themeDark')}
+      <div className="flex shrink-0 items-center gap-2">
+        {/* Notification bell button — exact AnnaDatha Figma design */}
+        <Link
+          to="/audit-logs"
+          title="Recent activity & notifications"
+          aria-label="Recent activity & notifications"
+          className="relative flex h-[41px] w-[41px] items-center justify-center rounded-[10px] border border-[#DCE4DD] bg-white text-[#14201A] transition-colors hover:bg-[#F1F5EE]"
         >
-          {theme === 'dark' ? (
-            <Sun className="h-4 w-4" />
-          ) : (
-            <Moon className="h-4 w-4" />
-          )}
-        </button> */}
+          <Bell className="h-[18px] w-[18px] stroke-[1.75]" />
+          <span
+            className="absolute right-[9px] top-[9px] h-[7px] w-[7px] rounded-full bg-[#C95623] ring-[1.5px] ring-white"
+            aria-hidden="true"
+          />
+        </Link>
 
-        {/* Staff data scopes: Anveshan users and tester accounts. Each limits every supported page. */}
-        {!isEndUser(user) && (
-          <>
-            <ModeSelect
-              ariaLabel="Anveshan mode"
-              icon={Sprout}
-              value={anveshanScope}
-              onChange={setAnveshanScope}
-              labels={{ all: 'All users', only: 'Anveshan users', exclude: 'Non-Anveshan users' }}
-              activeClass="text-emerald-500"
-              activeTint="rgba(16, 185, 129, 0.15)"
-            />
-            <ModeSelect
-              ariaLabel="Tester mode"
-              icon={FlaskConical}
-              value={testerScope}
-              onChange={setTesterScope}
-              labels={{ all: 'All accounts', only: 'Testers', exclude: 'Non-testers' }}
-              activeClass="text-amber-500"
-              activeTint="rgba(245, 158, 11, 0.15)"
-            />
-          </>
-        )}
-
-        {/* Language switcher — only visible to end users. Staff roles
-            (admin, curator, finance, super_admin, distributor) are locked
-            to English. */}
-        {isEndUser(user) && (
-          <button
-            onClick={() => setLanguageOpen(true)}
-            className="flex items-center justify-center rounded-md p-1.5 text-text-secondary hover:bg-accent hover:text-text transition-colors"
-            aria-label={t('auth.selectLanguage')}
-            title={t('auth.selectLanguage')}
-          >
-            <Languages className="h-4 w-4" />
-          </button>
-        )}
-
-        {/* Profile dropdown */}
-        <div className="relative" ref={menuRef}>
+        {/* Mobile-only account menu */}
+        <div className="relative md:hidden" ref={menuRef}>
           <button
             onClick={() => setProfileOpen((o) => !o)}
-            className="flex items-center gap-2 rounded-md p-1.5 hover:bg-accent transition-colors"
+            className="flex h-[41px] w-[41px] items-center justify-center rounded-[10px] bg-[#F2B544] text-[12px] font-bold text-[#2B1D00]"
+            aria-label="Account menu"
           >
-            <div className="flex h-7 w-7 items-center justify-center rounded-full bg-primary text-[11px] sm:text-[11px] sm:text-xs font-bold text-primary-foreground">
-              {initials}
-            </div>
-            {user?.name && (
-              <span className="text-xs sm:text-xs sm:text-sm font-medium text-text hidden sm:block truncate max-w-[150px]">{user.name}</span>
-            )}
+            {initials}
           </button>
 
           {profileOpen && (
-            <div className="absolute right-0 top-full mt-1.5 w-52 rounded-lg border border-border-subtle bg-surface shadow-md z-50 overflow-hidden">
-              {/* User info */}
-              <div className="border-b border-border-subtle px-3 py-2.5">
-                <p className="text-xs sm:text-xs sm:text-sm font-semibold text-text truncate">{user?.name || 'User'}</p>
-                <p className="text-[11px] sm:text-[11px] sm:text-xs text-text-tertiary truncate">{user?.mobileNumber}</p>
+            <div className="absolute right-0 top-full mt-1.5 w-52 rounded-xl border border-[#DCE4DD] bg-white shadow-md z-50 overflow-hidden">
+              <div className="border-b border-[#E6EBE5] px-3 py-2.5">
+                <p className="text-sm font-semibold text-[#14201A] truncate">{user?.name || 'User'}</p>
+                <p className="text-xs text-[#6B746E] truncate">{user?.mobileNumber}</p>
               </div>
-
-              {/* Menu items */}
               <div className="py-1">
                 <button
                   onClick={() => { toggleTheme(); setProfileOpen(false) }}
-                  className="flex w-full items-center gap-2.5 px-3 py-2 text-xs sm:text-xs sm:text-sm text-text hover:bg-accent transition-colors"
+                  className="flex w-full items-center gap-2.5 px-3 py-2 text-sm text-[#14201A] hover:bg-[#F1F5EE] transition-colors"
                 >
                   {theme === 'dark' ? (
-                    <><Sun className="h-4 w-4 text-text-tertiary" />{t('profile.themeLight')}</>
+                    <><Sun className="h-4 w-4 text-[#6B746E]" />{t('profile.themeLight')}</>
                   ) : (
-                    <><Moon className="h-4 w-4 text-text-tertiary" />{t('profile.themeDark')}</>
+                    <><Moon className="h-4 w-4 text-[#6B746E]" />{t('profile.themeDark')}</>
                   )}
                 </button>
                 <Link
                   to="/profile"
                   onClick={() => setProfileOpen(false)}
-                  className="flex items-center gap-2.5 px-3 py-2 text-xs sm:text-xs sm:text-sm text-text hover:bg-accent transition-colors"
+                  className="flex items-center gap-2.5 px-3 py-2 text-sm text-[#14201A] hover:bg-[#F1F5EE] transition-colors"
                 >
-                  <User className="h-4 w-4 text-text-tertiary" />
+                  <User className="h-4 w-4 text-[#6B746E]" />
                   {t('nav.profile')}
                 </Link>
               </div>
-
-              <div className="border-t border-border-subtle py-1">
+              <div className="border-t border-[#E6EBE5] py-1">
                 <button
                   onClick={handleLogout}
-                  className="flex w-full items-center gap-2.5 px-3 py-2 text-xs sm:text-xs sm:text-sm text-destructive hover:bg-destructive/5 transition-colors"
+                  className="flex w-full items-center gap-2.5 px-3 py-2 text-sm text-[#A3221B] hover:bg-[#FCEAE8] transition-colors"
                 >
                   <LogOut className="h-4 w-4" />
                   {t('profile.signOut')}
@@ -196,7 +281,6 @@ export function Header({ onOpenMobileNav }: HeaderProps) {
         onOpenChange={setLogoutConfirmOpen}
         onSignOut={() => setProfileOpen(false)}
       />
-      <LanguageSwitcher open={languageOpen} onClose={() => setLanguageOpen(false)} />
     </header>
   )
 }

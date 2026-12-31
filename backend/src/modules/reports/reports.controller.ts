@@ -24,6 +24,8 @@ import {
 } from './dto';
 import { JwtAuthGuard } from '../../shared/middleware/guards/jwt-auth.guard';
 import { RolesGuard } from '../../shared/middleware/guards/roles.guard';
+import { Throttle } from '@nestjs/throttler';
+import { RateLimit } from '../../shared/database/cache/decorators/rate-limit.decorator';
 import { Roles } from '../../shared/middleware/decorators/roles.decorator';
 import { UserRole, ReportStatus, ReportPriority, ActorType, AuditAction, OutcomeStatus } from '../../shared/classes/enums';
 import { AuditService } from '../audit-logs/audit.service';
@@ -101,6 +103,8 @@ export class ReportsController {
 
   /** Submit a new report (any authenticated user) */
   @Post()
+  @Throttle({ default: { limit: 15, ttl: 60_000 } })
+  @RateLimit(5, 60, 'report_create')
   @HttpCode(HttpStatus.CREATED)
   async createReport(
     @Body() dto: CreateReportDto,
@@ -147,6 +151,14 @@ export class ReportsController {
   @HttpCode(HttpStatus.OK)
   async listReports(@Query() dto: ListReportsDto) {
     return this.reportsService.listReports(dto);
+  }
+
+  /** Status tab counts for the staff Reports page */
+  @Get('counts')
+  @Roles(UserRole.ADMIN, UserRole.SUPER_ADMIN, UserRole.CURATOR, UserRole.FINANCE)
+  @HttpCode(HttpStatus.OK)
+  async getReportCounts() {
+    return this.reportsService.getStatusCounts();
   }
 
   /** Get a single report with its reply thread */

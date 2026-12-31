@@ -96,7 +96,7 @@ export function AppLayout() {
           isn't hidden under the fixed bottom tab bar. Reverts to default
           `pb-6` (Tailwind's `p-6`) on `md` where the bottom bar is hidden.
         */}
-        <main className="flex-1 overflow-y-auto p-4 pb-20 sm:p-6 md:pb-6">
+        <main className="flex-1 overflow-y-auto bg-[#F8F7F2] px-4 py-5 pb-20 sm:px-8 sm:py-6 md:pb-8">
           {/* Keyed by path and the staff modes: pages fade in on navigation and reload their data when the mode changes. Query-only changes (tabs) do not replay it. */}
           <motion.div
             key={`${location.pathname}:${anveshanScope}:${testerScope}`}

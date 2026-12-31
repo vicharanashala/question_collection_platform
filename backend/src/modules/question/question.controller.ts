@@ -26,6 +26,8 @@ import { ReviewReasonDto } from './dto/review-reason.dto';
 import { Request } from 'express';
 import { CacheInvalidate } from '../../shared/database/cache/decorators/cache-invalidate.decorator';
 import { Cacheable } from '../../shared/database/cache/decorators/cacheable.decorator';
+import { Throttle } from '@nestjs/throttler';
+import { RateLimit, RateLimitPreset } from '../../shared/database/cache/decorators/rate-limit.decorator';
 import { UserService } from '../user/user.service';
 import { AnveshanSubmissionsOpenGuard } from '../user/guards/anveshan-submissions-open.guard';
 import { AnveshanMilestoneService } from './anveshan-milestone.service';
@@ -54,6 +56,8 @@ export class QuestionController {
   // POST /questions — Submit a new question
   @Post()
   @UseGuards(AnveshanSubmissionsOpenGuard, RolesGuard)
+  @Throttle({ default: { limit: 20, ttl: 60_000 } })
+  @RateLimitPreset('SUBMISSION', 'question_submit')
   @HttpCode(HttpStatus.CREATED)
   @Roles(UserRole.USER)
   @CacheInvalidate('questions:u*', 'anveshan_milestone*')
@@ -68,6 +72,8 @@ export class QuestionController {
   @Post('preview')
   @UseGuards(JwtAuthGuard, AnveshanSubmissionsOpenGuard, RolesGuard)
   @Roles(UserRole.USER)
+  @Throttle({ default: { limit: 20, ttl: 60_000 } })
+  @RateLimitPreset('SUBMISSION', 'question_preview')
   @HttpCode(HttpStatus.OK)
   async preview(
     @Body() dto: PreviewQuestionDto,
@@ -90,6 +96,32 @@ export class QuestionController {
       throw new ForbiddenException('Only Super Admins can filter by users');
     }
     return this.questionService.list(req.user.id, dto, isStaff, canViewContact);
+  }
+
+  // GET /questions/status-counts — counts per status tab matching current filters
+  @Get('status-counts')
+  @UseGuards(JwtAuthGuard)
+  async statusCounts(
+    @Query() dto: ListQuestionsDto,
+    @Req() req: AuthenticatedRequest,
+  ) {
+    const isStaff =
+      req.user.role === 'admin' ||
+      req.user.role === 'super_admin' ||
+      req.user.role === 'curator';
+    if (dto.userIds?.length && req.user.role !== 'super_admin') {
+      throw new ForbiddenException('Only Super Admins can filter by users');
+    }
+    return this.questionService.getStatusCounts(req.user.id, dto, isStaff);
+  }
+
+  // GET /questions/filter-options — distinct crops, domains and languages for dropdowns
+  @Get('filter-options')
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(UserRole.ADMIN, UserRole.SUPER_ADMIN, UserRole.CURATOR)
+  @Cacheable('question_filter_options', 300)
+  async filterOptions() {
+    return this.questionService.getFilterOptions();
   }
 
   // GET /questions/:id — Get single question
@@ -121,6 +153,8 @@ export class QuestionController {
   @Post(':id/audio')
   @UseGuards(RolesGuard)
   @Roles(UserRole.USER)
+  @Throttle({ default: { limit: 20, ttl: 60_000 } })
+  @RateLimitPreset('SUBMISSION', 'question_attach_audio')
   @HttpCode(HttpStatus.OK)
   @CacheInvalidate('questions:u*')
   async attachAudio(
@@ -281,6 +315,8 @@ private async safeAudit(payload: AuditLogDto) {
   @Get('anveshan-answers/:questionId/score')
   @Roles(UserRole.USER)
   @UseGuards(JwtAuthGuard, RolesGuard)
+  @Throttle({ default: { limit: 40, ttl: 60_000 } })
+  @RateLimit(30, 60, 'anveshan_answer_score')
   async getAnveshanAnswerScore(@Param('questionId') questionId: string, @Req() req: AuthenticatedRequest) {
     return this.anveshanMilestoneService.getAnswerScore(req.user.id, questionId);
   } 
@@ -304,6 +340,8 @@ private async safeAudit(payload: AuditLogDto) {
   // POST /questions/anveshan-answers/:questionId — answer one of the caller's own questions with sources.
   @Post('anveshan-answers/:questionId')
   @UseGuards(AnveshanSubmissionsOpenGuard, RolesGuard)
+  @Throttle({ default: { limit: 20, ttl: 60_000 } })
+  @RateLimitPreset('SUBMISSION', 'anveshan_answer_submit')
   @HttpCode(HttpStatus.CREATED)
   @CacheInvalidate('anveshan_milestone*', 'questions:*')
   async submitAnveshanAnswer(

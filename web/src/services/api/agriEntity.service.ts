@@ -53,6 +53,16 @@ export const agriEntityApi = {
       false,
     ),
 
+  /** Staff counts by entity type for segmented tabs. */
+  getAllCounts: (params: StaffAgriEntityQuery = {}) => {
+    const qs = entityListQuery(params);
+    return request<{ all: number; crop: number; weed: number; pest: number; disease: number }>(
+      `/agri-entities/counts/all${qs ? `?${qs}` : ""}`,
+      {},
+      false,
+    );
+  },
+
   /** The signed-in user's own submissions, newest first. */
   listMine: (
     params: {

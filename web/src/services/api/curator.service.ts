@@ -45,9 +45,12 @@ export const curatorApi = {
       }
     }
     const qs = sp.toString()
-    return request<PaginatedResponse<Question>>(
-      `/admin/questions/queue${qs ? `?${qs}` : ''}`,
-    )
+    return request<
+      PaginatedResponse<Question> & {
+        oldestPendingAt?: string | null
+        oldestPendingHours?: number
+      }
+    >(`/admin/questions/queue${qs ? `?${qs}` : ''}`, {}, false)
   },
 
   getQuestion: (id: string) => request<Question>(`/admin/questions/${id}`),
@@ -59,6 +62,10 @@ export const curatorApi = {
       matchedAnswer?: string | null
       similarityScore?: number | null
       matchedUserName?: string | null
+      matchedCrop?: string | null
+      matchedStatus?: string | null
+      matchedReviewedAt?: string | null
+      matchedReviewerName?: string | null
     }>(`/admin/questions/${id}/check-duplicate`, { method: 'POST' }),
 
   reviewQuestion: (

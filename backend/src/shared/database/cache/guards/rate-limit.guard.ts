@@ -5,11 +5,20 @@ import {
   HttpException,
   HttpStatus,
   Logger,
+  Inject,
+  Optional,
 } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
+import { createHash } from 'crypto';
 import { Request, Response } from 'express';
 import { RateLimitCounterService } from '../rate-limit-counter.service';
 import { rateLimitKey } from '../cache.keys';
+import {
+  RATE_LIMIT_METADATA_KEY,
+  RateLimitMeta,
+  SKIP_RATE_LIMIT_METADATA_KEY,
+} from '../decorators/rate-limit.decorator';
+import { RateLimitPresets } from '../rate-limit-presets';
 
 @Injectable()
 export class RateLimitGuard implements CanActivate {
@@ -18,31 +27,45 @@ export class RateLimitGuard implements CanActivate {
   constructor(
     private readonly counter: RateLimitCounterService,
     private readonly reflector: Reflector,
+    @Optional()
+    @Inject('RATE_LIMIT_PRESETS')
+    private readonly presets?: RateLimitPresets,
   ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
-    const rateLimitMeta = this.reflector.get('rate_limit', context.getHandler());
+    const targets = [context.getHandler(), context.getClass()];
+    const skip = this.reflector.getAllAndOverride<boolean>(
+      SKIP_RATE_LIMIT_METADATA_KEY,
+      targets,
+    );
+    if (skip) return true;
+
+    const rateLimitMeta = this.reflector.getAllAndOverride<RateLimitMeta | undefined>(
+      RATE_LIMIT_METADATA_KEY,
+      targets,
+    );
     if (!rateLimitMeta) return true;
 
-    const { limit, windowSeconds, keyPrefix } = rateLimitMeta;
+    const resolved = this.resolveMeta(rateLimitMeta);
+    if (!resolved) return true;
+
+    const { limit, windowSeconds, keyPrefix } = resolved;
     const request = context.switchToHttp().getRequest() as Request;
     const response = context.switchToHttp().getResponse() as Response;
 
-    const key = this.buildKey(keyPrefix, request, limit, windowSeconds);
+    const key = this.buildKey(keyPrefix, request);
 
     try {
-      // Counts through Redis when it is enabled and through MongoDB when it is not, so
-      // limits hold in every environment.
+      // Counts through Redis when enabled and MongoDB otherwise, so limits hold across instances.
       const { count: current, ttlSeconds: ttlRemaining } = await this.counter.hit(
         key,
         windowSeconds,
       );
       const resetEpoch = Math.ceil(Date.now() / 1000) + ttlRemaining;
 
-      // Expose headers
-      response.setHeader('X-RateLimit-Limit', String(limit));
-      response.setHeader('X-RateLimit-Remaining', String(Math.max(0, limit - current)));
-      response.setHeader('X-RateLimit-Reset', String(resetEpoch));
+      response.setHeader('X-User-RateLimit-Limit', String(limit));
+      response.setHeader('X-User-RateLimit-Remaining', String(Math.max(0, limit - current)));
+      response.setHeader('X-User-RateLimit-Reset', String(resetEpoch));
 
       if (current > limit) {
         response.setHeader('Retry-After', String(ttlRemaining > 0 ? ttlRemaining : windowSeconds));
@@ -55,7 +78,7 @@ export class RateLimitGuard implements CanActivate {
       return true;
     } catch (err: unknown) {
       if (err instanceof HttpException) throw err;
-      // If the counter store fails, allow the request (fail open)
+      // Fail open if the backing counter store throws
       this.logger.warn(
         `[RateLimitGuard] counter error: ${(err as Error).message} — allowing request`,
       );
@@ -63,44 +86,76 @@ export class RateLimitGuard implements CanActivate {
     }
   }
 
+  private resolveMeta(
+    meta: RateLimitMeta,
+  ): { limit: number; windowSeconds: number; keyPrefix?: RateLimitMeta['keyPrefix'] } | null {
+    if (meta.preset) {
+      const presetConfig = this.presets?.[meta.preset];
+      if (!presetConfig) return null;
+      return {
+        limit: meta.limit ?? presetConfig.limit,
+        windowSeconds: meta.windowSeconds ?? presetConfig.windowSeconds,
+        keyPrefix: meta.keyPrefix ?? presetConfig.keyPrefix,
+      };
+    }
+
+    if (meta.limit === undefined || meta.windowSeconds === undefined) {
+      return null;
+    }
+
+    return {
+      limit: meta.limit,
+      windowSeconds: meta.windowSeconds,
+      keyPrefix: meta.keyPrefix,
+    };
+  }
+
   private buildKey(
-    keyPrefix: string | ((args: Record<string, unknown>) => string) | undefined,
+    keyPrefix: RateLimitMeta['keyPrefix'],
     request: Request,
-    limit: number,
-    windowSeconds: number,
   ): string {
     if (typeof keyPrefix === 'function') {
       const args: Record<string, unknown> = {
         ...request.params,
         ...request.query,
         body: request.body,
-        user: (request as Request & { user?: { id: number } }).user,
+        user: (request as Request & { user?: { id: string | number } }).user,
       };
       return keyPrefix(args);
     }
 
     const action = keyPrefix ?? this.inferAction(request);
-
-    // Use IP for unauthenticated routes, userId for authenticated ones
     const identifier = this.getIdentifier(request);
     return rateLimitKey(action, identifier);
   }
 
   private inferAction(request: Request): string {
-    const m = request.method.toUpperCase();
-    const p = request.path;
-    return `${m}:${p}`.replace(/\//g, ':').replace(/^:/, '');
+    const method = request.method.toUpperCase();
+    // Prefer Express route template (e.g. /admin/users/:id/suspend) so dynamic IDs
+    // cannot fragment rate-limit buckets per resource ID.
+    const routePath =
+      typeof request.route?.path === 'string'
+        ? `${request.baseUrl || ''}${request.route.path}`
+        : request.path;
+    const normalized = routePath.replace(/\/+/g, '/').replace(/^\/+/, '').replace(/\//g, ':');
+    return `${method}:${normalized}`;
   }
 
   private getIdentifier(request: Request): string {
-    // Authenticated user
-    const user = (request as Request & { user?: { id: number } }).user;
-    if (user?.id) return `u${user.id}`;
+    const user = (request as Request & { user?: { id?: string | number } }).user;
+    if (user?.id !== undefined && user.id !== null) {
+      return `u${user.id}`;
+    }
 
-    // Fall back to IP (X-Forwarded-For for proxied requests)
-    const ip = request.ip ?? request.socket.remoteAddress ?? 'unknown';
-    const forwarded = request.headers['x-forwarded-for'];
-    const realIp = typeof forwarded === 'string' ? forwarded.split(',')[0].trim() : ip;
-    return `ip:${realIp}`;
+    // Scope service-to-service endpoints by a short hash of x-api-key rather than raw key or IP alone.
+    const apiKey = request.headers['x-api-key'];
+    if (typeof apiKey === 'string' && apiKey.length > 0) {
+      const digest = createHash('sha256').update(apiKey).digest('hex').slice(0, 16);
+      return `apikey:${digest}`;
+    }
+
+    // Rely on Express req.ip (respects app.set('trust proxy', 1)) rather than raw X-Forwarded-For.
+    const ip = request.ip ?? request.socket?.remoteAddress ?? 'unknown';
+    return `ip:${ip}`;
   }
 }

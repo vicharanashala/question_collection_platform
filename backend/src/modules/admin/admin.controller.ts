@@ -33,6 +33,7 @@ import {
   CreateUserDto,
   SuspendUserDto,
   RejectUserDto,
+  UpdateUserDto,
   ListAllWalletsDto,
   WalletScopeDto,
   ListUserTransactionsDto,
@@ -51,6 +52,11 @@ import {
 } from "../../shared/classes/enums";
 import { CacheInvalidate } from "../../shared/database/cache/decorators/cache-invalidate.decorator";
 import { Cacheable } from "../../shared/database/cache/decorators/cacheable.decorator";
+import { Throttle } from "@nestjs/throttler";
+import {
+  RateLimit,
+  RateLimitPreset,
+} from "../../shared/database/cache/decorators/rate-limit.decorator";
 import { AuditService } from "../audit-logs/audit.service";
 import {
   ReqMeta,
@@ -75,6 +81,7 @@ interface AuthenticatedRequest extends Request {
 @Controller("admin")
 @UseGuards(JwtAuthGuard, RolesGuard)
 @Roles(UserRole.ADMIN, UserRole.SUPER_ADMIN, UserRole.CURATOR, UserRole.FINANCE)
+@RateLimitPreset("ADMIN")
 export class AdminController {
   constructor(
     private readonly adminService: AdminService,
@@ -90,6 +97,8 @@ export class AdminController {
 
   @Post("users")
   @Roles(UserRole.SUPER_ADMIN)
+  @Throttle({ default: { limit: 30, ttl: 60_000 } })
+  @RateLimitPreset("ADMIN_SENSITIVE", "admin_create_user")
   @HttpCode(HttpStatus.CREATED)
   @CacheInvalidate("analytics:*", "hot:*")
   async createUser(
@@ -188,6 +197,55 @@ export class AdminController {
     return this.adminService.getUserStats(dto);
   }
 
+  @Get("sidebar-counts")
+  @Roles(
+    UserRole.ADMIN,
+    UserRole.SUPER_ADMIN,
+    UserRole.CURATOR,
+    UserRole.FINANCE,
+    UserRole.DISTRIBUTOR,
+  )
+  @HttpCode(HttpStatus.OK)
+  @Cacheable("admin_sidebar_counts", 30)
+  async getSidebarCounts() {
+    return this.adminService.getSidebarCounts();
+  }
+
+  @Patch("users/:id")
+  @Roles(UserRole.ADMIN, UserRole.SUPER_ADMIN)
+  @HttpCode(HttpStatus.OK)
+  @CacheInvalidate("user:*", "admin_user:*")
+  async updateUser(
+    @Param("id") id: string,
+    @Body() dto: UpdateUserDto,
+    @Req() req: AuthenticatedRequest,
+    @ReqMeta() meta: RequestMeta,
+  ) {
+    const result = await this.adminService.updateUserProfile(id, dto);
+    await this.safeAudit({
+      actionType: AuditAction.USER_UPDATED,
+      actor: {
+        id: req.user.id,
+        actorType: this.toActorType(req.user.role as UserRole),
+        name: req.user.name,
+      },
+      resource: { requestId: meta.requestId, ipAddress: meta.ipAddress },
+      context: { userId: id },
+      changes: { before: result.before, after: result.after },
+      outcome: { status: OutcomeStatus.SUCCESS },
+    });
+    return {
+      user: result.user,
+      questions: result.questions,
+      paymentDetails: result.paymentDetails,
+      crops: result.crops,
+      stats: result.stats,
+      wallet: result.wallet,
+      tier: result.tier,
+      accountHistory: result.accountHistory,
+    };
+  }
+
   @Get("users/:id")
   @Roles(
     UserRole.ADMIN,
@@ -202,6 +260,8 @@ export class AdminController {
 
   @Post("users/:id/suspend")
   @Roles(UserRole.SUPER_ADMIN)
+  @Throttle({ default: { limit: 30, ttl: 60_000 } })
+  @RateLimitPreset("ADMIN_SENSITIVE", "admin_suspend_user")
   @HttpCode(HttpStatus.OK)
   @CacheInvalidate("user:*")
   async suspendUser(
@@ -283,6 +343,8 @@ export class AdminController {
 
   @Post("users/:id/unsuspend")
   @Roles(UserRole.SUPER_ADMIN)
+  @Throttle({ default: { limit: 30, ttl: 60_000 } })
+  @RateLimitPreset("ADMIN_SENSITIVE", "admin_unsuspend_user")
   @HttpCode(HttpStatus.OK)
   @CacheInvalidate("user:*")
   async unsuspendUser(
@@ -363,6 +425,8 @@ export class AdminController {
 
   @Post("users/:id/verify")
   @Roles(UserRole.SUPER_ADMIN)
+  @Throttle({ default: { limit: 30, ttl: 60_000 } })
+  @RateLimitPreset("ADMIN_SENSITIVE", "admin_verify_user")
   @HttpCode(HttpStatus.OK)
   @CacheInvalidate("user:*")
   async verifyUser(
@@ -432,6 +496,8 @@ export class AdminController {
 
   @Post("users/:id/reject")
   @Roles(UserRole.ADMIN, UserRole.SUPER_ADMIN)
+  @Throttle({ default: { limit: 30, ttl: 60_000 } })
+  @RateLimitPreset("ADMIN_SENSITIVE", "admin_reject_user")
   @HttpCode(HttpStatus.OK)
   @CacheInvalidate("user:*")
   async rejectUser(
@@ -527,6 +593,8 @@ export class AdminController {
    */
   @Post("questions/:id/check-duplicate")
   @Roles(UserRole.ADMIN, UserRole.SUPER_ADMIN, UserRole.CURATOR)
+  @Throttle({ default: { limit: 30, ttl: 60_000 } })
+  @RateLimit(20, 60, "admin_check_duplicate")
   @HttpCode(HttpStatus.OK)
   async checkDuplicate(@Param("id") id: string) {
     return this.adminService.checkDuplicate(id);
@@ -724,6 +792,8 @@ export class AdminController {
 
   @Patch("config")
   @Roles(UserRole.SUPER_ADMIN)
+  @Throttle({ default: { limit: 20, ttl: 60_000 } })
+  @RateLimitPreset("ADMIN_SENSITIVE", "admin_update_config")
   @HttpCode(HttpStatus.OK)
   @CacheInvalidate("meta:*", "hot:reward_tiers")
   async updateConfig(
@@ -891,6 +961,8 @@ export class AdminController {
   /** Super admin: manually credit or debit a user's wallet */
   @Post("wallets/adjust")
   @Roles(UserRole.SUPER_ADMIN)
+  @Throttle({ default: { limit: 20, ttl: 60_000 } })
+  @RateLimitPreset("ADMIN_SENSITIVE", "admin_adjust_wallet")
   @HttpCode(HttpStatus.OK)
   @CacheInvalidate("wallet:*", "admin_wallets*")
   async adjustWalletBalance(
@@ -928,6 +1000,14 @@ export class AdminController {
     return this.adminService.listWithdrawals(dto);
   }
 
+  @Get("withdrawals/summary")
+  @Roles(UserRole.ADMIN, UserRole.SUPER_ADMIN, UserRole.FINANCE)
+  @HttpCode(HttpStatus.OK)
+  @Cacheable("withdrawals_summary", 30)
+  async getWithdrawalsSummary() {
+    return this.adminService.getWithdrawalsSummary();
+  }
+
   @Get("withdrawals/:id")
   @Roles(UserRole.ADMIN, UserRole.SUPER_ADMIN, UserRole.FINANCE)
   @HttpCode(HttpStatus.OK)
@@ -938,6 +1018,8 @@ export class AdminController {
 
   @Post("withdrawals/:id/process")
   @Roles(UserRole.ADMIN, UserRole.SUPER_ADMIN, UserRole.FINANCE)
+  @Throttle({ default: { limit: 20, ttl: 60_000 } })
+  @RateLimitPreset("ADMIN_SENSITIVE", "admin_process_withdrawal")
   @HttpCode(HttpStatus.OK)
   @CacheInvalidate("wallet:*", "admin_wallets*")
   async processWithdrawal(
@@ -968,6 +1050,8 @@ export class AdminController {
   /** Retry a failed PineLabs payout for a PROCESSING withdrawal */
   @Post("withdrawals/:id/retry")
   @Roles(UserRole.ADMIN, UserRole.SUPER_ADMIN, UserRole.FINANCE)
+  @Throttle({ default: { limit: 20, ttl: 60_000 } })
+  @RateLimitPreset("ADMIN_SENSITIVE", "admin_retry_withdrawal")
   @HttpCode(HttpStatus.OK)
   @CacheInvalidate("wallet:*", "admin_wallets*")
   async retryWithdrawal(
@@ -991,6 +1075,8 @@ export class AdminController {
    */
   @Post("withdrawals/:id/retry-refund")
   @Roles(UserRole.ADMIN, UserRole.SUPER_ADMIN, UserRole.FINANCE)
+  @Throttle({ default: { limit: 20, ttl: 60_000 } })
+  @RateLimitPreset("ADMIN_SENSITIVE", "admin_retry_refund_withdrawal")
   @HttpCode(HttpStatus.OK)
   @CacheInvalidate("wallet:*", "admin_wallets*")
   async retryFailedWithdrawal(
@@ -1010,6 +1096,8 @@ export class AdminController {
   /** Admin explicitly marks a PROCESSING withdrawal as FAILED and refunds the user */
   @Post("withdrawals/:id/fail")
   @Roles(UserRole.ADMIN, UserRole.SUPER_ADMIN, UserRole.FINANCE)
+  @Throttle({ default: { limit: 20, ttl: 60_000 } })
+  @RateLimitPreset("ADMIN_SENSITIVE", "admin_fail_withdrawal")
   @HttpCode(HttpStatus.OK)
   @CacheInvalidate("wallet:*", "admin_wallets*")
   async markWithdrawalFailed(
@@ -1055,6 +1143,8 @@ export class AdminController {
   /** Super admin only: flush cache keys matching a pattern. */
   @Post("cache/flush")
   @Roles(UserRole.SUPER_ADMIN)
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
+  @RateLimit(5, 60, "admin_cache_flush")
   @HttpCode(HttpStatus.OK)
   async flushCache(
     @Body() body: FlushCacheDto,
@@ -1073,6 +1163,8 @@ export class AdminController {
 
 @Post("delete-user/:id")
 @Roles(UserRole.SUPER_ADMIN)
+@Throttle({ default: { limit: 20, ttl: 60_000 } })
+@RateLimitPreset("ADMIN_SENSITIVE", "admin_delete_user")
 @HttpCode(HttpStatus.OK)
 async deleteUser(
   @Param("id") id: string,
@@ -1112,6 +1204,8 @@ private async revokeSessionQuietly(userId: string) {
 
   @Post("users/:id/revoke-session")
   @Roles(UserRole.SUPER_ADMIN)
+  @Throttle({ default: { limit: 30, ttl: 60_000 } })
+  @RateLimitPreset("ADMIN_SENSITIVE", "admin_revoke_user_session")
   @HttpCode(HttpStatus.OK)
   async revokeUserSession(
     @Param("id") id: string,

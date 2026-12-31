@@ -1,36 +1,33 @@
 /**
  * Pre-configured rate limit presets derived from environment variables.
  *
- * Controllers use these to keep limits in sync with ConfigService env vars — do NOT
- * hardcode literal values in @RateLimit() decorators.
- *
- * Controllers inject via @Inject('RATE_LIMIT_PRESETS').
- *
- * @example
- * // auth.controller.ts
- * @RateLimit(...RATE_LIMIT_PRESETS.OTP)
- * async requestOtp(@Body() dto: RequestOtpDto) { ... }
- *
- * // question.controller.ts
- * @RateLimit(...RATE_LIMIT_PRESETS.SUBMISSION)
- * async submitQuestion() { ... }
+ * Controllers apply these via @RateLimitPreset('SUBMISSION', 'action_name') so
+ * limits stay in sync with ConfigService env vars without hardcoding numbers.
  */
 
 import { ConfigService } from '@nestjs/config';
 
-export interface RateLimitPreset {
+export interface RateLimitPresetConfig {
   limit: number;
   windowSeconds: number;
   /** Key prefix — either a static string or a function receiving { params, query, body, user }. */
   keyPrefix?: string | ((args: Record<string, unknown>) => string);
 }
 
+/** @deprecated Use RateLimitPresetConfig */
+export type RateLimitPreset = RateLimitPresetConfig;
+
 export interface RateLimitPresets {
-  OTP: RateLimitPreset;
-  LOGIN: RateLimitPreset;
-  SUBMISSION: RateLimitPreset;
-  ADMIN: RateLimitPreset;
-  PUBLIC: RateLimitPreset;
+  OTP: RateLimitPresetConfig;
+  LOGIN: RateLimitPresetConfig;
+  SUBMISSION: RateLimitPresetConfig;
+  ADMIN: RateLimitPresetConfig;
+  PUBLIC: RateLimitPresetConfig;
+  WALLET: RateLimitPresetConfig;
+  SPEECH: RateLimitPresetConfig;
+  UPLOAD: RateLimitPresetConfig;
+  EXPORT: RateLimitPresetConfig;
+  ADMIN_SENSITIVE: RateLimitPresetConfig;
 }
 
 let _presets: RateLimitPresets | null = null;
@@ -54,27 +51,45 @@ export function getRateLimitPresets(configService: ConfigService): RateLimitPres
     LOGIN: {
       limit: configService.get<number>('redis.rateLimitLoginPerMin') ?? 5,
       windowSeconds: 60,
-      // Infer from route + IP when keyPrefix is undefined
       keyPrefix: undefined,
     },
     SUBMISSION: {
       limit: configService.get<number>('redis.rateLimitSubmissionPerMin') ?? 10,
       windowSeconds: 60,
-      keyPrefix: (args: Record<string, unknown>) => {
-        const user = args.user as { id: number } | undefined;
-        return `submission:u${user?.id ?? 'anon'}`;
-      },
+      keyPrefix: undefined,
     },
     ADMIN: {
       limit: configService.get<number>('redis.rateLimitAdminPerMin') ?? 100,
       windowSeconds: 60,
-      keyPrefix: (args: Record<string, unknown>) => {
-        const user = args.user as { id: number } | undefined;
-        return `admin:u${user?.id ?? 'anon'}`;
-      },
+      keyPrefix: undefined,
     },
     PUBLIC: {
       limit: configService.get<number>('redis.rateLimitPublicPerMin') ?? 60,
+      windowSeconds: 60,
+      keyPrefix: undefined,
+    },
+    WALLET: {
+      limit: configService.get<number>('redis.rateLimitWalletPerMin') ?? 5,
+      windowSeconds: 60,
+      keyPrefix: undefined,
+    },
+    SPEECH: {
+      limit: configService.get<number>('redis.rateLimitSpeechPerMin') ?? 20,
+      windowSeconds: 60,
+      keyPrefix: undefined,
+    },
+    UPLOAD: {
+      limit: configService.get<number>('redis.rateLimitUploadPerMin') ?? 15,
+      windowSeconds: 60,
+      keyPrefix: undefined,
+    },
+    EXPORT: {
+      limit: configService.get<number>('redis.rateLimitExportPerMin') ?? 5,
+      windowSeconds: 60,
+      keyPrefix: undefined,
+    },
+    ADMIN_SENSITIVE: {
+      limit: configService.get<number>('redis.rateLimitAdminSensitivePerMin') ?? 10,
       windowSeconds: 60,
       keyPrefix: undefined,
     },

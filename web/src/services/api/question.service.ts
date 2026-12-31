@@ -52,6 +52,28 @@ export const questionApi = {
 
   getQuestion: (id: string) => request<Question>(`/questions/${id}`),
 
+  getStatusCounts: (params = {} as Record<string, string | number | undefined>) => {
+    const p = Object.fromEntries(
+      Object.entries(params).filter(([, v]) => v !== undefined && v !== ""),
+    ) as Record<string, string>;
+    const qs = new URLSearchParams(p).toString();
+    return request<{
+      all: number;
+      pending: number;
+      approved: number;
+      held: number;
+      rejected: number;
+      duplicate: number;
+    }>(`/questions/status-counts${qs ? `?${qs}` : ""}`, {}, false);
+  },
+
+  getFilterOptions: () =>
+    request<{ crops: string[]; domains: string[]; languages: string[] }>(
+      "/questions/filter-options",
+      {},
+      true,
+    ),
+
   /** Staff only: the answer an Anveshan user submitted for this question, or null. */
   getAnveshanAnswer: (id: string) =>
     request<{ answer: AnveshanAnswer | null }>(
