@@ -645,16 +645,16 @@ export interface CuratorStats {
     priorTotalQuestions: number
     avgReviewTurnaroundMinutes: number | null
   }
-  dailyVolume: Array<{
+  dailyVolume: {
     date: string
     submitted: number
     approved: number
     rejected: number
     held: number
-  }>
-  cropBreakdown: Array<{ cropType: string; count: number }>
-  stateBreakdown: Array<{ state: string; count: number }>
-  domainBreakdown: Array<{ domain: string; count: number }>
+  }[]
+  cropBreakdown: { cropType: string; count: number }[]
+  stateBreakdown: { state: string; count: number }[]
+  domainBreakdown: { domain: string; count: number }[]
 }
 
 export interface CuratorReviewerStats {

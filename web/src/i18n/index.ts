@@ -1,7 +1,8 @@
 import i18n from 'i18next'
 import { initReactI18next } from 'react-i18next'
 import LanguageDetector from 'i18next-browser-languagedetector'
-import bundledResources from './resources'
+import bundledResources from '@/i18n/resources'
+import { env } from '@/config/env'
 
 export const SUPPORTED_LANGUAGES = [
   { code: 'en', name: 'English', nativeName: 'English', script: 'Latin' },
@@ -39,7 +40,7 @@ i18n
   .use(initReactI18next)
   .init({
     fallbackLng: 'en',
-    debug: import.meta.env.DEV,
+    debug: env.isDev,
     ns: ['common'],
     defaultNS: 'common',
     fallbackNS: 'common',

@@ -1,4 +1,4 @@
-import { getStatusLabel } from "@/components/questions/QuestionStatusBadge";
+import { getStatusLabel } from "@/features/questions/components/QuestionStatusBadge";
 import { exportDateTime, type ExportColumn } from "@/lib/exportData";
 import type { Question } from "@/types";
 
