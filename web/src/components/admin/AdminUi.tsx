@@ -5,7 +5,7 @@ import {
   SelectContent,
   SelectItem,
   SelectTrigger,
-} from '@/components/ui/select'
+} from '@/components/atoms/select'
 
 // ─── Status pill (exact AnnaDatha Figma design) ───────────────────────────────
 
@@ -192,7 +192,7 @@ export function AdminPagination({
   const start = total === 0 ? 0 : (page - 1) * limit + 1
   const end = Math.min(page * limit, total)
 
-  const pageNumbers: Array<number | 'ellipsis'> = []
+  const pageNumbers: (number | 'ellipsis')[] = []
   if (safeTotalPages <= 5) {
     for (let i = 1; i <= safeTotalPages; i++) pageNumbers.push(i)
   } else {

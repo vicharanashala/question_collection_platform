@@ -284,11 +284,11 @@ export interface UserDetailResponse {
     name: string;
     rewardPerQuestion: number;
   };
-  accountHistory?: Array<{
+  accountHistory?: {
     date: string;
     description: string;
     actionType?: string;
-  }>;
+  }[];
 }
 
 export interface ConfigItem {
@@ -723,16 +723,16 @@ export interface CuratorStats {
     openReportsCount?: number
     rejectedQuestionReportsCount?: number
   }
-  dailyVolume: Array<{
+  dailyVolume: {
     date: string
     submitted: number
     approved: number
     rejected: number
     held: number
-  }>
-  cropBreakdown: Array<{ cropType: string; count: number }>
-  stateBreakdown: Array<{ state: string; count: number }>
-  domainBreakdown: Array<{ domain: string; count: number }>
+  }[]
+  cropBreakdown: { cropType: string; count: number }[]
+  stateBreakdown: { state: string; count: number }[]
+  domainBreakdown: { domain: string; count: number }[]
 }
 
 export interface CuratorReviewerStats {
@@ -770,7 +770,7 @@ export interface FinancialSummaryResponse {
   rewardsInRange?: number
   today: { payoutCount: number; payoutAmount: number }
   dailyPayoutTrend: { date: string; count: number; amount: number }[]
-  oldestPendingWithdrawals?: Array<{
+  oldestPendingWithdrawals?: {
     id: string
     amount: number
     payoutMethod: string
@@ -778,7 +778,7 @@ export interface FinancialSummaryResponse {
     status: string
     createdAt: string
     user: { id: string; name: string; mobileNumber: string } | null
-  }>
+  }[]
 }
 
 export type ReportStatus = 'open' | 'in_progress' | 'resolved' | 'closed';

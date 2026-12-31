@@ -12,6 +12,8 @@ interface ImportMetaEnv {
   readonly VITE_ANVESHAN_URL?: string
   /** Anveshan platform URL used by staging and local builds. */
   readonly VITE_ANVESHAN_URL_STAGING?: string
+  /** Optional support email displayed on help, legal, and locked-account screens. */
+  readonly VITE_SUPPORT_EMAIL?: string
 }
 
 interface ImportMeta {
