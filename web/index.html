@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <link rel="icon" type="image/png" href="/logo.png" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#006239" />
+    <title>AnnaDatha - A Question Collection Platform</title>
+
+    <!-- Login page typography (AnnaDatha design): Plus Jakarta Sans for headings, Inter for body -->
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      rel="stylesheet"
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap"
+    />
+
+    <!-- Preconnect to backend API (reduces DNS + TLS handshake on first request) -->
+    <link rel="preconnect" href="http://localhost:3000" />
+
+    <!-- Critical CSS inlined to avoid render-blocking stylesheet -->
+    <style>
+      /* Prevent FOUC during JS load */
+      *,
+      *::before,
+      *::after {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        background: hsl(var(--background));
+      }
+    </style>
+
+    <!-- Preload the main entry bundle for fastest possible parse -->
+    <link
+      rel="modulepreload"
+      href="/src/main.tsx"
+      as="script"
+      crossorigin="anonymous"
+    />
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>
