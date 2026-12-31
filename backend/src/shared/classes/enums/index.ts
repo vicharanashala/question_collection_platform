@@ -193,6 +193,7 @@ export enum AuditAction {
   USER_VERIFIED = "user_verified",
   USER_REJECTED = "user_rejected",
   USER_CREATED = "user_created",
+  USER_UPDATED = "user_updated",
   CONFIG_UPDATED = "config_updated",
   QUESTION_APPROVED = "question_approved",
   QUESTION_REJECTED = "question_rejected",

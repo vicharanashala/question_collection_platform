@@ -33,6 +33,7 @@ import {
   CreateUserDto,
   SuspendUserDto,
   RejectUserDto,
+  UpdateUserDto,
   ListAllWalletsDto,
   WalletScopeDto,
   ListUserTransactionsDto,
@@ -194,6 +195,55 @@ export class AdminController {
   @Cacheable("admin_users_stats", 60)
   async getUserStats(@Query() dto: ListUserStatsDto) {
     return this.adminService.getUserStats(dto);
+  }
+
+  @Get("sidebar-counts")
+  @Roles(
+    UserRole.ADMIN,
+    UserRole.SUPER_ADMIN,
+    UserRole.CURATOR,
+    UserRole.FINANCE,
+    UserRole.DISTRIBUTOR,
+  )
+  @HttpCode(HttpStatus.OK)
+  @Cacheable("admin_sidebar_counts", 30)
+  async getSidebarCounts() {
+    return this.adminService.getSidebarCounts();
+  }
+
+  @Patch("users/:id")
+  @Roles(UserRole.ADMIN, UserRole.SUPER_ADMIN)
+  @HttpCode(HttpStatus.OK)
+  @CacheInvalidate("user:*", "admin_user:*")
+  async updateUser(
+    @Param("id") id: string,
+    @Body() dto: UpdateUserDto,
+    @Req() req: AuthenticatedRequest,
+    @ReqMeta() meta: RequestMeta,
+  ) {
+    const result = await this.adminService.updateUserProfile(id, dto);
+    await this.safeAudit({
+      actionType: AuditAction.USER_UPDATED,
+      actor: {
+        id: req.user.id,
+        actorType: this.toActorType(req.user.role as UserRole),
+        name: req.user.name,
+      },
+      resource: { requestId: meta.requestId, ipAddress: meta.ipAddress },
+      context: { userId: id },
+      changes: { before: result.before, after: result.after },
+      outcome: { status: OutcomeStatus.SUCCESS },
+    });
+    return {
+      user: result.user,
+      questions: result.questions,
+      paymentDetails: result.paymentDetails,
+      crops: result.crops,
+      stats: result.stats,
+      wallet: result.wallet,
+      tier: result.tier,
+      accountHistory: result.accountHistory,
+    };
   }
 
   @Get("users/:id")
@@ -948,6 +998,14 @@ export class AdminController {
   @Cacheable("withdrawals_list", 60)
   async listWithdrawals(@Query() dto: ListWithdrawalsDto) {
     return this.adminService.listWithdrawals(dto);
+  }
+
+  @Get("withdrawals/summary")
+  @Roles(UserRole.ADMIN, UserRole.SUPER_ADMIN, UserRole.FINANCE)
+  @HttpCode(HttpStatus.OK)
+  @Cacheable("withdrawals_summary", 30)
+  async getWithdrawalsSummary() {
+    return this.adminService.getWithdrawalsSummary();
   }
 
   @Get("withdrawals/:id")

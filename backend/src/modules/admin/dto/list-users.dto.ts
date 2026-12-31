@@ -43,8 +43,8 @@ export class ListUsersDto {
   excludeId?: string;
 
   @IsOptional()
-  @IsIn(['createdAt', 'name', 'state', 'verificationStatus', 'role', 'lastLoginAt', 'anveshanProgress'])
-  sortBy?: 'createdAt' | 'name' | 'state' | 'verificationStatus' | 'role' | 'lastLoginAt' | 'anveshanProgress';
+  @IsIn(['createdAt', 'name', 'state', 'verificationStatus', 'role', 'lastLoginAt', 'anveshanProgress', 'approvedQuestions'])
+  sortBy?: 'createdAt' | 'name' | 'state' | 'verificationStatus' | 'role' | 'lastLoginAt' | 'anveshanProgress' | 'approvedQuestions';
 
   @IsOptional()
   @IsIn(['ASC', 'DESC'])

@@ -204,6 +204,7 @@ describe('AdminService', () => {
         { provide: REPOSITORY_TOKENS.Notification, useFactory: emptyMock },
         { provide: REPOSITORY_TOKENS.PaymentLog, useFactory: emptyMock },
         { provide: REPOSITORY_TOKENS.UserPaymentDetail, useFactory: emptyMock },
+        { provide: REPOSITORY_TOKENS.Report, useValue: { count: jest.fn().mockResolvedValue(0) } },
         { provide: ConfigService, useFactory: () => ({ get: jest.fn() }) },
         { provide: WalletsService, useValue: mockWalletsService },
         { provide: NotificationsService, useFactory: emptyMock },

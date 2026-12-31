@@ -23,6 +23,14 @@ export class ListReviewQueueDto {
 
   @IsOptional()
   @IsString()
+  domain?: string;
+
+  @IsOptional()
+  @IsString()
+  language?: string;
+
+  @IsOptional()
+  @IsString()
   search?: string;
 
   @IsOptional()

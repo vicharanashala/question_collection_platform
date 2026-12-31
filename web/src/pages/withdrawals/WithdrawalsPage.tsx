@@ -1,603 +1,485 @@
 import { useState, useEffect, useCallback } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useSearchParams } from 'react-router-dom'
 import { adminApi, lgdApi, getErrorMessage, type LgdState } from '@/api/client'
-import { useAuth } from '@/context/AuthContext'
-import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
-import { Label } from '@/components/ui/label'
-import { Badge } from '@/components/ui/badge'
+import { useDebouncedValue } from '@/hooks/useDebouncedValue'
 import {
-  Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter,
-} from '@/components/ui/dialog'
-import { cn, formatDate } from '@/lib/utils'
-import { WalletDetailModal } from '@/components/WalletDetailModal'
+  StatusPill,
+  InlineSelectPill,
+  AdminPagination,
+  formatLocationShort,
+} from '@/components/admin/AdminUi'
+import { ExportMenu } from '@/components/ExportMenu'
 import { WithdrawalDetailModal } from '@/components/WithdrawalDetailModal'
 import { ReasonDialog } from '@/components/ReasonDialog'
-import {
-  CreditCard, ChevronLeft, ChevronRight,
-  RefreshCw, Filter, X, Eye
-} from 'lucide-react'
+import { Switch } from '@/components/ui/switch'
+import { cn, formatINR, formatNumber } from '@/lib/utils'
+import { Search, ArrowUp } from 'lucide-react'
 import { toast } from 'sonner'
-import type { Withdrawal } from '@/types'
-import { ExportMenu } from '@/components/ExportMenu'
-import { TesterTag } from '@/components/TesterTag'
 import { exportDate, type ExportColumn } from '@/lib/exportData'
-import { useTranslation } from 'react-i18next'
+import type { Withdrawal, WithdrawalsSummary } from '@/types'
 
-const STATUS_COLORS: Record<string, string> = {
-  pending:    'bg-warning text-white',
-  processing: 'bg-blue-500 text-white',
-  completed:  'bg-success text-white',
-  rejected:   'bg-destructive text-white',
-}
-
-const STATUS_OPTIONS = [
-  { value: '', label: 'All Statuses' },
-  { value: 'pending', label: 'Pending' },
-  { value: 'processing', label: 'Processing' },
-  { value: 'completed', label: 'Completed' },
-  { value: 'rejected', label: 'Rejected' },
-  { value: 'failed', label: 'Failed' },
-  { value: 'failed_pending_tx', label: 'Failed (Pending Refund)' },
-]
-
-const SORT_OPTIONS = [
-  { value: '_default',         label: 'Default (Pending First)' },
-  { value: 'createdAt:DESC',   label: 'Newest First' },
-  { value: 'createdAt:ASC',    label: 'Oldest First' },
-  { value: 'amount:DESC',      label: 'Highest Amount' },
-  { value: 'amount:ASC',       label: 'Lowest Amount' },
-]
-
-function buildParams(
-  page: number,
-  active: { search: string; status: string; state: string; sortBy: string; fromDate: string; toDate: string; filterStatus?: string; tester?: string },
-) {
-  const params: Record<string, string | number> = { page, limit: 20 }
-  if (active.search)   params.search   = active.search
-  if (active.state)    params.state    = active.state
-  if (active.fromDate) params.fromDate = active.fromDate
-  if (active.toDate)   params.toDate   = active.toDate
-  if (active.tester)   params.tester   = active.tester
-  const SPECIAL_FILTERS = ['failed_pending_tx']
-  if (SPECIAL_FILTERS.includes(active.status)) {
-    params.filterStatus = active.status
-  } else if (active.status) {
-    params.status = active.status
-  }
-
-  if (active.sortBy === '_default') {
-    // No backend sort — pending-first sort is applied client-side after fetching
-  } else {
-    const sortBy   = active.sortBy.split(':')[0]
-    const sortOrder = active.sortBy.split(':')[1]
-    if (sortBy)   params.sortBy   = sortBy
-    if (sortOrder) params.sortOrder = sortOrder
-  }
-  return params
-}
-
-function pendingFirst(a: Withdrawal, b: Withdrawal) {
-  if (a.status === 'pending' && b.status !== 'pending') return -1
-  if (a.status !== 'pending' && b.status === 'pending') return 1
-  return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
-}
+type StatusTab = '' | 'pending' | 'processing' | 'completed' | 'failed'
 
 const WITHDRAWAL_EXPORT_COLUMNS: ExportColumn<Withdrawal>[] = [
   { header: 'Requested', value: (w) => exportDate(w.createdAt, true) },
   { header: 'Processed', value: (w) => exportDate(w.processedAt, true) },
   { header: 'Name', value: (w) => w.user?.name },
   { header: 'Mobile', value: (w) => w.user?.mobileNumber },
-  { header: 'Tester', value: (w) => (w.user?.isTester ? 'TRUE' : 'FALSE') },
   { header: 'State', value: (w) => w.user?.state },
   { header: 'Method', value: (w) => w.payoutMethod },
   { header: 'Amount (INR)', value: (w) => Number(w.amount) },
   { header: 'Status', value: (w) => w.status },
   { header: 'UTR', value: (w) => w.utrNumber },
-  { header: 'Rejection Reason', value: (w) => w.rejectionReason },
-  { header: 'Failure Reason', value: (w) => w.failureReason },
-  { header: 'Retries', value: (w) => w.retryCount },
 ]
 
+function initials(name?: string | null, mobile?: string | null): string {
+  const src = (name || mobile || 'U').trim()
+  const parts = src.split(/\s+/)
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase()
+  return `${parts[0][0]}${parts[1][0]}`.toUpperCase()
+}
+
+function formatMethod(w: Withdrawal): string {
+  const details = (w.payoutDetails ?? {}) as Record<string, unknown>
+  if (w.payoutMethod === 'upi') {
+    const vpa = String(details.vpa || details.upiId || details.upi || '')
+    return vpa ? `UPI · ${vpa}` : 'UPI'
+  }
+  const acct = String(details.accountNumber || details.last4 || '')
+  const bank = String(details.bankName || 'Bank')
+  return acct ? `${bank} · ••${acct.slice(-4)}` : 'Bank transfer'
+}
+
+function withdrawalStatusPill(status: string) {
+  if (status === 'completed') return <StatusPill variant="approved" label="Paid" />
+  if (status === 'processing') return <StatusPill variant="held" label="Processing" />
+  if (status === 'pending') return <StatusPill variant="pending" label="Pending" />
+  if (status === 'failed' || status === 'rejected') return <StatusPill variant="rejected" label={status === 'rejected' ? 'Rejected' : 'Failed'} />
+  return <StatusPill variant="neutral" label={status} />
+}
+
+function shortDateTime(iso?: string | null): string {
+  if (!iso) return '—'
+  const d = new Date(iso)
+  if (Number.isNaN(d.getTime())) return '—'
+  return d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short' }) + ', ' +
+    d.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: false })
+}
+
 export function WithdrawalsPage() {
-  const { t } = useTranslation()
-  const { user: currentUser } = useAuth()
-  const navigate = useNavigate()
-  const isSuperAdmin = currentUser?.role === 'super_admin'
+  const [searchParams] = useSearchParams()
+  const initialStatus = (searchParams.get('status') ?? '') as StatusTab
+  const validInitialStatus: StatusTab = ['pending', 'processing', 'completed', 'failed'].includes(initialStatus)
+    ? initialStatus
+    : ''
 
   const [items, setItems] = useState<Withdrawal[]>([])
   const [total, setTotal] = useState(0)
+  const [summary, setSummary] = useState<WithdrawalsSummary | null>(null)
+  const [states, setStates] = useState<LgdState[]>([])
   const [page, setPage] = useState(1)
   const [loading, setLoading] = useState(true)
-  const [refreshing, setRefreshing] = useState(false)
-  const [processingId, setProcessingId] = useState<string | null>(null)
-  const [walletUserId, setWalletUserId] = useState<string | null>(null)
-  const [walletOpen, setWalletOpen] = useState(false)
+
+  const [statusTab, setStatusTab] = useState<StatusTab>(validInitialStatus)
+  const [search, setSearch] = useState('')
+  const [stateFilter, setStateFilter] = useState('')
+  const [excludeTesters, setExcludeTesters] = useState(true)
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set())
+  const [bulkBusy, setBulkBusy] = useState(false)
+
   const [detailTarget, setDetailTarget] = useState<Withdrawal | null>(null)
-  const [detailOpen, setDetailOpen] = useState(false)
   const [reasonDialog, setReasonDialog] = useState<{
     open: boolean
-    withdrawalId: string
-    mode: 'approve' | 'reject' | 'fail'
+    withdrawalIds: string[]
+    mode: 'reject'
     amount: number
     userName: string
   } | null>(null)
 
-  // Filters
-  const [filterOpen, setFilterOpen] = useState(false)
-  const [states, setStates] = useState<LgdState[]>([])
+  const limit = 8
+  const debouncedSearch = useDebouncedValue(search, 350)
+
+  const loadSummary = useCallback(() => {
+    adminApi.getWithdrawalsSummary().then(setSummary).catch(() => { /* ignore */ })
+  }, [])
+
+  const loadItems = useCallback(() => {
+    setLoading(true)
+    adminApi
+      .listWithdrawals({
+        page,
+        limit,
+        status: statusTab || undefined,
+        search: debouncedSearch || undefined,
+        state: stateFilter || undefined,
+        tester: excludeTesters ? 'exclude' : undefined,
+      })
+      .then((res) => {
+        setItems(res.items)
+        setTotal(res.total)
+        setSelectedIds(new Set())
+      })
+      .catch((e) => toast.error(getErrorMessage(e, 'Failed to load withdrawals')))
+      .finally(() => setLoading(false))
+  }, [page, statusTab, debouncedSearch, stateFilter, excludeTesters])
 
   useEffect(() => {
-    lgdApi.getStates()
-      .then(({ states }) => setStates(states))
-      .catch((e) => toast.error(getErrorMessage(e, 'Failed to load states')))
+    lgdApi.getStates().then((r) => setStates(r.states)).catch(() => { /* ignore */ })
   }, [])
-  const [activeFilters, setActiveFilters] = useState({
-    search: '', status: '', state: '', sortBy: '_default', fromDate: '', toDate: '', filterStatus: '', tester: '',
-  })
-  const [draftFilters, setDraftFilters] = useState({ ...activeFilters })
 
-  const limit = 20
-  const totalPages = Math.ceil(total / limit)
+  useEffect(() => {
+    loadSummary()
+  }, [loadSummary])
 
-  const fetch = useCallback(async (pageNum = 1, refresh = false, filters = activeFilters) => {
+  useEffect(() => {
+    loadItems()
+  }, [loadItems])
+
+  const selectedItems = items.filter((w) => selectedIds.has(w.id))
+  const selectedAmount = selectedItems.reduce((sum, w) => sum + Number(w.amount), 0)
+
+  const toggleRow = (id: string) => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev)
+      if (next.has(id)) next.delete(id)
+      else next.add(id)
+      return next
+    })
+  }
+
+  const handleBulkApprove = async () => {
+    if (selectedItems.length === 0) return
+    setBulkBusy(true)
+    let ok = 0
     try {
-      const params = buildParams(pageNum, filters)
-      const res = await adminApi.listWithdrawals(params)
-
-      // Apply pending-first sort client-side when _default is active
-      const sortedItems = filters.sortBy === '_default'
-        ? [...res.items].sort(pendingFirst)
-        : res.items
-
-      setItems(refresh ? sortedItems : (prev) => [...prev, ...sortedItems])
-      setTotal(res.total)
-      setPage(pageNum)
+      for (const w of selectedItems) {
+        if (w.status !== 'pending') continue
+        await adminApi.processWithdrawal(w.id, { action: 'approve' })
+        ok += 1
+      }
+      toast.success(`Approved ${ok} withdrawal${ok === 1 ? '' : 's'}`)
+      loadItems()
+      loadSummary()
     } catch (e) {
-      toast.error(getErrorMessage(e, 'Failed to load withdrawals'))
+      toast.error(getErrorMessage(e, 'Failed to approve withdrawals'))
     } finally {
-      setLoading(false)
-      setRefreshing(false)
+      setBulkBusy(false)
     }
-  }, [activeFilters])
-
-  useEffect(() => { fetch(1, true, activeFilters) }, [])
-
-  async function onRefresh() {
-    setRefreshing(true)
-    await fetch(1, true, activeFilters)
   }
 
-  async function loadMore() {
-    if (page >= totalPages || loading) return
-    await fetch(page + 1, false, activeFilters)
+  const handleBulkReject = async (reason?: string) => {
+    if (!reasonDialog) return
+    setBulkBusy(true)
+    const rejectionReason = reason?.trim() || 'Rejected by admin'
+    try {
+      for (const id of reasonDialog.withdrawalIds) {
+        await adminApi.processWithdrawal(id, { action: 'reject', rejectionReason })
+      }
+      toast.success(`Rejected ${reasonDialog.withdrawalIds.length} withdrawal${reasonDialog.withdrawalIds.length === 1 ? '' : 's'}`)
+      setReasonDialog(null)
+      loadItems()
+      loadSummary()
+    } catch (e) {
+      toast.error(getErrorMessage(e, 'Failed to reject withdrawals'))
+    } finally {
+      setBulkBusy(false)
+    }
   }
 
-  function openFilters() {
-    setDraftFilters(activeFilters)
-    setFilterOpen(true)
-  }
+  const tabs: { key: StatusTab; label: string; count?: number }[] = [
+    { key: '', label: 'All' },
+    { key: 'pending', label: 'Pending', count: summary?.pendingCount },
+    { key: 'processing', label: 'Processing', count: summary?.processingCount },
+    { key: 'completed', label: 'Paid' },
+    { key: 'failed', label: 'Failed' },
+  ]
 
-  function applyFilters() {
-    const toApply = { ...draftFilters }
-    setActiveFilters(toApply)
-    setPage(1)
-    setItems([])
-    setLoading(true)
-    fetch(1, true, toApply)
-    setFilterOpen(false)
-  }
-
-  function resetFilters() {
-    const empty = { search: '', state: '', sortBy: '_default', fromDate: '', toDate: '', filterStatus: '', status: '', tester: '' }
-    setDraftFilters(empty)
-    setActiveFilters(empty)
-    setPage(1)
-    setItems([])
-    setLoading(true)
-    fetch(1, true, empty)
-    setFilterOpen(false)
-  }
-
-  // async function handleAction(id: string, action: 'approve' | 'reject' | 'reject_open' | 'fail', reason?: string) {
-  //   if (processingId !== null) return  // guard: prevent double-call
-  //   if (action === 'reject_open' || action === 'fail') {
-  //     const w = items.find((q) => q.id === id)
-  //     setReasonDialog({
-  //       open: true,
-  //       withdrawalId: id,
-  //       mode: action === 'fail' ? 'fail' : 'reject',
-  //       amount: w?.amount ?? 0,
-  //       userName: w?.user?.name ?? w?.user?.mobileNumber ?? '',
-  //     })
-  //     return
-  //   }
-  //   setProcessingId(id)
-  //   try {
-  //     if (action === 'fail') {
-  //       await adminApi.markWithdrawalFailed(id, reason ?? '')
-  //       toast.success('Withdrawal marked as failed — amount refunded to user')
-  //     } else {
-  //       await adminApi.processWithdrawal(id, { action, rejectionReason: reason })
-  //       toast.success(`Withdrawal ${action === 'approve' ? 'approved' : 'rejected'}`)
-  //     }
-  //     setItems((prev) => prev.filter((w) => w.id !== id))
-  //   } catch (e) {
-  //     toast.error(getErrorMessage(e, `Failed to ${action}`))
-  //   } finally {
-  //     setProcessingId(null)
-  //   }
-  // }
-
-  async function handleAction(
-  id: string,
-  action: 'approve' | 'reject' | 'reject_open' | 'fail',
-  reason?: string,
-) {
-  if (processingId !== null) return
-
-  if (action === 'reject_open' || action === 'fail') {
-    const w = items.find((q) => q.id === id)
-
-    setReasonDialog({
-      open: true,
-      withdrawalId: id,
-      mode: action === 'fail' ? 'fail' : 'reject',
-      amount: w?.amount ?? 0,
-      userName: w?.user?.name ?? w?.user?.mobileNumber ?? '',
-    })
-
-    return
-  }
-
-  setProcessingId(id)
-
-  try {
-    await adminApi.processWithdrawal(id, {
-      action,
-      rejectionReason: reason,
-    })
-
-    toast.success(
-      `Withdrawal ${action === 'approve' ? 'approved' : 'rejected'}`,
-    )
-
-    setItems((prev) => prev.filter((w) => w.id !== id))
-  } catch (e) {
-    toast.error(getErrorMessage(e, `Failed to ${action}`))
-  } finally {
-    setProcessingId(null)
-  }
-}
-
-  function activeFilterCount() {
-    return Object.entries(activeFilters).filter(([k, v]) => {
-      if (k === 'sortBy') return v !== '_default'
-      return v && v.trim().length > 0
-    }).length
-  }
+  const totalPages = Math.max(1, Math.ceil(total / limit))
 
   return (
     <div className="space-y-5">
-      {/* Header */}
-      <div className="flex items-start justify-between flex-wrap gap-4">
-        <div>
-          <h2 className="text-xl sm:text-2xl font-extrabold text-foreground flex items-center gap-2">
-            <CreditCard className="h-6 w-6" />
-            {t('nav.withdrawals')}
-          </h2>
-          <p className="text-xs sm:text-xs sm:text-sm text-muted-foreground mt-1">
-            {total.toLocaleString('en-IN')} withdrawal{total !== 1 ? 's' : ''} total
+      {/* 4 KPI Cards */}
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        <div className="rounded-[14px] border border-[#DCE4DD] bg-white px-5 py-4">
+          <p className="text-[13px] text-[#55605A]">Pending</p>
+          <p className="font-heading mt-1.5 text-[28px] font-bold text-[#14201A] tabular-nums">
+            {summary ? formatNumber(summary.pendingCount) : '—'}
+          </p>
+          <p className="mt-1.5 text-[12px] text-[#6B746E]">
+            ₹{formatINR(summary?.pendingAmount ?? 0)} to pay
           </p>
         </div>
-        <div className="flex items-center gap-2">
-          <ExportMenu
-            name="withdrawals"
-            columns={WITHDRAWAL_EXPORT_COLUMNS}
-            disabled={total === 0}
-            sort={activeFilters.sortBy === '_default' ? pendingFirst : undefined}
-            fetchPage={(page, limit) => adminApi.listWithdrawals({ ...buildParams(page, activeFilters), limit })}
-          />
-          <Button variant="outline" size="sm" onClick={onRefresh} disabled={refreshing}>
-            <RefreshCw className={`h-4 w-4 mr-1.5 ${refreshing ? 'animate-spin' : ''}`} />
-            {t('common.refresh')}
-          </Button>
-          <Button variant="outline" size="sm" onClick={openFilters}>
-            <Filter className="h-4 w-4 mr-1.5" />
-            Filters
-            {activeFilterCount() > 0 && (
-              <Badge variant="default" className="ml-1.5 h-5 w-5 p-0 justify-center items-center text-[11px] sm:text-[11px] sm:text-xs">
-                {activeFilterCount()}
-              </Badge>
-            )}
-          </Button>
+        <div className="rounded-[14px] border border-[#DCE4DD] bg-white px-5 py-4">
+          <p className="text-[13px] text-[#55605A]">Processing</p>
+          <p className="font-heading mt-1.5 text-[28px] font-bold text-[#14201A] tabular-nums">
+            {summary ? formatNumber(summary.processingCount) : '—'}
+          </p>
+          <p className="mt-1.5 text-[12px] text-[#6B746E]">
+            ₹{formatINR(summary?.processingAmount ?? 0)} with bank
+          </p>
+        </div>
+        <div className="rounded-[14px] border border-[#DCE4DD] bg-white px-5 py-4">
+          <p className="text-[13px] text-[#55605A]">Paid (30d)</p>
+          <p className="font-heading mt-1.5 text-[28px] font-bold text-[#14201A] tabular-nums">
+            {summary ? `₹${formatINR(summary.paid30dAmount)}` : '—'}
+          </p>
+          {summary && summary.paid30dGrowth !== 0 && (
+            <p className={cn('mt-1.5 inline-flex items-center gap-0.5 text-[12px] font-semibold', summary.paid30dGrowth > 0 ? 'text-[#00552F]' : 'text-[#A3221B]')}>
+              <ArrowUp className={cn('h-3 w-3', summary.paid30dGrowth < 0 && 'rotate-180')} />
+              {Math.abs(summary.paid30dGrowth)}%
+            </p>
+          )}
+        </div>
+        <div className="rounded-[14px] border border-[#DCE4DD] bg-white px-5 py-4">
+          <p className="text-[13px] text-[#55605A]">Failed (30d)</p>
+          <p className="font-heading mt-1.5 text-[28px] font-bold text-[#14201A] tabular-nums">
+            {summary ? formatNumber(summary.failed30dCount) : '—'}
+          </p>
+          <p className="mt-1.5 text-[12px] text-[#6B746E]">auto-refunded to wallet</p>
         </div>
       </div>
 
-      {/* Active filter pills */}
-      {activeFilterCount() > 0 && (
-        <div className="flex flex-wrap items-center gap-2">
-          {Object.entries(activeFilters).filter(([k, v]) => {
-            if (k === 'sortBy') return v !== '_default'
-            return v && v.trim().length > 0
-          }).map(([k, v]) => (
-            <Badge key={k} variant="secondary" className="flex items-center gap-1 px-2 py-1 text-[11px] sm:text-[11px] sm:text-xs">
-              <span className="text-muted-foreground capitalize">{k}:</span> {v}
-              <button
-                onClick={() => {
-                  const next = { ...activeFilters, [k]: k === 'sortBy' ? '_default' : '' }
-                  setActiveFilters(next)
-                  setPage(1); setItems([]); setLoading(true)
-                  fetch(1, true, next)
-                }}
-                className="ml-1 hover:text-destructive"
-              >
-                <X className="h-3 w-3" />
-              </button>
-            </Badge>
-          ))}
-          <Button variant="ghost" size="sm" className="text-[11px] sm:text-[11px] sm:text-xs h-6" onClick={resetFilters}>{t('dataTable.clearAll')}</Button>
-        </div>
-      )}
+      {/* Status Tabs */}
+      <div className="inline-flex flex-wrap items-center rounded-[11px] bg-[#ECEBE3] p-1 gap-0.5">
+        {tabs.map((tab) => (
+          <button
+            key={tab.key || 'all'}
+            type="button"
+            onClick={() => { setStatusTab(tab.key); setPage(1) }}
+            className={cn(
+              'inline-flex items-center gap-1.5 rounded-[8px] px-3.5 py-1.5 text-[13px] transition-all',
+              statusTab === tab.key
+                ? 'bg-white font-semibold text-[#14201A] shadow-[0_1px_2px_rgba(0,0,0,0.06)]'
+                : 'font-medium text-[#55605A] hover:text-[#14201A]',
+            )}
+          >
+            <span>{tab.label}</span>
+            {tab.count !== undefined && (
+              <span className="text-[12px] tabular-nums text-[#6B746E]">{formatNumber(tab.count)}</span>
+            )}
+          </button>
+        ))}
+      </div>
 
-      {/* Table */}
-      <div className="rounded-lg border bg-card shadow-sm overflow-hidden">
-        <div className="overflow-x-auto">
-          <table className="w-full text-xs sm:text-xs sm:text-sm">
+      {/* Main Card */}
+      <div className="overflow-hidden rounded-[14px] border border-[#DCE4DD] bg-white">
+        {/* Toolbar */}
+        <div className="flex flex-wrap items-center gap-2.5 px-5 py-4">
+          <div className="relative w-full min-w-[200px] sm:w-[240px]">
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#6B746E]" />
+            <input
+              type="search"
+              value={search}
+              onChange={(e) => { setSearch(e.target.value); setPage(1) }}
+              placeholder="Name or mobile number…"
+              className="h-9 w-full rounded-[10px] border border-[#DCE4DD] bg-white pl-9 pr-3 text-[13px] text-[#14201A] placeholder:text-[#8B958F] focus:border-[#00552F] focus:outline-none focus:ring-1 focus:ring-[#00552F]"
+            />
+          </div>
+
+          <InlineSelectPill
+            prefix="State"
+            value={stateFilter}
+            onChange={(v) => { setStateFilter(v); setPage(1) }}
+            options={[
+              { value: '', label: 'All states' },
+              ...states.map((s) => ({ value: s.name, label: s.name })),
+            ]}
+            ariaLabel="Filter by state"
+          />
+
+          <div className="flex items-center gap-2 px-2">
+            <Switch checked={excludeTesters} onCheckedChange={(c) => { setExcludeTesters(c); setPage(1) }} />
+            <span className="text-[13px] text-[#3F4943]">Exclude testers</span>
+          </div>
+
+          <div className="ml-auto">
+            <ExportMenu
+              name="withdrawals"
+              columns={WITHDRAWAL_EXPORT_COLUMNS}
+              disabled={total === 0}
+              fetchPage={(p, l) =>
+                adminApi.listWithdrawals({
+                  page: p,
+                  limit: l,
+                  status: statusTab || undefined,
+                  search: debouncedSearch || undefined,
+                  state: stateFilter || undefined,
+                  tester: excludeTesters ? 'exclude' : undefined,
+                })
+              }
+            />
+          </div>
+        </div>
+
+        {/* Contextual bulk selection bar */}
+        {selectedItems.length > 0 && (
+          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[#E6EBE5] bg-[#F2F7F3] px-5 py-2.5">
+            <p className="text-[13px] font-semibold text-[#14201A] tabular-nums">
+              {selectedItems.length} selected · ₹{selectedAmount.toFixed(2)}
+            </p>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                disabled={bulkBusy}
+                onClick={() =>
+                  setReasonDialog({
+                    open: true,
+                    withdrawalIds: selectedItems.map((w) => w.id),
+                    mode: 'reject',
+                    amount: selectedAmount,
+                    userName: `${selectedItems.length} request${selectedItems.length === 1 ? '' : 's'}`,
+                  })
+                }
+                className="h-8 rounded-lg border border-[#F2C7C4] bg-white px-3 text-[12.5px] font-semibold text-[#A3221B] hover:bg-[#FCEAE8]"
+              >
+                Reject
+              </button>
+              <button
+                type="button"
+                disabled={bulkBusy}
+                onClick={handleBulkApprove}
+                className="h-8 rounded-lg bg-[#00552F] px-3.5 text-[12.5px] font-semibold text-white hover:bg-[#004425] disabled:opacity-50"
+              >
+                Approve &amp; pay {selectedItems.length}
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* Table */}
+        <div className="overflow-x-auto border-t border-[#EEF1EC]">
+          <table className="w-full border-collapse text-[13.5px]">
             <thead>
-              <tr className="border-b bg-muted/50">
-                <th className="text-left px-4 py-3 font-semibold text-muted-foreground">{t('roles.user')}</th>
-                <th className="text-left px-4 py-3 font-semibold text-muted-foreground">{t('wallet.withdrawal.method')}</th>
-                <th className="text-right px-4 py-3 font-semibold text-muted-foreground">{t('wallet.withdrawal.amount')}</th>
-                <th className="text-center px-4 py-3 font-semibold text-muted-foreground">{t('submissions.status')}</th>
-                <th className="text-left px-4 py-3 font-semibold text-muted-foreground">{t('withdrawalsPage.requested')}</th>
-                <th className="text-left px-4 py-3 font-semibold text-muted-foreground">{t('withdrawalsPage.processed')}</th>
-                {(isSuperAdmin) && <th className="text-center px-4 py-3 font-semibold text-muted-foreground">{t('nav.wallet')}</th>}
-                {(isSuperAdmin) && <th className="text-center px-4 py-3 font-semibold text-muted-foreground">{t('stepDetails')}</th>}
+              <tr className="border-b border-[#E6EBE5]">
+                <th className="w-10 px-4 py-3" />
+                <th className="px-4 py-3 text-left text-[11px] font-semibold uppercase tracking-[0.06em] text-[#6B746E]">User</th>
+                <th className="px-4 py-3 text-right text-[11px] font-semibold uppercase tracking-[0.06em] text-[#6B746E]">Amount</th>
+                <th className="px-4 py-3 text-left text-[11px] font-semibold uppercase tracking-[0.06em] text-[#6B746E]">Method</th>
+                <th className="px-4 py-3 text-left text-[11px] font-semibold uppercase tracking-[0.06em] text-[#6B746E]">State</th>
+                <th className="px-4 py-3 text-left text-[11px] font-semibold uppercase tracking-[0.06em] text-[#6B746E]">Status</th>
+                <th className="px-4 py-3 text-left text-[11px] font-semibold uppercase tracking-[0.06em] text-[#6B746E]">Requested</th>
+                <th className="px-4 py-3 text-left text-[11px] font-semibold uppercase tracking-[0.06em] text-[#6B746E]">Processed</th>
+                <th className="px-5 py-3 text-right text-[11px] font-semibold uppercase tracking-[0.06em] text-[#6B746E]">Actions</th>
               </tr>
             </thead>
-            <tbody>
-              {loading && items.length === 0 ? (
-                Array.from({ length: 5 }).map((_, i) => (
-                  <tr key={i} className="border-b">
-                    {Array.from({ length: isSuperAdmin ? 8 : 7 }).map((_, j) => (
-                      <td key={j} className="px-4 py-3"><div className="h-4 bg-muted rounded animate-pulse w-24" /></td>
+            <tbody className="divide-y divide-[#EEF1EC]">
+              {loading ? (
+                Array.from({ length: limit }).map((_, i) => (
+                  <tr key={i}>
+                    {Array.from({ length: 9 }).map((__, j) => (
+                      <td key={j} className="px-4 py-3.5">
+                        <div className="h-4 w-16 animate-pulse rounded bg-[#EDF1EB]" />
+                      </td>
                     ))}
                   </tr>
                 ))
               ) : items.length === 0 ? (
                 <tr>
-                  <td colSpan={isSuperAdmin ? 8 : 7} className="text-center py-12 text-muted-foreground">{t('withdrawalsPage.noWithdrawalsMatchYour')}</td>
+                  <td colSpan={9} className="px-5 py-12 text-center text-[#6B746E]">
+                    No withdrawal requests match your filters.
+                  </td>
                 </tr>
               ) : (
-                items.map((w) => (
-                  <tr key={w.id} className="border-b hover:bg-muted/30 transition-colors">
-                    <td className="px-4 py-3">
-                      <button
+                items.map((w) => {
+                  const canSelect = w.status === 'pending'
+                  const checked = selectedIds.has(w.id)
+                  return (
+                    <tr
+                      key={w.id}
+                      className={cn(
+                        'transition-colors hover:bg-[#FAFBF9]',
+                        checked && 'bg-[#F2F7F3]',
+                      )}
+                    >
+                      <td className="px-4 py-3.5 text-center">
+                        <input
+                          type="checkbox"
+                          disabled={!canSelect}
+                          checked={checked}
+                          onChange={() => toggleRow(w.id)}
+                          className="h-4 w-4 rounded border-[#C4D6CA] accent-[#00552F] disabled:opacity-30"
+                        />
+                      </td>
+                      <td className="px-4 py-3.5">
+                        <div className="flex items-center gap-3">
+                          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#F1F5EE] text-[12px] font-bold text-[#14201A]">
+                            {initials(w.user?.name, w.user?.mobileNumber)}
+                          </div>
+                          <div className="min-w-0">
+                            <p className="truncate font-semibold text-[#14201A]">{w.user?.name || '—'}</p>
+                            <p className="truncate text-[12px] text-[#6B746E]">{w.user?.mobileNumber || '—'}</p>
+                          </div>
+                        </div>
+                      </td>
+                      <td className="px-4 py-3.5 text-right font-bold text-[#14201A] tabular-nums">
+                        ₹{Number(w.amount).toFixed(2)}
+                      </td>
+                      <td className="max-w-[200px] truncate px-4 py-3.5 text-[#3F4943]">
+                        {formatMethod(w)}
+                      </td>
+                      <td className="px-4 py-3.5 text-[#3F4943]">
+                        {formatLocationShort(null, w.user?.state)}
+                      </td>
+                      <td className="px-4 py-3.5">{withdrawalStatusPill(w.status)}</td>
+                      <td className="whitespace-nowrap px-4 py-3.5 text-[12.5px] text-[#3F4943]">
+                        {shortDateTime(w.createdAt)}
+                      </td>
+                      <td className="whitespace-nowrap px-4 py-3.5 text-[12.5px] text-[#6B746E]">
+                        {w.status === 'processing'
+                          ? 'In progress'
+                          : w.processedAt
+                            ? shortDateTime(w.processedAt)
+                            : '—'}
+                      </td>
+                      <td className="px-5 py-3.5 text-right">
+                        <button
                           type="button"
-                          className="font-medium text-primary hover:underline text-left"
-                          onClick={() => navigate(`/users/${w.user?.id}`)}
+                          onClick={() => setDetailTarget(w)}
+                          className="h-8 rounded-lg border border-[#DCE4DD] bg-white px-3 text-[12.5px] font-semibold text-[#14201A] hover:bg-[#F1F5EE]"
                         >
-                          {w.user?.name ?? w.user?.mobileNumber ?? 'Unknown'}
+                          Details
                         </button>
-                      {w.user?.isTester && <span className="ml-2 align-middle"><TesterTag /></span>}
-                      <div className="text-[11px] sm:text-[11px] sm:text-xs text-muted-foreground">
-                        {w.user?.mobileNumber ?? ''} · {w.user?.state ?? ''}
-                      </div>
-                    </td>
-                    <td className="px-4 py-3 text-muted-foreground capitalize">{w.payoutMethod}</td>
-                    <td className="px-4 py-3 text-right font-semibold text-foreground tabular-nums">
-                      ₹{Number(w.amount).toLocaleString('en-IN')}
-                    </td>
-                    <td className="px-4 py-3 text-center">
-                      <span className={cn('inline-block rounded-full px-2 py-0.5 text-[11px] sm:text-[11px] sm:text-xs font-semibold', STATUS_COLORS[w.status] ?? 'bg-muted')}>
-                        {w.status}
-                      </span>
-                    </td>
-                    <td className="px-4 py-3 text-muted-foreground">
-                      {formatDate(w.createdAt) ?? new Date(w.createdAt).toLocaleDateString('en-IN')}
-                    </td>
-                    <td className="px-4 py-3 text-muted-foreground">
-                      {w.processedAt
-                        ? (formatDate(w.processedAt) ?? new Date(w.processedAt).toLocaleDateString('en-IN'))
-                        : '—'}
-                    </td>
-                    {isSuperAdmin && (
-                      <td className="px-4 py-3 text-center">
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          className="h-7 px-2 text-primary hover:text-primary"
-                          onClick={() => {
-                            if (!w.user?.id) return
-                            setWalletUserId(w.user.id)
-                            setWalletOpen(true)
-                          }}
-                        >
-                          <Eye className="h-4 w-4 mr-1" />
-                          {t('admin.view')}
-                        </Button>
                       </td>
-                    )}
-                    {isSuperAdmin && (
-                      <td className="px-4 py-3 text-center">
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          className="h-7 px-2 text-primary hover:text-primary"
-                          onClick={() => {
-                            setDetailTarget(w)
-                            setDetailOpen(true)
-                          }}
-                          disabled={processingId === w.id}
-                        >
-                          <Eye className="h-4 w-4 mr-1" />
-                          {t('stepDetails')}
-                        </Button>
-                      </td>
-                    )}
-                  </tr>
-                ))
+                    </tr>
+                  )
+                })
               )}
             </tbody>
           </table>
         </div>
 
-        {/* Pagination */}
-        {total > limit && (
-          <div className="flex items-center justify-between px-4 py-3 border-t bg-muted/30">
-            <p className="text-[11px] sm:text-[11px] sm:text-xs text-muted-foreground">{t('withdrawalsPage.showingOfResults', { length: items.length, value3: total.toLocaleString('en-IN') })}</p>
-            <div className="flex items-center gap-1">
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => { setPage(1); setItems([]); setLoading(true); fetch(1, true, activeFilters) }}
-                disabled={page === 1}
-              >
-                <ChevronLeft className="h-4 w-4" />
-              </Button>
-              <span className="text-xs sm:text-xs sm:text-sm px-2">{t('usersPage.pageOf', { page, totalPages })}</span>
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={loadMore}
-                disabled={page >= totalPages}
-              >
-                <ChevronRight className="h-4 w-4" />
-              </Button>
-            </div>
-          </div>
-        )}
+        <AdminPagination
+          page={page}
+          totalPages={totalPages}
+          total={total}
+          limit={limit}
+          onPageChange={setPage}
+        />
       </div>
 
-      {/* Filter modal */}
-      <Dialog open={filterOpen} onOpenChange={(o) => !o && setFilterOpen(false)}>
-        <DialogContent className="gap-5 p-6">
-          <DialogHeader>
-            <DialogTitle>{t('withdrawalsPage.filterWithdrawals')}</DialogTitle>
-          </DialogHeader>
-          <div className="space-y-4">
-            <div className="space-y-1.5">
-              <Label>{t('common.search')}</Label>
-              <Input
-                placeholder={t('withdrawalsPage.nameOrMobileNumber')}
-                value={draftFilters.search}
-                onChange={(e) => setDraftFilters((f) => ({ ...f, search: e.target.value }))}
-              />
-            </div>
-            <div className="grid grid-cols-2 gap-4">
-              <div className="space-y-1.5">
-                <Label>{t('submissions.status')}</Label>
-                <select
-                  className="w-full rounded-md border border-input bg-background px-3 py-2 text-xs sm:text-xs sm:text-sm"
-                  value={draftFilters.status}
-                  onChange={(e) => setDraftFilters((f) => ({ ...f, status: e.target.value }))}
-                >
-                  {STATUS_OPTIONS.map((o) => (
-                    <option key={o.value} value={o.value}>{o.label}</option>
-                  ))}
-                </select>
-              </div>
-              <div className="space-y-1.5">
-                <Label>{t('admin.state')}</Label>
-                <select
-                  className="w-full rounded-md border border-input bg-background px-3 py-2 text-xs sm:text-xs sm:text-sm"
-                  value={draftFilters.state}
-                  onChange={(e) => setDraftFilters((f) => ({ ...f, state: e.target.value }))}
-                >
-                  <option value="">{t('admin.allStates')}</option>
-                  {states.map((s) => (
-                    <option key={s.code} value={s.name}>{s.name}</option>
-                  ))}
-                </select>
-              </div>
-            </div>
-            <div className="grid grid-cols-2 gap-4">
-              <div className="space-y-1.5">
-                <Label>{t('withdrawalsPage.accounts')}</Label>
-                <select
-                  className="w-full rounded-md border border-input bg-background px-3 py-2 text-xs sm:text-xs sm:text-sm"
-                  value={draftFilters.tester}
-                  onChange={(e) => setDraftFilters((f) => ({ ...f, tester: e.target.value }))}
-                >
-                  <option value="">{t('withdrawalsPage.allAccounts')}</option>
-                  <option value="only">{t('withdrawalsPage.testersOnly')}</option>
-                  <option value="exclude">{t('withdrawalsPage.excludeTesters')}</option>
-                </select>
-              </div>
-              <div className="space-y-1.5">
-                <Label>{t('common.sortBy')}</Label>
-                <select
-                  className="w-full rounded-md border border-input bg-background px-3 py-2 text-xs sm:text-xs sm:text-sm"
-                  value={draftFilters.sortBy}
-                  onChange={(e) => setDraftFilters((f) => ({ ...f, sortBy: e.target.value }))}
-                >
-                  {SORT_OPTIONS.map((o) => (
-                    <option key={o.value} value={o.value}>{o.label}</option>
-                  ))}
-                </select>
-              </div>
-            </div>
-            <div className="grid grid-cols-2 gap-4">
-              <div className="space-y-1.5">
-                <Label>{t('withdrawalsPage.fromDate')}</Label>
-                <Input
-                  type="date"
-                  value={draftFilters.fromDate}
-                  onChange={(e) => setDraftFilters((f) => ({ ...f, fromDate: e.target.value }))}
-                />
-              </div>
-              <div className="space-y-1.5">
-                <Label>{t('withdrawalsPage.toDate')}</Label>
-                <Input
-                  type="date"
-                  value={draftFilters.toDate}
-                  onChange={(e) => setDraftFilters((f) => ({ ...f, toDate: e.target.value }))}
-                />
-              </div>
-            </div>
-          </div>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setFilterOpen(false)}>{t('common.cancel')}</Button>
-            <Button variant="secondary" onClick={resetFilters}>{t('submissions.reset')}</Button>
-            <Button onClick={applyFilters}>{t('submissions.applyFilters')}</Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-
-      {/* Wallet detail modal */}
-      {walletUserId && (
-        <WalletDetailModal
-          key={walletUserId}
-          userId={walletUserId}
-          open={walletOpen}
-          onClose={() => { setWalletOpen(false); setWalletUserId(null) }}
-        />
-      )}
-
-      {/* Withdrawal detail modal */}
       {detailTarget && (
         <WithdrawalDetailModal
+          open
           withdrawal={detailTarget}
-          open={detailOpen}
-          onClose={() => { setDetailOpen(false); setDetailTarget(null) }}
-          onActioned={(id) => {
-            setItems((prev) => prev.filter((w) => w.id !== id))
-            setDetailOpen(false)
+          onClose={() => setDetailTarget(null)}
+          onActioned={() => {
             setDetailTarget(null)
+            loadItems()
+            loadSummary()
           }}
         />
       )}
 
-      {/* Reason dialog for withdrawal rejection (table-level) */}
       {reasonDialog && (
         <ReasonDialog
           open={reasonDialog.open}
-          onOpenChange={(open) => setReasonDialog((prev) => prev ? { ...prev, open } : null)}
+          onOpenChange={(open) => {
+            if (!open) setReasonDialog(null)
+          }}
           mode={reasonDialog.mode}
           amount={reasonDialog.amount}
           userName={reasonDialog.userName}
-          onConfirm={(reason) => handleAction(reasonDialog.withdrawalId, 'reject', reason)}
+          onConfirm={handleBulkReject}
         />
       )}
     </div>

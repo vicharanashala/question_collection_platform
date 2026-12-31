@@ -474,6 +474,12 @@ export class MongoQuestionRepository
                   ],
                 },
               },
+
+              duplicate: {
+                $sum: {
+                  $cond: [{ $eq: ['$duplicateFlag', true] }, 1, 0],
+                },
+              },
             },
           },
         ],
@@ -686,6 +692,7 @@ export class MongoQuestionRepository
       approved: summary?.approved ?? 0,
       rejected: summary?.rejected ?? 0,
       pending: summary?.pending ?? 0,
+      duplicate: summary?.duplicate ?? 0,
     },
 
     dailyVolume: (result?.dailyVolume ?? []).map((row:any) => ({
@@ -969,6 +976,7 @@ async getDailyStatsSince(
       cropType,
       season,
       state,
+      language,
       search,
       fromDate,
       toDate,
@@ -981,11 +989,14 @@ async getDailyStatsSince(
     // Access control
     if (!isAdmin) match.userId = userId;
     else await this.applyTesterFilter(match, dto.tester);
-    if (status) match.status = status;
+    if (status === 'duplicate') match.duplicateFlag = true;
+    else if (status === 'approved') match.status = { $in: APPROVED_STATUSES };
+    else if (status) match.status = status;
     if (domains) match.domains = domains;
     if (cropType) match.cropType = { $regex: escapeRegex(cropType), $options: 'i' };
     if (season) match.season = season;
     if (state) match.state = state;
+    if (language) match.language = { $regex: `^${escapeRegex(language)}$`, $options: 'i' };
 
     const submittedAt = buildDateRange(fromDate, toDate);
     if (submittedAt) match.submittedAt = submittedAt;
@@ -1007,6 +1018,8 @@ async getDailyStatsSince(
       page = 1,
       limit = 20,
       state,
+      domain,
+      language,
       search,
       status,
       sortBy = 'submittedAt',
@@ -1020,6 +1033,8 @@ async getDailyStatsSince(
       status: { $in: status?.length ? status : [QuestionStatus.PENDING, QuestionStatus.HELD] },
     };
     if (state) match.state = state;
+    if (domain) match.domains = domain;
+    if (language) match.language = { $regex: `^${escapeRegex(language)}$`, $options: 'i' };
     await this.applyTesterFilter(match, dto.tester);
 
     const submittedAt = buildDateRange(fromDate, toDate);
@@ -1054,7 +1069,7 @@ async getDailyStatsSince(
     limit: number,
     canViewContact: boolean,
   ) {
-    const userFields: Record<string, 0 | 1> = { _id: 0, name: 1, username: 1, isAnveshanUser: 1, is_tester: 1 };
+    const userFields: Record<string, 0 | 1> = { _id: 0, name: 1, username: 1, category: 1, isAnveshanUser: 1, is_tester: 1 };
     if (canViewContact) userFields.mobileNumber = 1;
 
     const result = await this._model.aggregate([
@@ -1136,6 +1151,154 @@ async getDailyStatsSince(
     const total = result[0]?.total?.[0]?.count ?? 0;
 
     return { items, total, page, limit, pages: Math.ceil(total / limit) };
+  }
+
+  async countApprovedByUsers(userIds: string[]): Promise<Map<string, number>> {
+    const counts = new Map<string, number>();
+    if (userIds.length === 0) return counts;
+    const rows = await this._model
+      .aggregate<{ _id: string; count: number }>([
+        {
+          $match: {
+            userId: { $in: userIds },
+            status: { $in: APPROVED_STATUSES },
+            isDeleted: { $ne: true },
+          },
+        },
+        { $group: { _id: '$userId', count: { $sum: 1 } } },
+      ])
+      .exec();
+    for (const row of rows) counts.set(String(row._id), row.count);
+    return counts;
+  }
+
+  async getUserQuestionStatusCounts(
+    userId: string,
+    onlyDeleted = false,
+  ): Promise<{ total: number; approved: number; rejected: number; pending: number }> {
+    const match: Record<string, unknown> = {
+      userId,
+      isDeleted: onlyDeleted ? true : { $ne: true },
+    };
+    const [row] = await this._model
+      .aggregate<{ total: number; approved: number; rejected: number; pending: number }>([
+        { $match: match },
+        {
+          $group: {
+            _id: null,
+            total: { $sum: 1 },
+            approved: {
+              $sum: { $cond: [{ $in: ['$status', APPROVED_STATUSES] }, 1, 0] },
+            },
+            rejected: {
+              $sum: { $cond: [{ $eq: ['$status', QuestionStatus.REJECTED] }, 1, 0] },
+            },
+            pending: {
+              $sum: {
+                $cond: [
+                  { $in: ['$status', [QuestionStatus.PENDING, QuestionStatus.HELD]] },
+                  1,
+                  0,
+                ],
+              },
+            },
+          },
+        },
+      ])
+      .exec();
+    return {
+      total: row?.total ?? 0,
+      approved: row?.approved ?? 0,
+      rejected: row?.rejected ?? 0,
+      pending: row?.pending ?? 0,
+    };
+  }
+
+  async getStatusCounts(
+    userId: string,
+    dto: ListQuestionsDto,
+    isAdmin: boolean,
+  ): Promise<{ all: number; pending: number; approved: number; held: number; rejected: number; duplicate: number }> {
+    const match: Record<string, unknown> = { isDeleted: { $ne: true } };
+    if (!isAdmin) match.userId = userId;
+    else await this.applyTesterFilter(match, dto.tester);
+    if (dto.domains) match.domains = dto.domains;
+    if (dto.cropType) match.cropType = { $regex: escapeRegex(dto.cropType), $options: 'i' };
+    if (dto.season) match.season = dto.season;
+    if (dto.state) match.state = dto.state;
+    if (dto.language) match.language = { $regex: `^${escapeRegex(dto.language)}$`, $options: 'i' };
+    const submittedAt = buildDateRange(dto.fromDate, dto.toDate);
+    if (submittedAt) match.submittedAt = submittedAt;
+    const searchCondition = buildSearchCondition(dto.search);
+    if (searchCondition) match.$or = searchCondition;
+    const staffConditions = buildStaffConditions(scopeToUserType(dto.anveshanScope) ?? dto.userType, dto.answerStatus);
+    if (isAdmin && dto.userIds?.length) staffConditions.push({ userId: { $in: dto.userIds } });
+    if (staffConditions.length > 0) match.$and = staffConditions;
+
+    const [row] = await this._model
+      .aggregate<{
+        all: number;
+        pending: number;
+        approved: number;
+        held: number;
+        rejected: number;
+        duplicate: number;
+      }>([
+        { $match: match },
+        {
+          $group: {
+            _id: null,
+            all: { $sum: 1 },
+            pending: { $sum: { $cond: [{ $eq: ['$status', QuestionStatus.PENDING] }, 1, 0] } },
+            approved: { $sum: { $cond: [{ $in: ['$status', APPROVED_STATUSES] }, 1, 0] } },
+            held: { $sum: { $cond: [{ $eq: ['$status', QuestionStatus.HELD] }, 1, 0] } },
+            rejected: { $sum: { $cond: [{ $eq: ['$status', QuestionStatus.REJECTED] }, 1, 0] } },
+            duplicate: { $sum: { $cond: [{ $eq: ['$duplicateFlag', true] }, 1, 0] } },
+          },
+        },
+      ])
+      .exec();
+
+    return {
+      all: row?.all ?? 0,
+      pending: row?.pending ?? 0,
+      approved: row?.approved ?? 0,
+      held: row?.held ?? 0,
+      rejected: row?.rejected ?? 0,
+      duplicate: row?.duplicate ?? 0,
+    };
+  }
+
+  async getFilterOptions(): Promise<{ crops: string[]; domains: string[]; languages: string[] }> {
+    const base = { isDeleted: { $ne: true } };
+    const [cropsRaw, domainsRaw, languagesRaw] = await Promise.all([
+      this._model.distinct('cropType', base).exec(),
+      this._model.distinct('domains', base).exec(),
+      this._model.distinct('language', base).exec(),
+    ]);
+    const clean = (arr: unknown[]) =>
+      [...new Set(arr.filter((v): v is string => typeof v === 'string' && v.trim().length > 0).map((v) => v.trim()))].sort((a, b) => a.localeCompare(b));
+    return {
+      crops: clean(cropsRaw),
+      domains: clean(domainsRaw),
+      languages: clean(languagesRaw),
+    };
+  }
+
+  async getOldestPendingSubmittedAt(match: Record<string, unknown> = {}): Promise<Date | null> {
+    const doc = await this._model
+      .findOne(
+        {
+          isDeleted: { $ne: true },
+          status: { $in: [QuestionStatus.PENDING, QuestionStatus.HELD] },
+          ...match,
+        },
+        { submittedAt: 1 },
+      )
+      .sort({ submittedAt: 1 })
+      .lean()
+      .exec();
+    return doc?.submittedAt ? new Date(doc.submittedAt) : null;
   }
 }
 

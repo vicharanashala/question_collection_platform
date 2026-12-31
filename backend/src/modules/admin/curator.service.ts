@@ -1,11 +1,20 @@
 import { Injectable, Inject } from '@nestjs/common';
 import { Between } from 'typeorm';
-import { QuestionStatus } from '../../shared/classes/enums';
+import {
+  AgriEntityStatus,
+  QuestionStatus,
+  ReportCategory,
+  ReportStatus,
+} from '../../shared/classes/enums';
 import {
   DailyVolumeRow,
   IQuestionRepository,
 } from '../../shared/database/repositories/IQuestion.repository';
-import { REPOSITORY_TOKENS } from '../../shared/database/repositories';
+import {
+  IAgriEntityRepository,
+  IReportRepository,
+  REPOSITORY_TOKENS,
+} from '../../shared/database/repositories';
 import { AnalyticsQueryDto } from './dto';
 
 export interface DailyVolume extends DailyVolumeRow {}
@@ -21,6 +30,10 @@ export class CuratorService {
   constructor(
     @Inject(REPOSITORY_TOKENS.Question)
     private readonly questionRepo: IQuestionRepository,
+    @Inject(REPOSITORY_TOKENS.AgriEntity)
+    private readonly agriEntityRepo: IAgriEntityRepository,
+    @Inject(REPOSITORY_TOKENS.Report)
+    private readonly reportRepo: IReportRepository,
   ) {}
 
   /**
@@ -196,6 +209,8 @@ export class CuratorService {
   const whereClause = { ...filter, submittedAt: Between(from, to) };
   const priorWhere = { ...filter, submittedAt: Between(priorFrom, priorTo) };
 
+  const twentyFourHoursAgo = new Date(Date.now() - 24 * 60 * 60 * 1000);
+
   const [
     totalQuestions,
     approvedQuestions,
@@ -204,6 +219,13 @@ export class CuratorService {
     heldQuestions,
     priorTotal,
     priorApproved,
+    slaBreachCount,
+    oldestPendingAt,
+    possibleDuplicateCount,
+    duplicateCount,
+    pendingEntitiesCount,
+    openReportsCount,
+    rejectedQuestionReportsCount,
   ] = await Promise.all([
     this.questionRepo.count({ where: whereClause }),
     this.questionRepo.count({
@@ -223,7 +245,49 @@ export class CuratorService {
     this.questionRepo.count({
       where: { ...priorWhere, status: QuestionStatus.APPROVED },
     }),
+    this.questionRepo
+      .count({
+        ...filter,
+        status: QuestionStatus.PENDING,
+        submittedAt: { $lte: twentyFourHoursAgo },
+        isDeleted: { $ne: true },
+      } as Record<string, unknown>)
+      .catch(() => 0),
+    this.questionRepo.getOldestPendingSubmittedAt().catch(() => null),
+    this.questionRepo
+      .count({
+        ...filter,
+        status: QuestionStatus.PENDING,
+        duplicateFlag: true,
+        isDeleted: { $ne: true },
+      } as Record<string, unknown>)
+      .catch(() => 0),
+    this.questionRepo
+      .count({
+        ...filter,
+        duplicateFlag: true,
+        isDeleted: { $ne: true },
+      } as Record<string, unknown>)
+      .catch(() => 0),
+    this.agriEntityRepo
+      .count({ status: AgriEntityStatus.PENDING } as Record<string, unknown>)
+      .catch(() => 0),
+    this.reportRepo
+      .count({
+        status: { $in: [ReportStatus.OPEN, ReportStatus.IN_PROGRESS] },
+      } as Record<string, unknown>)
+      .catch(() => 0),
+    this.reportRepo
+      .count({
+        status: { $in: [ReportStatus.OPEN, ReportStatus.IN_PROGRESS] },
+        category: ReportCategory.QUESTION_ISSUE,
+      } as Record<string, unknown>)
+      .catch(() => 0),
   ]);
+
+  const oldestPendingHours = oldestPendingAt
+    ? Math.max(0, Math.round((Date.now() - oldestPendingAt.getTime()) / (1000 * 60 * 60)))
+    : 0;
 
   // Aggregations the chainable MongoQueryBuilder can't do (no groupBy/addSelect),
   // so these stay as native Mongoose pipelines in the repository.
@@ -262,6 +326,13 @@ export class CuratorService {
           : 0,
       priorTotalQuestions: priorTotal,
       avgReviewTurnaroundMinutes,
+      slaBreachCount,
+      oldestPendingHours,
+      possibleDuplicateCount,
+      duplicateCount,
+      pendingEntitiesCount,
+      openReportsCount,
+      rejectedQuestionReportsCount,
     },
     cropBreakdown: (cropRows ?? []).map((r:any) => ({
       cropType: r.key,
@@ -286,8 +357,19 @@ export class CuratorService {
     const now = new Date();
     const startOfWeek = new Date(now);
     startOfWeek.setDate(startOfWeek.getDate() - startOfWeek.getDay()); // Sunday 00:00
+    const startOfToday = new Date(now);
+    startOfToday.setHours(0, 0, 0, 0);
 
-    const [approved, rejected, held, pending] = await Promise.all([
+    const [
+      approved,
+      rejected,
+      held,
+      pending,
+      todayApproved,
+      todayRejected,
+      todayHeld,
+      todayAvgTurnaroundMinutes,
+    ] = await Promise.all([
       this.questionRepo.count({
         where: {
           reviewerId: userId,
@@ -316,9 +398,39 @@ export class CuratorService {
           status: QuestionStatus.PENDING,
         },
       }),
+      this.questionRepo.count({
+        where: {
+          reviewerId: userId,
+          status: QuestionStatus.APPROVED,
+          reviewedAt: Between(startOfToday, now),
+        },
+      }),
+      this.questionRepo.count({
+        where: {
+          reviewerId: userId,
+          status: QuestionStatus.REJECTED,
+          reviewedAt: Between(startOfToday, now),
+        },
+      }),
+      this.questionRepo.count({
+        where: {
+          reviewerId: userId,
+          status: QuestionStatus.HELD,
+          reviewedAt: Between(startOfToday, now),
+        },
+      }),
+      this.questionRepo
+        .avgReviewTurnaroundMinutes(
+          startOfToday,
+          now,
+          { reviewerId: userId },
+          [QuestionStatus.APPROVED, QuestionStatus.REJECTED, QuestionStatus.HELD],
+        )
+        .catch(() => null),
     ]);
 
     const total = approved + rejected + held;
+    const todayTotal = todayApproved + todayRejected + todayHeld;
     return {
       week: {
         from: startOfWeek.toISOString(),
@@ -329,6 +441,14 @@ export class CuratorService {
         total,
         approvalRate: total > 0 ? Math.round((approved / total) * 100) : 0,
         pending,
+      },
+      today: {
+        approved: todayApproved,
+        rejected: todayRejected,
+        held: todayHeld,
+        total: todayTotal,
+        approvalRate: todayTotal > 0 ? Math.round((todayApproved / todayTotal) * 100) : 0,
+        avgReviewTurnaroundMinutes: todayAvgTurnaroundMinutes,
       },
     };
   }

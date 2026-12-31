@@ -68,6 +68,10 @@ export interface User {
   lastActivityAt?: string | null;
   /** Admin-list-only flag; the address itself is never returned in the list. */
   emailLinked?: boolean;
+  /** Admin-detail-only email address. */
+  email?: string | null;
+  /** Admin-list-only approved question count. */
+  approvedQuestionCount?: number;
 }
 
 
@@ -119,9 +123,12 @@ export interface Question {
     name: string;
     username?: string;
     mobileNumber?: string;
+    category?: UserCategory | null;
     isAnveshanUser?: boolean;
     isTester?: boolean;
   } | null;
+  /** Reward credited in INR when approved (admin user detail). */
+  rewardAmount?: number | null;
   createdAt?: string;
   updatedAt?: string;
   /** Alias for user.name, returned by some endpoints */
@@ -238,8 +245,50 @@ export interface ActivityLogEntry {
   action: string;
   description: string;
   performedBy: string;
+  actorRole?: string;
   performedAt: string;
   targetUser?: string;
+}
+
+export interface SidebarCounts {
+  pendingReviews: number;
+  oldestPendingHours: number;
+  pendingWithdrawals: number;
+  pendingWithdrawalsAmount: number;
+  openReports: number;
+  openReportsOlderThan48h: number;
+  awaitingVerification: number;
+  approvedQueueCount?: number;
+}
+
+export interface UserDetailResponse {
+  user: User;
+  questions: Question[];
+  paymentDetails: PaymentDetail[];
+  crops?: string[];
+  stats?: {
+    totalQuestions: number;
+    approvedQuestions: number;
+    rejectedQuestions: number;
+    pendingQuestions: number;
+  };
+  wallet?: {
+    id: string | null;
+    balance: number;
+    totalEarned: number;
+    totalWithdrawn: number;
+    payoutStatus: string | null;
+    payoutMethod: string | null;
+  };
+  tier?: {
+    name: string;
+    rewardPerQuestion: number;
+  };
+  accountHistory?: Array<{
+    date: string;
+    description: string;
+    actionType?: string;
+  }>;
 }
 
 export interface ConfigItem {
@@ -320,8 +369,24 @@ export interface WalletTotals {
   totalBalance: number
   totalDistributed: number
   totalWithdrawn: number
+  rewardsCredited30d?: number
+  withdrawn30d?: number
+  manualAdjustments30dAmount?: number
+  manualAdjustments30dCount?: number
   appliedFilters: WalletScopeFilters
   isFiltered: boolean
+}
+
+export interface WithdrawalsSummary {
+  allCount: number
+  pendingCount: number
+  pendingAmount: number
+  processingCount: number
+  processingAmount: number
+  paid30dAmount: number
+  paid30dCount: number
+  paid30dGrowth: number
+  failed30dCount: number
 }
 
 export interface Transaction {
@@ -407,6 +472,7 @@ export interface QuestionSummary {
   approved: number
   rejected: number
   pending: number
+  duplicate?: number
   approvalRate: number
   growthRate: number
 }
@@ -446,6 +512,11 @@ export interface AnalyticsDashboard {
   stateParticipationRate: number
   statesWithApprovedQuestions: number
   avgReviewTurnaroundMinutes: number | null
+  approvalRateDelta?: number
+  rewardsGrowth?: number
+  turnaroundDeltaMinutes?: number | null
+  needsAttention?: SidebarCounts
+  recentActivity?: ActivityLogEntry[]
   // Sub-sections
   users: UserAnalytics
   questions: QuestionAnalytics
@@ -644,6 +715,13 @@ export interface CuratorStats {
     growthRate: number
     priorTotalQuestions: number
     avgReviewTurnaroundMinutes: number | null
+    slaBreachCount?: number
+    oldestPendingHours?: number
+    possibleDuplicateCount?: number
+    duplicateCount?: number
+    pendingEntitiesCount?: number
+    openReportsCount?: number
+    rejectedQuestionReportsCount?: number
   }
   dailyVolume: Array<{
     date: string
@@ -668,6 +746,39 @@ export interface CuratorReviewerStats {
     approvalRate: number
     pending: number
   }
+  today?: {
+    approved: number
+    rejected: number
+    held: number
+    total: number
+    approvalRate: number
+    avgReviewTurnaroundMinutes: number | null
+  }
+}
+
+export interface FinancialSummaryResponse {
+  totalPaidOut: number
+  pendingWithdrawals: { count: number; amount: number }
+  completedWithdrawals: { count: number; amount: number }
+  processingWithdrawals?: { count: number; amount: number }
+  failedWithdrawals: { count: number; amount?: number }
+  pendingBankCount?: number
+  oldestPendingAt?: string | null
+  totalWalletBalance: number
+  totalWallets?: number
+  totalRewarded?: number
+  rewardsInRange?: number
+  today: { payoutCount: number; payoutAmount: number }
+  dailyPayoutTrend: { date: string; count: number; amount: number }[]
+  oldestPendingWithdrawals?: Array<{
+    id: string
+    amount: number
+    payoutMethod: string
+    payoutDetails: Record<string, unknown> | null
+    status: string
+    createdAt: string
+    user: { id: string; name: string; mobileNumber: string } | null
+  }>
 }
 
 export type ReportStatus = 'open' | 'in_progress' | 'resolved' | 'closed';
@@ -809,6 +920,14 @@ export interface FinalQuestion {
 export interface DistributorStats {
   indianStatesTotal: number;
   byState: { state: string; count: number }[];
+  openDistributions?: number;
+  totalDistributed?: number;
+  distributedThisMonth?: number;
+  distributedByMe30d?: number;
+  lastDistributedAt?: string | null;
+  lastDistributedByName?: string | null;
+  avgTimeToDistributeHours?: number | null;
+  uncoveredStates?: string[];
 }
 export type AgriEntityType = 'crop' | 'weed' | 'pest' | 'disease';
 

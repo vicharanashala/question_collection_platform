@@ -153,6 +153,14 @@ export class ReportsController {
     return this.reportsService.listReports(dto);
   }
 
+  /** Status tab counts for the staff Reports page */
+  @Get('counts')
+  @Roles(UserRole.ADMIN, UserRole.SUPER_ADMIN, UserRole.CURATOR, UserRole.FINANCE)
+  @HttpCode(HttpStatus.OK)
+  async getReportCounts() {
+    return this.reportsService.getStatusCounts();
+  }
+
   /** Get a single report with its reply thread */
   @Get(':id')
   @Roles(UserRole.ADMIN, UserRole.SUPER_ADMIN, UserRole.CURATOR, UserRole.FINANCE)

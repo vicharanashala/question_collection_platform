@@ -788,6 +788,14 @@ export class QuestionService {
     return data
   }
 
+  async getStatusCounts(userId: string, dto: ListQuestionsDto, isAdmin = false) {
+    return this.questionRepo.getStatusCounts(userId, dto, isAdmin);
+  }
+
+  async getFilterOptions() {
+    return this.questionRepo.getFilterOptions();
+  }
+
   // ─── Admin: approve / reject ────────────────────────────────────────────────
 
   async approve(questionId: string, reviewerId: string, reason?: string): Promise<Question> {

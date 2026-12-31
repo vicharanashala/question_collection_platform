@@ -35,6 +35,7 @@ import {
   TransactionType,
   WithdrawalStatus,
   PaymentLogStatus,
+  ReportStatus,
 } from "../../shared/classes/enums";
 import {
   ListUsersDto,
@@ -53,6 +54,7 @@ import {
   AdjustWalletDto,
   ListAllWalletsDto,
   WalletScopeDto,
+  UpdateUserDto,
 } from "./dto";
 import { ConfigService } from "@nestjs/config";
 import { WalletsService } from "../wallets/wallets.service";
@@ -73,6 +75,7 @@ import {
   INotificationRepository,
   IPaymentLogRepository,
   IUserPaymentDetailRepository,
+  IReportRepository,
   AdminWalletScope,
 } from "../../shared/database/repositories";
 import { REPOSITORY_TOKENS } from "../../shared/database/repositories";
@@ -253,6 +256,8 @@ export class AdminService implements OnModuleInit {
     private readonly paymentLogRepo: IPaymentLogRepository,
     @Inject(REPOSITORY_TOKENS.UserPaymentDetail)
     private readonly paymentDetailRepo: IUserPaymentDetailRepository,
+    @Inject(REPOSITORY_TOKENS.Report)
+    private readonly reportRepo: IReportRepository,
     private readonly configService: ConfigService,
     @Inject(forwardRef(() => WalletsService))
     private readonly walletsService: WalletsService,
@@ -399,12 +404,54 @@ async getUserStats(dto: ListUserStatsDto) {
   if (dto.anveshanScope) base.isAnveshanUser = dto.anveshanScope === 'only' ? true : { $ne: true };
   Object.assign(base, isTesterCondition(dto.tester));
 
-  const [total, testers, anveshan] = await Promise.all([
+  const DAY_MS = 24 * 60 * 60 * 1000;
+  const now = new Date();
+  const todayStart = new Date(now);
+  todayStart.setHours(0, 0, 0, 0);
+  const yesterdayStart = new Date(todayStart.getTime() - DAY_MS);
+  const thirtyDaysAgo = new Date(now.getTime() - 30 * DAY_MS);
+  const sixtyDaysAgo = new Date(now.getTime() - 60 * DAY_MS);
+
+  const [
+    total,
+    testers,
+    anveshan,
+    activeToday,
+    activeYesterday,
+    awaitingVerification,
+    suspendedOrBanned,
+    newLast30,
+    newPrior30,
+  ] = await Promise.all([
     this.userRepo.countByFilter(base),
     this.userRepo.countByFilter({ ...base, is_tester: true }),
     this.userRepo.countByFilter({ ...base, isAnveshanUser: true }),
+    this.userRepo.countByFilter({ ...base, lastLoginAt: { $gte: todayStart } }),
+    this.userRepo.countByFilter({ ...base, lastLoginAt: { $gte: yesterdayStart, $lt: todayStart } }),
+    this.userRepo.countByFilter({ ...base, verificationStatus: VerificationStatus.PENDING, isDeleted: { $ne: true } }),
+    this.userRepo.countByFilter({
+      ...base,
+      verificationStatus: { $in: [VerificationStatus.SUSPENDED, VerificationStatus.BANNED] },
+      isDeleted: { $ne: true },
+    }),
+    this.userRepo.countCreatedBetween(thirtyDaysAgo, now, base),
+    this.userRepo.countCreatedBetween(sixtyDaysAgo, thirtyDaysAgo, base),
   ]);
-  return { total, testers, anveshan, nonAnveshan: total - anveshan };
+
+  const pct = (curr: number, prev: number) =>
+    prev > 0 ? Number((((curr - prev) / prev) * 100).toFixed(1)) : curr > 0 ? 100 : 0;
+
+  return {
+    total,
+    testers,
+    anveshan,
+    nonAnveshan: total - anveshan,
+    activeToday,
+    awaitingVerification,
+    suspendedOrBanned,
+    totalGrowthPercent: pct(newLast30, newPrior30),
+    activeTodayGrowthPercent: pct(activeToday, activeYesterday),
+  };
 }
 
   async listUsers(dto: ListUsersDto) {
@@ -462,19 +509,40 @@ async getUserStats(dto: ListUserStatsDto) {
       }
     }
 
+    const joinedRange = buildJoinedRange(dto.fromDate, dto.toDate);
+    if (joinedRange) filter.createdAt = joinedRange;
+
     const direction = sortOrder === "ASC" ? 1 : -1;
 
-    const { data, total } =
-      sortBy === "anveshanProgress"
-        ? await this.findUsersByAnveshanProgress(filter, direction, page, limit)
-        : await this.userRepo.findAndCount(filter, {
-            pagination: {
-              page,
-              limit,
-              // The id tie breaker keeps page contents stable when many users share a value.
-              sort: { [sortBy]: direction, _id: direction },
-            },
-          });
+    let data: User[];
+    let total: number;
+    if (sortBy === "anveshanProgress") {
+      const r = await this.findUsersByAnveshanProgress(filter, direction, page, limit);
+      data = r.data;
+      total = r.total;
+    } else if (sortBy === "approvedQuestions") {
+      const allUsers = await this.userRepo.findAll(filter);
+      const qCounts = await this.questionRepo.countApprovedByUsers(allUsers.map((u) => u._id.toString()));
+      const sorted = [...allUsers].sort(
+        (a, b) =>
+          direction * ((qCounts.get(a._id.toString()) ?? 0) - (qCounts.get(b._id.toString()) ?? 0)) ||
+          b.createdAt.getTime() - a.createdAt.getTime(),
+      );
+      total = sorted.length;
+      const start = (page - 1) * limit;
+      data = sorted.slice(start, start + limit);
+    } else {
+      const r = await this.userRepo.findAndCount(filter, {
+        pagination: {
+          page,
+          limit,
+          // The id tie breaker keeps page contents stable when many users share a value.
+          sort: { [sortBy]: direction, _id: direction },
+        },
+      });
+      data = r.data;
+      total = r.total;
+    }
 
     // Project down to the same field set the admin user list has always returned
     // (excludes otpHash and other internal-only fields on the User document).
@@ -499,13 +567,16 @@ async getUserStats(dto: ListUserStatsDto) {
       emailLinked: !!u.email && !!u.emailVerifiedAt,
     }));
 
-    // Attach milestone progress for the Anveshan users on this page only.
+    // Attach milestone progress for Anveshan users and approved question counts for all users on this page.
     const anveshanIds = items.filter((u) => u.isAnveshanUser).map((u) => u.id);
-    const progressById =
-      await this.anveshanProgressService.getProgressForUsers(anveshanIds);
+    const [progressById, approvedCountById] = await Promise.all([
+      this.anveshanProgressService.getProgressForUsers(anveshanIds),
+      this.questionRepo.countApprovedByUsers(items.map((u) => u.id)),
+    ]);
     const itemsWithProgress = items.map((u) => ({
       ...u,
       anveshanProgress: progressById.get(u.id) ?? null,
+      approvedQuestionCount: approvedCountById.get(u.id) ?? 0,
     }));
 
     return {
@@ -638,13 +709,46 @@ async getUserStats(dto: ListUserStatsDto) {
   // so for them we need to read the deleted ones instead of hiding them.
   const recordScope = user.isDeleted ? { isDeleted: true } : { isDeleted: { $ne: true } };
 
-  const [{ data: questionRows }, paymentRows] = await Promise.all([
+  const [{ data: questionRows }, paymentRows, qStatusCounts, walletDoc] = await Promise.all([
     this.questionRepo.findAndCount(
       { userId, ...recordScope },
       { pagination: { page: 1, limit: 20, sort: { submittedAt: -1, _id: -1 } } },
     ),
     this.paymentDetailRepo.findAll({ userId, ...recordScope }),
+    this.questionRepo.getUserQuestionStatusCounts(userId, !!user.isDeleted),
+    this.walletRepo.findOne({ userId }).catch(() => null),
   ]);
+
+  const questionIds = questionRows.map((q) => String(q._id));
+  const questionIdSet = new Set(questionIds);
+  const rewardByQuestionId = new Map<string, number>();
+  let totalEarned = 0;
+  let totalWithdrawn = 0;
+  if (walletDoc) {
+    try {
+      const txns = await this.transactionRepo.findAll({
+        walletId: String(walletDoc._id),
+      });
+      for (const tx of txns) {
+        const amt = Number(tx.amount ?? 0);
+        if (tx.type === TransactionType.CREDIT && tx.status === TransactionStatus.COMPLETED) {
+          totalEarned += amt;
+        }
+        if (
+          tx.source === TransactionSource.WITHDRAWAL &&
+          tx.type === TransactionType.DEBIT &&
+          tx.status === TransactionStatus.COMPLETED
+        ) {
+          totalWithdrawn += amt;
+        }
+        if (tx.source === TransactionSource.REWARD && tx.referenceId && questionIdSet.has(String(tx.referenceId))) {
+          rewardByQuestionId.set(String(tx.referenceId), amt);
+        }
+      }
+    } catch {
+      // Non-fatal: rewards simply show as null
+    }
+  }
 
   const questions = questionRows.map((q) => ({
     id: String(q._id),
@@ -656,7 +760,91 @@ async getUserStats(dto: ListUserStatsDto) {
     // the page's search box reads these two; without them q.cropType.toLowerCase() throws
     cropType: q.cropType ?? "",
     domains: q.domains ?? [],
+    rewardAmount: rewardByQuestionId.get(String(q._id)) ?? null,
   }));
+
+  // Compute tier matching WalletsService REWARD_TIERS (1–25: ₹1, 26–250: ₹5, 251+: ₹10)
+  const approvedCount = qStatusCounts.approved;
+  const tier =
+    approvedCount >= 251
+      ? { name: "Gold", rewardPerQuestion: 10 }
+      : approvedCount >= 26
+        ? { name: "Silver", rewardPerQuestion: 5 }
+        : { name: "Bronze", rewardPerQuestion: 1 };
+
+  // Build real account history from user timestamps + audit logs targeting this user
+  const accountHistory: Array<{ date: string; description: string; actionType?: string }> = [];
+  if (user.createdAt) {
+    accountHistory.push({
+      date: new Date(user.createdAt).toISOString(),
+      description: "Account created via mobile OTP",
+      actionType: "account_created",
+    });
+  }
+  const verifiedPayout = paymentRows.find((p) => p.status === "verified" && p.verifiedAt);
+  if (verifiedPayout?.verifiedAt) {
+    const label = verifiedPayout.payoutMethod === "upi" ? "UPI" : "Bank account";
+    accountHistory.push({
+      date: new Date(verifiedPayout.verifiedAt).toISOString(),
+      description: `${label} payout method verified`,
+      actionType: "payout_verified",
+    });
+  }
+  try {
+    const auditLogs = await this.auditRepo.findAll(
+      { "context.userId": userId },
+      { pagination: { page: 1, limit: 15, sort: { createdAt: -1 } } },
+    );
+    for (const log of auditLogs) {
+      const actorName = (log as { actor?: { name?: string } }).actor?.name;
+      const actionType = (log as { actionType?: string }).actionType ?? "";
+      const createdAt = (log as { createdAt?: Date }).createdAt;
+      if (!createdAt) continue;
+      let description = "";
+      switch (actionType) {
+        case AuditAction.USER_VERIFIED:
+          description = actorName ? `Profile verified by ${actorName}` : "Profile verified";
+          break;
+        case AuditAction.USER_REJECTED:
+          description = actorName ? `Profile rejected by ${actorName}` : "Profile rejected";
+          break;
+        case AuditAction.USER_SUSPENDED:
+          description = actorName ? `Account suspended by ${actorName}` : "Account suspended";
+          break;
+        case AuditAction.USER_BANNED:
+          description = actorName ? `Account banned by ${actorName}` : "Account banned";
+          break;
+        case AuditAction.USER_UNSUSPENDED:
+          description = actorName ? `Suspension lifted by ${actorName}` : "Suspension lifted";
+          break;
+        case AuditAction.USER_UNBANNED:
+          description = actorName ? `Account unbanned by ${actorName}` : "Account unbanned";
+          break;
+        case AuditAction.USER_ROLE_CHANGED:
+          description = actorName ? `Role updated by ${actorName}` : "Role updated";
+          break;
+        case AuditAction.USER_UPDATED:
+          description = actorName ? `Profile edited by ${actorName}` : "Profile edited";
+          break;
+        case AuditAction.USER_SESSION_REVOKED:
+          description = actorName ? `Session revoked by ${actorName}` : "Session revoked";
+          break;
+        default:
+          description = actionType.replace(/_/g, " ");
+          break;
+      }
+      if (description) {
+        accountHistory.push({
+          date: new Date(createdAt).toISOString(),
+          description,
+          actionType,
+        });
+      }
+    }
+  } catch {
+    // Non-fatal: history falls back to account timestamps
+  }
+  accountHistory.sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
 
   // Never send secrets to the browser (the old code returned whole entities)
   const paymentDetails = paymentRows
@@ -679,6 +867,8 @@ async getUserStats(dto: ListUserStatsDto) {
     user: {
       id: String(user._id),
       mobileNumber: user.mobileNumber,
+      email: user.email ?? null,
+      emailVerifiedAt: user.emailVerifiedAt ?? null,
       name: user.name,
       username: user.username,
       role: user.role,
@@ -725,8 +915,72 @@ async getUserStats(dto: ListUserStatsDto) {
     questions,
     paymentDetails,
     crops: user.crops ?? [],
+    stats: {
+      totalQuestions: qStatusCounts.total,
+      approvedQuestions: qStatusCounts.approved,
+      rejectedQuestions: qStatusCounts.rejected,
+      pendingQuestions: qStatusCounts.pending,
+    },
+    wallet: walletDoc
+      ? {
+          id: String(walletDoc._id),
+          balance: Number(walletDoc.balance ?? 0),
+          totalEarned: Number(totalEarned.toFixed(2)),
+          totalWithdrawn: Number(totalWithdrawn.toFixed(2)),
+          payoutStatus: verifiedPayout ? "verified" : paymentRows[0]?.status ?? null,
+          payoutMethod: verifiedPayout?.payoutMethod ?? paymentRows[0]?.payoutMethod ?? null,
+        }
+      : {
+          id: null,
+          balance: 0,
+          totalEarned: 0,
+          totalWithdrawn: 0,
+          payoutStatus: verifiedPayout ? "verified" : paymentRows[0]?.status ?? null,
+          payoutMethod: verifiedPayout?.payoutMethod ?? paymentRows[0]?.payoutMethod ?? null,
+        },
+    tier,
+    accountHistory,
   };
 }
+
+  async updateUserProfile(userId: string, dto: UpdateUserDto) {
+    if (!Types.ObjectId.isValid(userId)) {
+      throw new NotFoundException("User not found");
+    }
+    const user = await this.userRepo.findOne({ _id: userId, isDeleted: INCLUDE_DELETED });
+    if (!user) throw new NotFoundException("User not found");
+    if (user.isDeleted) {
+      throw new BadRequestException("Deleted users cannot be edited");
+    }
+
+    const before: Record<string, unknown> = {};
+    const update: Record<string, unknown> = {};
+    const fields: Array<keyof UpdateUserDto> = [
+      "name",
+      "email",
+      "category",
+      "state",
+      "district",
+      "block",
+      "village",
+      "languagePreference",
+      "farmSize",
+    ];
+    for (const field of fields) {
+      if (dto[field] !== undefined) {
+        before[field] = (user as unknown as Record<string, unknown>)[field] ?? null;
+        update[field] = dto[field];
+      }
+    }
+
+    if (Object.keys(update).length > 0) {
+      Object.assign(user, update);
+      await this.userRepo.save(user);
+    }
+
+    const refreshed = await this.getUserDetail(userId);
+    return { ...refreshed, before, after: update };
+  }
 
   async suspendOrBanUser(
     adminId: string,
@@ -1075,7 +1329,18 @@ async getUserStats(dto: ListUserStatsDto) {
   // }
 
   async listReviewQueue(dto: ListReviewQueueDto) {
-    return this.questionRepo.listQueue(dto);
+    const [pageResult, oldestPendingAt] = await Promise.all([
+      this.questionRepo.listQueue(dto),
+      this.questionRepo.getOldestPendingSubmittedAt(),
+    ]);
+    const oldestPendingHours = oldestPendingAt
+      ? Math.max(0, Math.round((Date.now() - oldestPendingAt.getTime()) / (1000 * 60 * 60)))
+      : 0;
+    return {
+      ...pageResult,
+      oldestPendingAt: oldestPendingAt ? oldestPendingAt.toISOString() : null,
+      oldestPendingHours,
+    };
   }
 
   // async getQuestionForReview(questionId: string) {
@@ -1201,6 +1466,10 @@ async getUserStats(dto: ListUserStatsDto) {
     matchedAnswer?: string | null;
     similarityScore?: number | null;
     matchedUserName?: string | null;
+    matchedCrop?: string | null;
+    matchedStatus?: string | null;
+    matchedReviewedAt?: string | null;
+    matchedReviewerName?: string | null;
   }> {
     if (!Types.ObjectId.isValid(questionId)) {
       throw new NotFoundException("Question not found");
@@ -1224,16 +1493,25 @@ async getUserStats(dto: ListUserStatsDto) {
 
     if (dbDup) {
       // Replaces innerJoinAndSelect("q.user", "u")
-      const matchedUser = Types.ObjectId.isValid(String(dbDup.userId))
-        ? await this.userRepo.findById(String(dbDup.userId))
-        : null;
+      const [matchedUser, matchedReviewer] = await Promise.all([
+        Types.ObjectId.isValid(String(dbDup.userId))
+          ? this.userRepo.findById(String(dbDup.userId))
+          : null,
+        dbDup.reviewerId && Types.ObjectId.isValid(String(dbDup.reviewerId))
+          ? this.userRepo.findById(String(dbDup.reviewerId))
+          : null,
+      ]);
 
       return {
         isDuplicate: true,
         matchedQuestion: dbDup.questionText,
         matchedAnswer: null, // exact DB match has no stored answer in this query path
-        similarityScore: null,
+        similarityScore: 1,
         matchedUserName: matchedUser?.name ?? null,
+        matchedCrop: dbDup.cropType ?? null,
+        matchedStatus: dbDup.status ?? "approved",
+        matchedReviewedAt: dbDup.reviewedAt ? new Date(dbDup.reviewedAt).toISOString() : null,
+        matchedReviewerName: matchedReviewer?.name ?? null,
       };
     }
 
@@ -1869,6 +2147,100 @@ async getUserStats(dto: ListUserStatsDto) {
     };
   }
 
+  async getSidebarCounts() {
+    const fortyEightHoursAgo = new Date(Date.now() - 48 * 60 * 60 * 1000);
+    const [
+      pendingReviews,
+      oldestPendingAt,
+      pendingWithdrawalDocs,
+      openReports,
+      openReportsOlderThan48h,
+      awaitingVerification,
+      approvedQueueCount,
+    ] = await Promise.all([
+      this.questionRepo.count({
+        status: { $in: [QuestionStatus.PENDING, QuestionStatus.HELD] },
+        isDeleted: { $ne: true },
+      } as Record<string, unknown>),
+      this.questionRepo.getOldestPendingSubmittedAt(),
+      this.withdrawalRepo
+        .findAll({ status: WithdrawalStatus.PENDING })
+        .catch(() => [] as WithdrawalRequest[]),
+      this.reportRepo
+        .count({ status: { $in: [ReportStatus.OPEN, ReportStatus.IN_PROGRESS] } } as Record<string, unknown>)
+        .catch(() => 0),
+      this.reportRepo
+        .count({
+          status: { $in: [ReportStatus.OPEN, ReportStatus.IN_PROGRESS] },
+          createdAt: { $lte: fortyEightHoursAgo },
+        } as Record<string, unknown>)
+        .catch(() => 0),
+      this.userRepo.countByFilter({
+        verificationStatus: VerificationStatus.PENDING,
+        isDeleted: { $ne: true },
+      }),
+      this.questionRepo
+        .count({ status: QuestionStatus.APPROVED, isDeleted: { $ne: true } } as Record<string, unknown>)
+        .catch(() => 0),
+    ]);
+
+    const pendingWithdrawals = pendingWithdrawalDocs.length;
+    const pendingWithdrawalsAmount = pendingWithdrawalDocs.reduce(
+      (sum: number, w: WithdrawalRequest) => sum + Number((w as { amount?: number }).amount ?? 0),
+      0,
+    );
+    const oldestPendingHours = oldestPendingAt
+      ? Math.max(0, Math.round((Date.now() - oldestPendingAt.getTime()) / (1000 * 60 * 60)))
+      : 0;
+
+    return {
+      pendingReviews,
+      oldestPendingHours,
+      pendingWithdrawals,
+      pendingWithdrawalsAmount: Number(pendingWithdrawalsAmount.toFixed(2)),
+      openReports,
+      openReportsOlderThan48h,
+      awaitingVerification,
+      approvedQueueCount,
+    };
+  }
+
+  private async getRecentActivityFeed(limit = 8) {
+    try {
+      const logs = await this.auditRepo.findAll(
+        { resource: { $exists: true } },
+        { pagination: { page: 1, limit, sort: { createdAt: -1 } } },
+      );
+      return logs.map((raw) => {
+        const log = raw as unknown as {
+          _id?: unknown;
+          actionType?: string;
+          actor?: { name?: string; actorType?: string };
+          context?: Record<string, unknown>;
+          createdAt?: Date;
+        };
+        const actorName = log.actor?.name || "System";
+        const actorRole = log.actor?.actorType || "";
+        const actionType = log.actionType ?? "";
+        const description = this.buildActivityDescription(
+          actionType,
+          (log.context?.entityType as string | null) ?? null,
+          log.context ?? null,
+        );
+        return {
+          id: String(log._id ?? ""),
+          action: actionType,
+          description,
+          performedBy: actorName,
+          actorRole,
+          performedAt: log.createdAt ? new Date(log.createdAt).toISOString() : new Date().toISOString(),
+        };
+      });
+    } catch {
+      return [];
+    }
+  }
+
   async getStats(query: AnalyticsQueryDto) {
     const scope = await this.resolveDashboardScope(query);
     const now = new Date();
@@ -1886,6 +2258,7 @@ async getUserStats(dto: ListUserStatsDto) {
       categoryDistribution,
       historical,
       signupRaw,
+      recentActivity,
     ] = await Promise.all([
       this.userRepo.getVerificationStats(scope.userFilter),
 
@@ -1903,7 +2276,7 @@ async getUserStats(dto: ListUserStatsDto) {
 
       this.userRepo.getDailySignupsSince(ninetyDaysAgo, scope.userFilter),
 
-      // this.auditRepo.getRecentWithActorName(20),
+      this.getRecentActivityFeed(10),
     ]);
 
     const signupMap = new Map(signupRaw.map((r) => [r.date, r.signups]));
@@ -1934,19 +2307,7 @@ async getUserStats(dto: ListUserStatsDto) {
         usersThisWeek,
       },
 
-      // recentActivity: recentLogs.map((log) => ({
-      //   id: log.id,
-      //   action: log.action,
-      //   description: this.buildActivityDescription(
-      //     log.action,
-      //     log.entityType,
-      //     log.metadata,
-      //   ),
-      //   performedBy: log.actorName ?? "System",
-      //   performedAt: log.createdAt
-      //     ? new Date(log.createdAt).toISOString()
-      //     : now.toISOString(),
-      // })),
+      recentActivity,
 
       roleDistribution,
 
@@ -1960,35 +2321,119 @@ async getUserStats(dto: ListUserStatsDto) {
 
   async getFinancialSummary(query: AnalyticsQueryDto) {
     const days = query.days ?? 30;
-
     const now = new Date();
-
     const since = new Date(now.getTime() - days * 24 * 60 * 60 * 1000);
-
     const todayStart = new Date(now);
-
     todayStart.setHours(0, 0, 0, 0);
 
-    const [withdrawalSummary, totalWalletBalance] = await Promise.all([
+    const [
+      withdrawalSummary,
+      totalWalletBalance,
+      totalWallets,
+      processingDocs,
+      failedDocs,
+      pendingDocs,
+      rewardSummaryAll,
+      rewardSummaryRange,
+    ] = await Promise.all([
       this.withdrawalRepo.getFinancialSummary(since, todayStart, now),
-
       this.walletRepo.getTotalBalance(),
+      this.walletRepo.count({}).catch(() => 0),
+      this.withdrawalRepo.findAll({ status: WithdrawalStatus.PROCESSING }).catch(() => [] as WithdrawalRequest[]),
+      this.withdrawalRepo.findAll({ status: WithdrawalStatus.FAILED }).catch(() => [] as WithdrawalRequest[]),
+      this.withdrawalRepo.findAll({ status: WithdrawalStatus.PENDING }).catch(() => [] as WithdrawalRequest[]),
+      this.transactionRepo.getRewardSummary(new Date(0), now).catch(() => ({ totalRewarded: 0, rewardCount: 0, avgReward: 0 })),
+      this.transactionRepo.getRewardSummary(since, now).catch(() => ({ totalRewarded: 0, rewardCount: 0, avgReward: 0 })),
     ]);
+
+    const processingAmount = processingDocs.reduce(
+      (sum, w) => sum + Number((w as { amount?: number }).amount ?? 0),
+      0,
+    );
+    const failedAmount = failedDocs.reduce(
+      (sum, w) => sum + Number((w as { amount?: number }).amount ?? 0),
+      0,
+    );
+    const pendingBankCount = pendingDocs.filter(
+      (w) => String((w as { payoutMethod?: string }).payoutMethod ?? '') === 'bank_transfer',
+    ).length;
+
+    const sortedPending = [...pendingDocs].sort((a, b) => {
+      const ta = new Date((a as { createdAt?: Date | string }).createdAt ?? 0).getTime();
+      const tb = new Date((b as { createdAt?: Date | string }).createdAt ?? 0).getTime();
+      return ta - tb;
+    });
+    const oldestPendingAt = sortedPending[0]
+      ? new Date((sortedPending[0] as { createdAt?: Date | string }).createdAt ?? 0).toISOString()
+      : null;
+
+    const top5Pending = sortedPending.slice(0, 5);
+    const pendingUserIds = Array.from(
+      new Set(
+        top5Pending
+          .map((w) => String((w as { userId?: unknown }).userId ?? ''))
+          .filter(Boolean),
+      ),
+    );
+    const pendingUsers = pendingUserIds.length > 0
+      ? (
+          await Promise.all(
+            pendingUserIds.map((id) => this.userRepo.findById(id).catch(() => null)),
+          )
+        ).filter((u): u is NonNullable<typeof u> => u != null)
+      : [];
+    const pendingUserMap = new Map(
+      pendingUsers.map((u) => {
+        const rec = u as unknown as { id?: string; _id?: { toString(): string } };
+        return [String(rec.id ?? rec._id?.toString() ?? ''), u];
+      }),
+    );
+
+    const oldestPendingWithdrawals = top5Pending.map((w) => {
+      const rec = w as unknown as {
+        id?: string;
+        _id?: { toString(): string };
+        userId?: unknown;
+        amount?: number;
+        payoutMethod?: string;
+        payoutDetails?: Record<string, unknown> | null;
+        status?: string;
+        createdAt?: Date | string;
+      };
+      const uid = String(rec.userId ?? '');
+      const u = pendingUserMap.get(uid);
+      return {
+        id: String(rec.id ?? rec._id?.toString() ?? ''),
+        amount: Number(rec.amount ?? 0),
+        payoutMethod: rec.payoutMethod ?? 'upi',
+        payoutDetails: rec.payoutDetails ?? null,
+        status: rec.status ?? 'pending',
+        createdAt: rec.createdAt ? new Date(rec.createdAt).toISOString() : new Date().toISOString(),
+        user: u ? { id: uid, name: u.name, mobileNumber: u.mobileNumber } : null,
+      };
+    });
 
     return {
       totalPaidOut: withdrawalSummary.totalPaidOut,
-
       pendingWithdrawals: withdrawalSummary.pendingWithdrawals,
-
       completedWithdrawals: withdrawalSummary.completedWithdrawals,
-
-      failedWithdrawals: withdrawalSummary.failedWithdrawals,
-
+      processingWithdrawals: {
+        count: processingDocs.length,
+        amount: Number(processingAmount.toFixed(2)),
+      },
+      failedWithdrawals: {
+        count: withdrawalSummary.failedWithdrawals.count,
+        amount: Number(failedAmount.toFixed(2)),
+      },
+      pendingBankCount,
+      oldestPendingAt,
       totalWalletBalance,
-
+      totalWallets,
+      totalRewarded: Number(rewardSummaryAll.totalRewarded ?? 0),
+      rewardsInRange: Number(rewardSummaryRange.totalRewarded ?? 0),
       today: withdrawalSummary.today,
-
       dailyPayoutTrend: withdrawalSummary.dailyPayoutTrend,
+      oldestPendingWithdrawals,
     };
   }
 
@@ -4162,7 +4607,19 @@ async getUserStats(dto: ListUserStatsDto) {
         : 0;
 
     const { from, to } = this.resolveAnalyticsRange(query);
-    const [statesWithApproved, avgReviewTurnaroundMinutes] = await Promise.all([
+    const periodMs = Math.max(24 * 60 * 60 * 1000, to.getTime() - from.getTime());
+    const priorFrom = new Date(from.getTime() - periodMs);
+    const priorTo = new Date(from.getTime() - 1);
+
+    const [
+      statesWithApproved,
+      avgReviewTurnaroundMinutes,
+      priorQuestionAnalytics,
+      priorRewards,
+      priorTurnaroundMinutes,
+      needsAttention,
+      recentActivity,
+    ] = await Promise.all([
       this.questionRepo.countDistinctStates(from, to, [
         QuestionStatus.APPROVED,
         QuestionStatus.MOVED_TO_FINAL,
@@ -4172,7 +4629,39 @@ async getUserStats(dto: ListUserStatsDto) {
         QuestionStatus.MOVED_TO_FINAL,
         QuestionStatus.REJECTED,
       ], scope.userIdFilter),
+      this.questionRepo.getQuestionAnalytics({
+        from: priorFrom,
+        to: priorTo,
+        state: query.state,
+        cropType: query.cropType,
+        userIdFilter: scope.userIdFilter,
+      }),
+      this.transactionRepo.getRewardAnalytics(priorFrom, priorTo, query.state, scope.walletIdFilter),
+      this.questionRepo.avgReviewTurnaroundMinutesSince(priorFrom, [
+        QuestionStatus.APPROVED,
+        QuestionStatus.MOVED_TO_FINAL,
+        QuestionStatus.REJECTED,
+      ], scope.userIdFilter),
+      this.getSidebarCounts(),
+      this.getRecentActivityFeed(6),
     ]);
+
+    const priorTotalQ = priorQuestionAnalytics.summary.total;
+    const priorApprovalRate =
+      priorTotalQ > 0 ? Math.round((priorQuestionAnalytics.summary.approved / priorTotalQ) * 100) : 0;
+    const approvalRateDelta = Number(
+      (questionAnalytics.summary.approvalRate - priorApprovalRate).toFixed(1),
+    );
+    const rewardsGrowth =
+      priorRewards.totalRewarded > 0
+        ? Number((((totalRewarded - priorRewards.totalRewarded) / priorRewards.totalRewarded) * 100).toFixed(1))
+        : totalRewarded > 0
+          ? 100
+          : 0;
+    const turnaroundDeltaMinutes =
+      avgReviewTurnaroundMinutes != null && priorTurnaroundMinutes != null
+        ? Math.round(avgReviewTurnaroundMinutes - priorTurnaroundMinutes)
+        : null;
 
     // Indian states count reference (29 states + 8 UTs)
     const totalPossibleStates = 37;
@@ -4191,6 +4680,11 @@ async getUserStats(dto: ListUserStatsDto) {
       stateParticipationRate: participationRate,
       statesWithApprovedQuestions: statesWithApproved,
       avgReviewTurnaroundMinutes,
+      approvalRateDelta,
+      rewardsGrowth,
+      turnaroundDeltaMinutes,
+      needsAttention,
+      recentActivity,
       // Sub-analytics (for charts)
       users: userAnalytics,
       questions: questionAnalytics,
@@ -5061,15 +5555,102 @@ async getUserStats(dto: ListUserStatsDto) {
   /** Wallet count and money totals across every wallet the filters cover, plus the filters that were applied. */
   async getWalletsSummary(dto: WalletScopeDto) {
     const scope = this.toWalletScope(dto);
-    const totals = await this.walletRepo.getAdminTotals(scope);
+    const thirtyDaysAgo = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
+    const [totals, recentTxns] = await Promise.all([
+      this.walletRepo.getAdminTotals(scope),
+      this.transactionRepo
+        .findAll({
+          createdAt: { $gte: thirtyDaysAgo },
+          status: TransactionStatus.COMPLETED,
+        } as never)
+        .catch(() => []),
+    ]);
+    let rewardsCredited30d = 0;
+    let withdrawn30d = 0;
+    let manualAdjustments30dAmount = 0;
+    let manualAdjustments30dCount = 0;
+    for (const tx of recentTxns) {
+      const amt = Number((tx as { amount?: number }).amount ?? 0);
+      if (tx.source === TransactionSource.REWARD && tx.type === TransactionType.CREDIT) {
+        rewardsCredited30d += amt;
+      } else if (tx.source === TransactionSource.WITHDRAWAL && tx.type === TransactionType.DEBIT) {
+        withdrawn30d += amt;
+      } else if (tx.source === TransactionSource.ADJUSTMENT) {
+        manualAdjustments30dAmount += tx.type === TransactionType.DEBIT ? -amt : amt;
+        manualAdjustments30dCount += 1;
+      }
+    }
     const appliedFilters = Object.fromEntries(
       Object.entries(scope).filter(([, value]) => value !== undefined),
     ) as AdminWalletScope;
 
     return {
       ...totals,
+      rewardsCredited30d: Number(rewardsCredited30d.toFixed(2)),
+      withdrawn30d: Number(withdrawn30d.toFixed(2)),
+      manualAdjustments30dAmount: Number(manualAdjustments30dAmount.toFixed(2)),
+      manualAdjustments30dCount,
       appliedFilters,
       isFiltered: Object.keys(appliedFilters).length > 0,
+    };
+  }
+
+  /** Summary KPI counts and amounts for the Withdrawals page. */
+  async getWithdrawalsSummary() {
+    const DAY_MS = 24 * 60 * 60 * 1000;
+    const now = Date.now();
+    const thirtyDaysAgo = new Date(now - 30 * DAY_MS);
+    const sixtyDaysAgo = new Date(now - 60 * DAY_MS);
+
+    const [
+      pendingDocs,
+      processingDocs,
+      paid30Docs,
+      paidPrior30Docs,
+      failed30Count,
+      allCount,
+    ] = await Promise.all([
+      this.withdrawalRepo.findAll({ status: WithdrawalStatus.PENDING } as never).catch(() => []),
+      this.withdrawalRepo.findAll({ status: WithdrawalStatus.PROCESSING } as never).catch(() => []),
+      this.withdrawalRepo
+        .findAll({ status: WithdrawalStatus.COMPLETED, createdAt: { $gte: thirtyDaysAgo } } as never)
+        .catch(() => []),
+      this.withdrawalRepo
+        .findAll({
+          status: WithdrawalStatus.COMPLETED,
+          createdAt: { $gte: sixtyDaysAgo, $lt: thirtyDaysAgo },
+        } as never)
+        .catch(() => []),
+      this.withdrawalRepo
+        .count({
+          status: { $in: [WithdrawalStatus.FAILED, WithdrawalStatus.REJECTED] },
+          createdAt: { $gte: thirtyDaysAgo },
+        } as never)
+        .catch(() => 0),
+      this.withdrawalRepo.count({} as never).catch(() => 0),
+    ]);
+
+    const sumAmt = (arr: WithdrawalRequest[]) =>
+      Number(arr.reduce((s, w) => s + Number((w as { amount?: number }).amount ?? 0), 0).toFixed(2));
+    const paid30dAmount = sumAmt(paid30Docs);
+    const paidPriorAmount = sumAmt(paidPrior30Docs);
+    const paid30dGrowth =
+      paidPriorAmount > 0
+        ? Number((((paid30dAmount - paidPriorAmount) / paidPriorAmount) * 100).toFixed(1))
+        : paid30dAmount > 0
+          ? 100
+          : 0;
+
+    return {
+      allCount,
+      pendingCount: pendingDocs.length,
+      pendingAmount: sumAmt(pendingDocs),
+      processingCount: processingDocs.length,
+      processingAmount: sumAmt(processingDocs),
+      paid30dAmount,
+      paid30dCount: paid30Docs.length,
+      paid30dGrowth,
+      failed30dCount: failed30Count,
     };
   }
 

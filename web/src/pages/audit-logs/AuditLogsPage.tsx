@@ -1,605 +1,467 @@
-import { useCallback, useEffect, useState } from "react";
-import { auditApi, getErrorMessage } from "@/api/client";
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
-import { Card, CardContent } from "@/components/ui/card";
-import { DateRangeFilter } from "@/components/DateRange-Filter";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
-import {
-  ChevronDown,
-  ChevronLeft,
-  ChevronRight,
-  ChevronUp,
-  Grid3X3,
-  List,
-  ScrollText,
-  Search,
-  X,
-} from "lucide-react";
-import { toast } from "sonner";
-import { format, parseISO } from "date-fns";
-import { formatDateTime } from "@/lib/utils";
-import type { DateRange } from "@daypicker/react";
-import type { AuditLogEntry, AuditLogQuery, AuditLogsResponse } from "@/types";
-import { useAuth } from "@/context/AuthContext";
-import { useTranslation } from 'react-i18next';
-
-const PAGE_SIZE = 50;
-type ViewMode = "list" | "grid";
-
-const AUDIT_ACTIONS = [
-  "user_suspended",
-  "user_banned",
-  "user_unsuspended",
-  "user_unbanned",
-  "user_verified",
-  "user_created",
-  "config_updated",
-  "question_approved",
-  "question_rejected",
-  "question_distributed",
-  "hold_question",
-  "request_info",
-  "report_replied",
-  "update_report",
-  "report_status_changed",
-  "create_faq",
-  "update_faq",
-  "delete_faq",
-  "translate_question",
-  "withdrawal_processed",
-  "withdrawal_retried",
-  "withdrawal_refund_retried",
-  "withdrawal_failed",
-  "withdrawal_failure_reason_updated",
-  "wallet_adjusted",
-  "cache_flushed",
-] as const;
-
-const POSITIVE_ACTIONS = new Set([
-  "user_unsuspended",
-  "user_unbanned",
-  "user_verified",
-  "user_created",
-  "question_approved",
-  "create_faq",
-]);
-const DESTRUCTIVE_ACTIONS = new Set([
-  "user_suspended",
-  "user_banned",
-  "question_rejected",
-  "delete_faq",
-  "withdrawal_failed",
-]);
+import { useState, useEffect, useCallback, useMemo } from 'react'
+import { auditApi, curatorApi, distributor, adminApi, getErrorMessage } from '@/api/client'
+import { useAuth } from '@/context/AuthContext'
+import { useDebouncedValue } from '@/hooks/useDebouncedValue'
+import { InlineSelectPill, TagPill, AdminPagination } from '@/components/admin/AdminUi'
+import { formatINR, formatNumber } from '@/lib/utils'
+import { Search, Download, ChevronDown, ChevronUp } from 'lucide-react'
+import { toast } from 'sonner'
+import type {
+  AuditLogEntry,
+  CuratorReviewerStats,
+  DistributorStats,
+  FinancialSummaryResponse,
+} from '@/types'
 
 const ROLE_OPTIONS = [
-  { value: "super_admin", label: "Super admin" },
-  { value: "admin", label: "Admin" },
-  { value: "curator", label: "Curator" },
-  { value: "finance", label: "Finance" },
-  { value: "distributor", label: "Distributor" },
-] as const;
+  { value: '', label: 'All roles' },
+  { value: 'super_admin', label: 'Super admin' },
+  { value: 'admin', label: 'Admin' },
+  { value: 'curator', label: 'Curator' },
+  { value: 'finance', label: 'Finance' },
+  { value: 'distributor', label: 'Distributor' },
+]
 
-function prettify(value: string) {
-  return value
-    .replace(/([a-z])([A-Z])/g, "$1 $2")
-    .replace(/_/g, " ")
-    .replace(/\b\w/g, (letter) => letter.toUpperCase());
+const ACTION_OPTIONS = [
+  { value: '', label: 'All actions' },
+  { value: 'config_updated', label: 'Setting updated' },
+  { value: 'question_approved', label: 'Question approved' },
+  { value: 'question_rejected', label: 'Question rejected' },
+  { value: 'question_held', label: 'Question put on hold' },
+  { value: 'question_distributed', label: 'Questions distributed' },
+  { value: 'user_verified', label: 'User verified' },
+  { value: 'user_suspended', label: 'User suspended' },
+  { value: 'user_banned', label: 'User banned' },
+  { value: 'user_updated', label: 'User edited' },
+  { value: 'wallet_adjusted', label: 'Wallet adjusted' },
+  { value: 'withdrawal_processed', label: 'Withdrawal paid' },
+  { value: 'withdrawal_rejected', label: 'Withdrawal rejected' },
+  { value: 'legal_doc_published', label: 'Policy published' },
+]
+
+const DATE_OPTIONS = [
+  { value: 'all', label: 'All time' },
+  { value: 'today', label: 'Today' },
+  { value: 'week', label: 'This week' },
+  { value: '30d', label: 'Last 30 days' },
+]
+
+function initials(name?: string | null): string {
+  const src = (name || 'SY').trim()
+  const parts = src.split(/\s+/)
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase()
+  return `${parts[0][0]}${parts[1][0]}`.toUpperCase()
 }
 
-function actionVariant(action: string): "success" | "destructive" | "warning" {
-  if (POSITIVE_ACTIONS.has(action)) return "success";
-  if (DESTRUCTIVE_ACTIONS.has(action)) return "destructive";
-  return "warning";
+function prettifyAction(action: string): string {
+  return (action || 'action')
+    .replace(/_/g, ' ')
+    .replace(/\b\w/g, (c) => c.toUpperCase())
 }
 
-function valueLabel(value: unknown): string {
-  if (value === null || value === undefined) return "Not provided";
-  if (typeof value === "boolean") return value ? "Yes" : "No";
-  if (typeof value === "object")
-    return Array.isArray(value) ? value.join(", ") : "View details";
-  return String(value);
+function shortDateTime(iso?: string | null): string {
+  if (!iso) return '—'
+  const d = new Date(iso)
+  if (Number.isNaN(d.getTime())) return '—'
+  return d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short' }) + ', ' +
+    d.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: false })
 }
 
-function KeyValueFields({
-  value,
-  compact = false,
-}: {
-  value: Record<string, unknown> | null | undefined;
-  compact?: boolean;
-}) {
-  const { t } = useTranslation();
-  const entries = Object.entries(value ?? {});
-  if (!entries.length)
-    return <p className="text-xs text-text-tertiary">{t('auditLogsPage.noDetailsRecorded')}</p>;
-  return (
-    <dl
-      className={
-        compact
-          ? "grid gap-x-4 gap-y-2 sm:grid-cols-2"
-          : "grid gap-x-5 gap-y-3 sm:grid-cols-2"
-      }
-    >
-      {entries.map(([key, fieldValue]) => (
-        <div key={key} className="min-w-0">
-          <dt className="text-[11px] font-medium uppercase tracking-wide text-text-tertiary">
-            {prettify(key)}
-          </dt>
-          {fieldValue &&
-          typeof fieldValue === "object" &&
-          !Array.isArray(fieldValue) ? (
-            <dd className="mt-1 rounded-md border border-border-subtle bg-surface-variant p-2">
-              <KeyValueFields
-                value={fieldValue as Record<string, unknown>}
-                compact
-              />
-            </dd>
-          ) : (
-            <dd className="mt-0.5 break-words text-sm text-text-secondary">
-              {valueLabel(fieldValue)}
-            </dd>
-          )}
-        </div>
-      ))}
-    </dl>
-  );
+function formatDuration(minutes?: number | null): string {
+  if (minutes == null || !Number.isFinite(minutes) || minutes <= 0) return '—'
+  const totalSec = Math.round(minutes * 60)
+  const mins = Math.floor(totalSec / 60)
+  const secs = totalSec % 60
+  if (mins >= 60) return `${Math.floor(mins / 60)}h ${mins % 60}m`
+  return secs > 0 ? `${mins}m ${secs}s` : `${mins}m`
 }
 
-function DetailBlock({
-  title,
-  value,
-  className = "",
-}: {
-  title: string;
-  value: Record<string, unknown> | null | undefined;
-  className?: string;
-}) {
-  return (
-    <section className={className}>
-      <h3 className="mb-3 text-sm font-semibold text-text">{title}</h3>
-      <KeyValueFields value={value} />
-    </section>
-  );
+function summarizeContext(entry: AuditLogEntry): { entity: string; detail: string } {
+  const ctx = (entry.context ?? {}) as Record<string, unknown>
+  const entity = String(
+    ctx.key || ctx.questionId || ctx.userId || ctx.reportId || ctx.withdrawalId || '—',
+  )
+  const parts: string[] = []
+  if (ctx.reason) parts.push(String(ctx.reason))
+  if (ctx.amount != null) parts.push(`₹${ctx.amount}`)
+  if (ctx.role) parts.push(String(ctx.role))
+  if (ctx.name) parts.push(String(ctx.name))
+  const after = (entry.changes?.after ?? {}) as Record<string, unknown>
+  if (parts.length === 0 && Object.keys(after).length > 0) {
+    parts.push(
+      Object.entries(after)
+        .slice(0, 2)
+        .map(([k, v]) => `${k}: ${Array.isArray(v) ? v.join(', ') : String(v)}`)
+        .join(' · '),
+    )
+  }
+  return {
+    entity: entity.length > 18 ? `${entity.slice(0, 8)}…${entity.slice(-4)}` : entity,
+    detail: parts.join(' · ') || entry.outcome?.status || '—',
+  }
 }
 
-function EntryDetails({ entry }: { entry: AuditLogEntry }) {
-  const { t } = useTranslation();
-  const actorDetails = {
-    actor: entry.actor?.name ?? entry.actor?.id ?? "System",
-    role: entry.actor?.actorType ? prettify(entry.actor.actorType) : null,
-    actorId: entry.actor?.id,
-    requestId: entry.resource?.requestId,
-    ipAddress: entry.resource?.ipAddress,
-  };
-  return (
-    <div className="space-y-5 border-t border-border-subtle pt-4">
-      <DetailBlock title={t('auditLogsPage.auditInformation')} value={actorDetails} />
-      <DetailBlock title={t('notifications.context')} value={entry.context} />
-      <section>
-        <h3 className="mb-3 text-sm font-semibold text-text">{t('auditLogsPage.changes')}</h3>
-        <div className="grid gap-4 md:grid-cols-2">
-          <div className="rounded-lg border border-border-subtle p-3">
-            <p className="mb-3 text-xs font-medium text-text-tertiary">{t('auditLogsPage.before')}</p>
-            <KeyValueFields value={entry.changes?.before} compact />
-          </div>
-          <div className="rounded-lg border border-border-subtle p-3">
-            <p className="mb-3 text-xs font-medium text-text-tertiary">{t('auditLogsPage.after')}</p>
-            <KeyValueFields value={entry.changes?.after} compact />
-          </div>
-        </div>
-      </section>
-      {entry.outcome && (
-        <DetailBlock
-          title={t('auditLogsPage.outcomeDetails')}
-          value={entry.outcome as Record<string, unknown>}
-        />
-      )}
-    </div>
-  );
-}
-
-function EntryHeading({ entry }: { entry: AuditLogEntry }) {
-  return (
-    <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-      <div className="min-w-0">
-        <div className="flex flex-wrap items-center gap-2">
-          <Badge variant={actionVariant(entry.actionType)}>
-            {prettify(entry.actionType)}
-          </Badge>
-          <span className="font-medium text-text">
-            {entry.actor?.name ?? entry.actor?.id ?? "System"}
-          </span>
-          {entry.actor?.actorType && (
-            <span className="text-xs text-text-tertiary">
-              {prettify(entry.actor.actorType)}
-            </span>
-          )}
-        </div>
-      </div>
-      <div className="shrink-0 text-left sm:text-right">
-        <p className="text-xs text-text-secondary">
-          {formatDateTime(entry.createdAt) ?? entry.createdAt}
-        </p>
-        <p className="mt-1 text-xs text-text-tertiary">
-          {prettify(entry.outcome?.status ?? "unknown outcome")}
-        </p>
-      </div>
-    </div>
-  );
-}
-
-function ListEntry({
-  entry,
-  expanded,
-  onToggle,
-}: {
-  entry: AuditLogEntry;
-  expanded: boolean;
-  onToggle: () => void;
-}) {
-  const { t } = useTranslation();
-  return (
-    <article className="px-5 py-4">
-      <button
-        type="button"
-        onClick={onToggle}
-        aria-expanded={expanded}
-        className="block w-full text-left focus:outline-none focus:ring-2 focus:ring-primary/40"
-      >
-        <EntryHeading entry={entry} />
-        <div className="mt-3 flex items-center gap-1 text-xs font-medium text-primary">
-          {expanded ? t('auditLogsPage.hideDetails') : t('auditLogsPage.viewDetails')}
-          {expanded ? (
-            <ChevronUp className="h-4 w-4" />
-          ) : (
-            <ChevronDown className="h-4 w-4" />
-          )}
-        </div>
-      </button>
-      {expanded && <EntryDetails entry={entry} />}
-    </article>
-  );
-}
-
-function GridEntry({
-  entry,
-  expanded,
-  onToggle,
-}: {
-  entry: AuditLogEntry;
-  expanded: boolean;
-  onToggle: () => void;
-}) {
-  const { t } = useTranslation();
-  return (
-    <Card className="shadow-xs">
-      <CardContent className="p-4">
-        <EntryHeading entry={entry} />
-        <div className="mt-4">
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={onToggle}
-            aria-expanded={expanded}
-          >
-            {expanded ? t('auditLogsPage.hideDetails') : t('auditLogsPage.viewDetails')}
-            {expanded ? (
-              <ChevronUp className="ml-1 h-4 w-4" />
-            ) : (
-              <ChevronDown className="ml-1 h-4 w-4" />
-            )}
-          </Button>
-        </div>
-        {expanded && (
-          <div className="mt-4">
-            <EntryDetails entry={entry} />
-          </div>
-        )}
-      </CardContent>
-    </Card>
-  );
+function getDateRange(key: string): { fromDate?: string; toDate?: string } {
+  if (key === 'all') return {}
+  const now = new Date()
+  const from = new Date(now)
+  if (key === 'today') {
+    from.setHours(0, 0, 0, 0)
+  } else if (key === 'week') {
+    from.setDate(from.getDate() - 7)
+  } else if (key === '30d') {
+    from.setDate(from.getDate() - 30)
+  }
+  return { fromDate: from.toISOString(), toDate: now.toISOString() }
 }
 
 export function AuditLogsPage() {
-  const { t } = useTranslation();
-  const { user } = useAuth();
-  const isSuperAdmin = user?.role === "super_admin";
-  const canUseFilters = isSuperAdmin || user?.role === "admin";
+  const { user } = useAuth()
+  const role = user?.role
+  const isMyActivity = role === 'curator' || role === 'finance' || role === 'distributor'
 
-  // Admins don't get the super admin option
-  const roleOptions = ROLE_OPTIONS.filter(
-    (option) => isSuperAdmin || option.value !== "super_admin",
-  );
+  const [logs, setLogs] = useState<AuditLogEntry[]>([])
+  const [total, setTotal] = useState(0)
+  const [page, setPage] = useState(1)
+  const [loading, setLoading] = useState(true)
+  const [expandedId, setExpandedId] = useState<string | null>(null)
 
-  const [logs, setLogs] = useState<AuditLogEntry[]>([]);
-  const [total, setTotal] = useState(0);
-  const [page, setPage] = useState(1);
-  const [totalPages, setTotalPages] = useState(1);
-  const [loading, setLoading] = useState(true);
-  const [view, setView] = useState<ViewMode>("list");
-  const [expandedIds, setExpandedIds] = useState<Set<string>>(new Set());
-  const [filters, setFilters] = useState<AuditLogQuery>({
-    page: 1,
-    limit: PAGE_SIZE,
-    sortBy: "createdAt",
-    sortOrder: "DESC",
-  });
+  const [search, setSearch] = useState('')
+  const [roleFilter, setRoleFilter] = useState('')
+  const [actionFilter, setActionFilter] = useState('')
+  const [dateFilter, setDateFilter] = useState(isMyActivity ? 'week' : 'all')
 
-  const fetchLogs = useCallback(async () => {
-    setLoading(true);
-    try {
-      const response: AuditLogsResponse = await auditApi.getAuditLogs(filters);
-      setLogs(response.data);
-      setTotal(response.total);
-      setPage(response.page);
-      setTotalPages(response.totalPages);
-      setExpandedIds(new Set());
-    } catch (error) {
-      toast.error(
-        t('auditLogsPage.failedToLoadAudit', { value1: getErrorMessage(error, "Unknown error") }),
-      );
-    } finally {
-      setLoading(false);
-    }
-  }, [filters]);
+  // Role-specific KPI state for My activity
+  const [curatorStats, setCuratorStats] = useState<CuratorReviewerStats | null>(null)
+  const [distStats, setDistStats] = useState<DistributorStats | null>(null)
+  const [finSummary, setFinSummary] = useState<FinancialSummaryResponse | null>(null)
+
+  const limit = isMyActivity ? 8 : 10
+  const debouncedSearch = useDebouncedValue(search, 350)
 
   useEffect(() => {
-    void fetchLogs();
-  }, [fetchLogs]);
-  function updateFilters(update: Partial<AuditLogQuery>) {
-    setFilters((current) => ({ ...current, ...update, page: 1 }));
+    if (!isMyActivity || !user?.id) return
+    if (role === 'curator') {
+      curatorApi.getMyStats(user.id).then(setCuratorStats).catch(() => { /* ignore */ })
+    } else if (role === 'distributor') {
+      distributor.getStats().then(setDistStats).catch(() => { /* ignore */ })
+    } else if (role === 'finance') {
+      adminApi.getFinancialSummary({ days: 7 }).then(setFinSummary).catch(() => { /* ignore */ })
+    }
+  }, [isMyActivity, role, user?.id])
+
+  const loadLogs = useCallback(() => {
+    setLoading(true)
+    const { fromDate, toDate } = getDateRange(dateFilter)
+    auditApi
+      .getAuditLogs({
+        page,
+        limit,
+        sortBy: 'createdAt',
+        sortOrder: 'DESC',
+        search: debouncedSearch || undefined,
+        role: !isMyActivity ? roleFilter || undefined : undefined,
+        actionType: actionFilter || undefined,
+        fromDate,
+        toDate,
+      })
+      .then((res) => {
+        setLogs(res.data)
+        setTotal(res.total)
+      })
+      .catch((e) => toast.error(getErrorMessage(e, isMyActivity ? 'Failed to load activity' : 'Failed to load audit logs')))
+      .finally(() => setLoading(false))
+  }, [page, limit, debouncedSearch, roleFilter, actionFilter, dateFilter, isMyActivity])
+
+  useEffect(() => {
+    loadLogs()
+  }, [loadLogs])
+
+  const exportCsv = () => {
+    const header = isMyActivity
+      ? ['Time', 'Action', 'Entity', 'Details']
+      : ['Time', 'Actor', 'Role', 'Action', 'Entity', 'Details', 'IP Address']
+    const rows = logs.map((e) => {
+      const { entity, detail } = summarizeContext(e)
+      const cols = isMyActivity
+        ? [shortDateTime(e.createdAt), prettifyAction(e.actionType), entity, detail]
+        : [
+            shortDateTime(e.createdAt),
+            e.actor?.name || 'System',
+            e.actor?.actorType || '',
+            prettifyAction(e.actionType),
+            entity,
+            detail,
+            e.resource?.ipAddress || '',
+          ]
+      return cols.map((v) => `"${String(v).replace(/"/g, '""')}"`).join(',')
+    })
+    const blob = new Blob([[header.join(','), ...rows].join('\n')], { type: 'text/csv;charset=utf-8;' })
+    const url = URL.createObjectURL(blob)
+    const a = document.createElement('a')
+    a.href = url
+    a.download = `${isMyActivity ? 'my_activity' : 'audit_logs'}_${Date.now()}.csv`
+    a.click()
+    URL.revokeObjectURL(url)
   }
-  function handleDateRangeChange(range: DateRange | undefined) {
-    updateFilters({
-      fromDate: range?.from ? format(range.from, "yyyy-MM-dd") : undefined,
-      toDate: range?.to ? format(range.to, "yyyy-MM-dd") : undefined,
-    });
-  }
-  function toggleEntry(id: string) {
-    setExpandedIds((current) => {
-      const next = new Set(current);
-      next.has(id) ? next.delete(id) : next.add(id);
-      return next;
-    });
-  }
-  const hasFilters = Boolean(
-    filters.search ||
-    filters.role ||
-    filters.actionType ||
-    filters.fromDate ||
-    filters.toDate,
-  );
-  const visibleFrom = total === 0 ? 0 : (page - 1) * PAGE_SIZE + 1;
-  const visibleTo = Math.min(page * PAGE_SIZE, total);
+
+  const kpiCards = useMemo(() => {
+    if (role === 'curator') {
+      const w = curatorStats?.week
+      const t = curatorStats?.today
+      return [
+        { label: 'Reviewed this week', value: formatNumber(w?.total ?? 0), sub: `${formatNumber(t?.total ?? 0)} today` },
+        { label: 'Approval rate', value: `${w?.approvalRate ?? 0}%`, sub: `${formatNumber(w?.approved ?? 0)} approved` },
+        { label: 'On hold', value: formatNumber(w?.held ?? 0), sub: 'revisit later' },
+        {
+          label: 'Avg time per question',
+          value: formatDuration(t?.avgReviewTurnaroundMinutes ?? null),
+          sub: 'reviewed today',
+        },
+      ]
+    }
+    if (role === 'finance') {
+      return [
+        {
+          label: 'Paid this week',
+          value: `₹${formatINR(finSummary?.completedWithdrawals?.amount ?? 0)}`,
+          sub: `${formatNumber(finSummary?.completedWithdrawals?.count ?? 0)} withdrawals`,
+        },
+        {
+          label: 'Pending payout',
+          value: formatNumber(finSummary?.pendingWithdrawals?.count ?? 0),
+          sub: `₹${formatINR(finSummary?.pendingWithdrawals?.amount ?? 0)} to pay`,
+        },
+        {
+          label: 'Failed (7d)',
+          value: formatNumber(finSummary?.failedWithdrawals?.count ?? 0),
+          sub: `₹${formatINR(finSummary?.failedWithdrawals?.amount ?? 0)} refunded`,
+        },
+        {
+          label: 'Actions logged',
+          value: formatNumber(total),
+          sub: 'in selected period',
+        },
+      ]
+    }
+    if (role === 'distributor') {
+      const covered = distStats?.byState?.filter((s) => s.count > 0).length ?? 0
+      const totalStates = distStats?.indianStatesTotal || 36
+      return [
+        {
+          label: 'Distributed (30d)',
+          value: formatNumber(distStats?.distributedByMe30d ?? 0),
+          sub: 'question-state rows',
+        },
+        {
+          label: 'States reached',
+          value: `${covered} / ${totalStates}`,
+          sub: 'all time coverage',
+        },
+        {
+          label: 'Open queue',
+          value: formatNumber(distStats?.openDistributions ?? 0),
+          sub: 'awaiting distribution',
+        },
+        {
+          label: 'Avg time in queue',
+          value: distStats?.avgTimeToDistributeHours != null ? `${distStats.avgTimeToDistributeHours}h` : '—',
+          sub: 'approval to distribution',
+        },
+      ]
+    }
+    return []
+  }, [role, curatorStats, distStats, finSummary, total])
+
+  const totalPages = Math.max(1, Math.ceil(total / limit))
 
   return (
-    <div className="space-y-6">
-      <header>
-        <h1 className="flex items-center gap-2 text-xl font-bold text-text sm:text-2xl">
-          <ScrollText className="h-6 w-6" />
-          {t('nav.auditLogs')}
-        </h1>
-        <p className="mt-0.5 text-sm text-text-secondary">
-          {canUseFilters
-            ? t('auditLogsPage.chronologicalRecordOfAdministrative')
-            : t('auditLogsPage.recordOfYourOwn')}
-        </p>
-      </header>
-      <Card className="shadow-xs">
-        <CardContent
-          className={`grid gap-4 p-4 md:grid-cols-2 ${
-            canUseFilters ? "xl:grid-cols-5" : "xl:grid-cols-3"
-          }`}
-        >
-          <div className="xl:col-span-2">
-            <Label htmlFor="audit-search" className="text-xs">{t('auditLogsPage.searchActorNameOr')}</Label>
-            <div className="relative mt-1">
-              <Search className="absolute left-3 top-2.5 h-4 w-4 text-text-tertiary" />
-              <Input
-                id="audit-search"
-                className="pl-9"
-                placeholder={t('auditLogsPage.searchAuditLogs')}
-                value={filters.search ?? ""}
-                onChange={(event) =>
-                  updateFilters({ search: event.target.value || undefined })
-                }
-              />
+    <div className="space-y-5">
+      {/* Role-specific KPI row for My activity */}
+      {isMyActivity && kpiCards.length > 0 && (
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+          {kpiCards.map((card) => (
+            <div key={card.label} className="rounded-[14px] border border-[#DCE4DD] bg-white px-5 py-4">
+              <p className="text-[13px] text-[#55605A]">{card.label}</p>
+              <p className="font-heading mt-1.5 text-[28px] font-bold leading-tight text-[#14201A] tabular-nums">
+                {card.value}
+              </p>
+              <p className="mt-1.5 text-[12px] text-[#6B746E]">{card.sub}</p>
             </div>
-          </div>
-          {canUseFilters && (
-            <>
-              <div>
-                <Label className="text-xs">{t('auditLogsPage.actorRole')}</Label>
-                <Select
-                  value={filters.role ?? "all"}
-                  onValueChange={(role) =>
-                    updateFilters({ role: role === "all" ? undefined : role })
-                  }
-                >
-                  <SelectTrigger className="mt-1">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="all">{t('auditLogsPage.allRoles')}</SelectItem>
-                    {roleOptions.map((option) => (
-                      <SelectItem key={option.value} value={option.value}>
-                        {option.label}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-              <div>
-                <Label className="text-xs">{t('auditLogsPage.actionType')}</Label>
-                <Select
-                  value={filters.actionType ?? "all"}
-                  onValueChange={(actionType) =>
-                    updateFilters({
-                      actionType: actionType === "all" ? undefined : actionType,
-                    })
-                  }
-                >
-                  <SelectTrigger className="mt-1">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="all">{t('auditLogsPage.allActions')}</SelectItem>
-                    {AUDIT_ACTIONS.map((action) => (
-                      <SelectItem key={action} value={action}>
-                        {prettify(action)}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-            </>
-          )}
-          <DateRangeFilter
-            value={{
-              from: filters.fromDate ? parseISO(filters.fromDate) : undefined,
-              to: filters.toDate ? parseISO(filters.toDate) : undefined,
-            }}
-            onChange={handleDateRangeChange}
-          />
-          {hasFilters && (
-            <div className="col-span-full">
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={() =>
-                  setFilters({
-                    page: 1,
-                    limit: PAGE_SIZE,
-                    sortBy: "createdAt",
-                    sortOrder: "DESC",
-                  })
-                }
-              >
-                <X className="mr-1 h-4 w-4" />
-                {t('wallet.clearFilters')}
-              </Button>
-            </div>
-          )}
-        </CardContent>
-      </Card>
-      <section aria-label={t('auditLogsPage.auditLogEntries')}>
-        <div className="mb-3 flex items-center justify-between gap-3">
-          <div>
-            <p className="text-sm font-medium">
-              {loading
-                ? t('auditLogsPage.loadingEntries')
-                : `${total.toLocaleString()} ${total === 1 ? "entry" : "entries"}`}
-            </p>
-            <p className="mt-0.5 text-xs text-text-tertiary">{t('agriEntitySubmissionsList.newestFirst')}</p>
-          </div>
-          <div
-            className="flex rounded-md border border-border-subtle p-1"
-            aria-label={t('auditLogsPage.viewMode')}
-          >
-            <Button
-              type="button"
-              size="sm"
-              variant={view === "list" ? "secondary" : "ghost"}
-              onClick={() => setView("list")}
-              aria-pressed={view === "list"}
-            >
-              <List className="mr-1 h-4 w-4" />
-              {t('auditLogsPage.list')}
-            </Button>
-            <Button
-              type="button"
-              size="sm"
-              variant={view === "grid" ? "secondary" : "ghost"}
-              onClick={() => setView("grid")}
-              aria-pressed={view === "grid"}
-            >
-              <Grid3X3 className="mr-1 h-4 w-4" />
-              {t('auditLogsPage.grid')}
-            </Button>
-          </div>
+          ))}
         </div>
-        {loading ? (
-          <Card className="shadow-xs">
-            <CardContent className="space-y-3 p-5">
-              {Array.from({ length: 5 }).map((_, index) => (
-                <div
-                  key={index}
-                  className="h-20 animate-pulse rounded-md bg-surface-variant"
-                />
-              ))}
-            </CardContent>
-          </Card>
-        ) : logs.length === 0 ? (
-          <Card className="shadow-xs">
-            <CardContent className="py-16 text-center text-sm text-text-tertiary">{t('auditLogsPage.noAuditEntriesMatch')}</CardContent>
-          </Card>
-        ) : view === "list" ? (
-          <Card className="divide-y divide-border-subtle shadow-xs">
-            {logs.map((entry) => (
-              <ListEntry
-                key={entry.id}
-                entry={entry}
-                expanded={expandedIds.has(entry.id)}
-                onToggle={() => toggleEntry(entry.id)}
-              />
-            ))}
-          </Card>
-        ) : (
-          <div className="grid gap-4 md:grid-cols-2 2xl:grid-cols-3">
-            {logs.map((entry) => (
-              <GridEntry
-                key={entry.id}
-                entry={entry}
-                expanded={expandedIds.has(entry.id)}
-                onToggle={() => toggleEntry(entry.id)}
-              />
-            ))}
+      )}
+
+      <div className="overflow-hidden rounded-[14px] border border-[#DCE4DD] bg-white">
+        {/* Toolbar */}
+        <div className="flex flex-wrap items-center gap-2.5 px-5 py-4">
+          <div className="relative w-full min-w-[200px] sm:w-[270px]">
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#6B746E]" />
+            <input
+              type="search"
+              value={search}
+              onChange={(e) => { setSearch(e.target.value); setPage(1) }}
+              placeholder={isMyActivity ? 'Search ID or detail' : 'Search actor, entity or detail'}
+              className="h-9 w-full rounded-[10px] border border-[#DCE4DD] bg-white pl-9 pr-3 text-[13px] text-[#14201A] placeholder:text-[#8B958F] focus:border-[#00552F] focus:outline-none focus:ring-1 focus:ring-[#00552F]"
+            />
           </div>
-        )}
-        {!loading && totalPages > 1 && (
-          <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
-            <p className="text-xs text-text-tertiary">{t('auditLogsPage.showingOf', { visibleFrom, visibleTo, value5: total.toLocaleString() })}</p>
-            <div className="flex gap-2">
-              <Button
-                size="sm"
-                variant="outline"
-                disabled={page <= 1}
-                onClick={() =>
-                  setFilters((current) => ({
-                    ...current,
-                    page: current.page! - 1,
-                  }))
-                }
-              >
-                <ChevronLeft className="mr-1 h-4 w-4" />
-                {t('auditLogsPage.previous')}
-              </Button>
-              <Button
-                size="sm"
-                variant="outline"
-                disabled={page >= totalPages}
-                onClick={() =>
-                  setFilters((current) => ({
-                    ...current,
-                    page: current.page! + 1,
-                  }))
-                }
-              >
-                {t('common.next')}
-                <ChevronRight className="ml-1 h-4 w-4" />
-              </Button>
-            </div>
-          </div>
-        )}
-      </section>
+
+          {!isMyActivity && (
+            <InlineSelectPill
+              prefix="Role"
+              value={roleFilter}
+              onChange={(v) => { setRoleFilter(v); setPage(1) }}
+              options={ROLE_OPTIONS}
+              ariaLabel="Filter by actor role"
+            />
+          )}
+
+          <InlineSelectPill
+            prefix="Action"
+            value={actionFilter}
+            onChange={(v) => { setActionFilter(v); setPage(1) }}
+            options={ACTION_OPTIONS}
+            ariaLabel="Filter by action type"
+          />
+
+          <InlineSelectPill
+            prefix="Date"
+            value={dateFilter}
+            onChange={(v) => { setDateFilter(v); setPage(1) }}
+            options={DATE_OPTIONS}
+            ariaLabel="Filter by date range"
+          />
+
+          <button
+            type="button"
+            onClick={exportCsv}
+            disabled={logs.length === 0}
+            className="ml-auto inline-flex h-9 items-center gap-2 rounded-[10px] border border-[#DCE4DD] bg-white px-3.5 text-[13px] font-semibold text-[#14201A] hover:bg-[#F1F5EE] disabled:opacity-50"
+          >
+            <Download className="h-4 w-4 text-[#3F4943]" />
+            Export CSV
+          </button>
+        </div>
+
+        {/* Table */}
+        <div className="overflow-x-auto border-t border-[#EEF1EC]">
+          <table className="w-full border-collapse text-[13.5px]">
+            <thead>
+              <tr className="border-b border-[#E6EBE5]">
+                <th className="px-5 py-3 text-left text-[11px] font-semibold uppercase tracking-[0.06em] text-[#6B746E]">Time</th>
+                {!isMyActivity && (
+                  <th className="px-4 py-3 text-left text-[11px] font-semibold uppercase tracking-[0.06em] text-[#6B746E]">Actor</th>
+                )}
+                <th className="px-4 py-3 text-left text-[11px] font-semibold uppercase tracking-[0.06em] text-[#6B746E]">Action</th>
+                <th className="px-4 py-3 text-left text-[11px] font-semibold uppercase tracking-[0.06em] text-[#6B746E]">Entity</th>
+                <th className="px-4 py-3 text-left text-[11px] font-semibold uppercase tracking-[0.06em] text-[#6B746E]">Details</th>
+                {!isMyActivity && (
+                  <th className="px-5 py-3 text-right text-[11px] font-semibold uppercase tracking-[0.06em] text-[#6B746E]">IP address</th>
+                )}
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-[#EEF1EC]">
+              {loading ? (
+                Array.from({ length: limit }).map((_, i) => (
+                  <tr key={i}>
+                    {Array.from({ length: isMyActivity ? 4 : 6 }).map((__, j) => (
+                      <td key={j} className="px-4 py-3.5">
+                        <div className="h-4 w-20 animate-pulse rounded bg-[#EDF1EB]" />
+                      </td>
+                    ))}
+                  </tr>
+                ))
+              ) : logs.length === 0 ? (
+                <tr>
+                  <td colSpan={isMyActivity ? 4 : 6} className="px-5 py-12 text-center text-[#6B746E]">
+                    {isMyActivity ? 'No activity recorded for this period.' : 'No audit log entries match your filters.'}
+                  </td>
+                </tr>
+              ) : (
+                logs.map((entry) => {
+                  const { entity, detail } = summarizeContext(entry)
+                  const open = !isMyActivity && expandedId === entry.id
+                  return (
+                    <>
+                      <tr
+                        key={entry.id}
+                        onClick={() => !isMyActivity && setExpandedId(open ? null : entry.id)}
+                        className={isMyActivity ? 'transition-colors hover:bg-[#FAFBF9]' : 'cursor-pointer transition-colors hover:bg-[#FAFBF9]'}
+                      >
+                        <td className="whitespace-nowrap px-5 py-3.5 text-[12.5px] text-[#3F4943] tabular-nums">
+                          {shortDateTime(entry.createdAt)}
+                        </td>
+                        {!isMyActivity && (
+                          <td className="px-4 py-3.5">
+                            <div className="flex items-center gap-2.5">
+                              <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#F1F5EE] text-[11px] font-bold text-[#14201A]">
+                                {initials(entry.actor?.name)}
+                              </div>
+                              <div className="min-w-0">
+                                <p className="truncate font-semibold text-[#14201A]">
+                                  {entry.actor?.name || 'System'}
+                                </p>
+                                <p className="truncate text-[11.5px] capitalize text-[#6B746E]">
+                                  {(entry.actor?.actorType || '').replace(/_/g, ' ')}
+                                </p>
+                              </div>
+                            </div>
+                          </td>
+                        )}
+                        <td className="px-4 py-3.5">
+                          <TagPill>{prettifyAction(entry.actionType)}</TagPill>
+                        </td>
+                        <td className="px-4 py-3.5 font-mono text-[12px] text-[#3F4943]">
+                          {entity}
+                        </td>
+                        <td className="max-w-[320px] truncate px-4 py-3.5 text-[#3F4943]">
+                          {detail}
+                        </td>
+                        {!isMyActivity && (
+                          <td className="whitespace-nowrap px-5 py-3.5 text-right font-mono text-[12px] text-[#6B746E]">
+                            <span className="inline-flex items-center gap-1.5">
+                              {entry.resource?.ipAddress || '—'}
+                              {open ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
+                            </span>
+                          </td>
+                        )}
+                      </tr>
+                      {open && (
+                        <tr key={`${entry.id}-detail`} className="bg-[#FAFBF9]">
+                          <td colSpan={6} className="px-5 py-4">
+                            <div className="grid grid-cols-1 gap-4 md:grid-cols-2 text-[12px]">
+                              <div className="rounded-lg border border-[#E6EBE5] bg-white p-3">
+                                <p className="mb-1.5 font-semibold text-[#6B746E] uppercase tracking-wide text-[10.5px]">Before</p>
+                                <pre className="overflow-x-auto text-[#14201A] font-mono">
+                                  {JSON.stringify(entry.changes?.before ?? {}, null, 2)}
+                                </pre>
+                              </div>
+                              <div className="rounded-lg border border-[#E6EBE5] bg-white p-3">
+                                <p className="mb-1.5 font-semibold text-[#6B746E] uppercase tracking-wide text-[10.5px]">After</p>
+                                <pre className="overflow-x-auto text-[#14201A] font-mono">
+                                  {JSON.stringify(entry.changes?.after ?? {}, null, 2)}
+                                </pre>
+                              </div>
+                            </div>
+                          </td>
+                        </tr>
+                      )}
+                    </>
+                  )
+                })
+              )}
+            </tbody>
+          </table>
+        </div>
+
+        <AdminPagination
+          page={page}
+          totalPages={totalPages}
+          total={total}
+          limit={limit}
+          onPageChange={setPage}
+        />
+      </div>
     </div>
-  );
+  )
 }

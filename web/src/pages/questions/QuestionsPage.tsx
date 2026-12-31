@@ -1,492 +1,441 @@
-import { useState, useEffect, useMemo } from "react";
-import { questionApi, getErrorMessage } from "@/api/client";
-import { useDebouncedValue } from "@/hooks/useDebouncedValue";
+import { useState, useEffect, useCallback } from 'react'
+import { Link, useSearchParams } from 'react-router-dom'
+import { questionApi, getErrorMessage } from '@/api/client'
+import { useDebouncedValue } from '@/hooks/useDebouncedValue'
 import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
-import { Input } from "@/components/ui/input";
-import { Card } from "@/components/ui/card";
-import { Badge } from "@/components/ui/badge";
-import { TesterTag } from "@/components/TesterTag";
-import { ExportMenu } from "@/components/ExportMenu";
-import { QuestionStatusBadge } from "@/components/questions/QuestionStatusBadge";
-import { StaffQuestionDetailDialog } from "@/components/questions/StaffQuestionDetailDialog";
-import { TesterFilter, type TesterFilterValue } from "@/components/TesterFilter";
-import { UserFilter } from "@/components/UserFilter";
-import { useAuth } from "@/context/AuthContext";
-import { isSuperAdmin } from "@/lib/roles";
-import { UserTypeFilter, type UserTypeFilterValue } from "@/components/questions/UserTypeFilter";
-import { useAnveshanScope } from "@/lib/anveshanMode";
-import { QUESTION_EXPORT_COLUMNS } from "@/lib/questionExport";
-import { cn, formatDate, formatTime } from "@/lib/utils";
-import { ListFilter, Search, MessageSquareReply } from "lucide-react";
-import { toast } from "sonner";
-import type { Question } from "@/types";
+  StatusPill,
+  TagPill,
+  InlineSelectPill,
+  AdminPagination,
+  relativeTimeShort,
+  formatLocationShort,
+  languageName,
+  hasAudioMedia,
+} from '@/components/admin/AdminUi'
 import {
-  DataTable,
-  CardView,
-  ViewToggle,
-  DualView,
-  type ColumnDef,
-} from "@/components/DataTable";
-import { useTranslation } from 'react-i18next';
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu'
+import { ExportMenu } from '@/components/ExportMenu'
+import { StaffQuestionDetailDialog } from '@/components/questions/StaffQuestionDetailDialog'
+import { QUESTION_EXPORT_COLUMNS } from '@/lib/questionExport'
+import { cn, formatNumber } from '@/lib/utils'
+import { Search, AudioLines, MoreHorizontal, X } from 'lucide-react'
+import { toast } from 'sonner'
+import type { Question } from '@/types'
 
-const SEASON_LABEL: Record<string, string> = {
-  Kharif: "Kharif",
-  Rabi: "Rabi",
-  Zaid: "Zaid",
-  "Pre-Kharif": "Pre-Kharif",
-  "Post-Kharif": "Post-Kharif",
-  "Pre-Rabi": "Pre-Rabi",
-  "Zaid Rabi": "Zaid Rabi",
-  Spring: "Spring",
-  Summer: "Summer",
-  Autumn: "Autumn",
-  Winter: "Winter",
-  Monsoon: "Monsoon",
-  "Dry Season": "Dry Season",
-  "Wet Season": "Wet Season",
-};
+type StatusTab = '' | 'pending' | 'approved' | 'held' | 'rejected' | 'duplicate'
 
-// ─── Anveshan answer filter ───────────────────────────────────────────────────
+const DATE_RANGE_OPTIONS = [
+  { value: 'all', label: 'All time' },
+  { value: '7', label: 'Last 7 days' },
+  { value: '30', label: 'Last 30 days' },
+  { value: '90', label: 'Last 90 days' },
+]
 
-type AnswerFilter = "" | "answered" | "unanswered";
+function formatDomain(domain?: string): string {
+  if (!domain) return '—'
+  return domain.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase())
+}
 
-const ANSWER_FILTER_OPTIONS: { value: AnswerFilter; label: string }[] = [
-  { value: "", label: "All answers" },
-  { value: "answered", label: "Answered (Anveshan)" },
-  { value: "unanswered", label: "Awaiting answer (Anveshan)" },
-];
+function questionStatusPill(q: Question) {
+  if (q.duplicateFlag) return <StatusPill variant="duplicate" label="Duplicate" />
+  if (q.status === 'approved' || q.status === 'moved_to_final') {
+    return <StatusPill variant="approved" label="Approved" />
+  }
+  if (q.status === 'pending') return <StatusPill variant="pending" label="Pending review" />
+  if (q.status === 'held') return <StatusPill variant="held" label="On hold" />
+  if (q.status === 'rejected') return <StatusPill variant="rejected" label="Rejected" />
+  return <StatusPill variant="neutral" label={q.status} />
+}
 
-// ─── Questions page ───────────────────────────────────────────────────────────
+function computeDateFrom(range: string): string | undefined {
+  if (!range || range === 'all') return undefined
+  const days = Number(range)
+  if (!Number.isFinite(days) || days <= 0) return undefined
+  return new Date(Date.now() - days * 24 * 60 * 60 * 1000).toISOString()
+}
 
 export function QuestionsPage() {
-  const { t } = useTranslation();
-  const [questions, setQuestions] = useState<Question[]>([]);
-  const [page, setPage] = useState(1);
-  const [search, setSearch] = useState("");
-  const [statusFilter, setStatusFilter] = useState<
-    "held" | "approved" | "rejected" | "pending" | ""
-  >("");
-  const [answerFilter, setAnswerFilter] = useState<AnswerFilter>("");
-  const [userTypeFilter, setUserTypeFilter] = useState<UserTypeFilterValue>("");
-  const [testerFilter, setTesterFilter] = useState<TesterFilterValue>("");
-  const { user } = useAuth();
-  const anveshanScope = useAnveshanScope();
-  const [userIds, setUserIds] = useState<string[]>([]);
-  const userIdsParam = isSuperAdmin(user) && userIds.length ? userIds.join(",") : undefined;
-  const [loading, setLoading] = useState(false);
-  const [view, setView] = useState<"table" | "card">("table");
-  const limit = 10;
-  const cardLimit = 9;
-  const debouncedSearch = useDebouncedValue(search, 400);
+  const [searchParams, setSearchParams] = useSearchParams()
+  const initialUserId = searchParams.get('userId') ?? ''
 
-  const [detailQuestion, setDetailQuestion] = useState<Question | null>(null);
-  const [apiTotal, setApiTotal] = useState(0);
+  const [questions, setQuestions] = useState<Question[]>([])
+  const [total, setTotal] = useState(0)
+  const [page, setPage] = useState(1)
+  const [loading, setLoading] = useState(false)
 
-  // Client-side sort — newest first
-  const sortedQuestions = useMemo(() => {
-    return [...questions].sort((a, b) =>
-      a.submittedAt < b.submittedAt ? 1 : -1,
-    ).map((question, index) => ({
-      ...question,
-      _slno: (page - 1) * limit + index + 1,
-    }));
-  }, [questions, page]);
+  const [statusTab, setStatusTab] = useState<StatusTab>('')
+  const [search, setSearch] = useState('')
+  const [cropFilter, setCropFilter] = useState('')
+  const [domainFilter, setDomainFilter] = useState('')
+  const [languageFilter, setLanguageFilter] = useState('')
+  const [dateRange, setDateRange] = useState('30')
+  const [userIdFilter, setUserIdFilter] = useState(initialUserId)
 
-  useEffect(() => {
-    setPage(1);
-  }, [debouncedSearch, statusFilter, answerFilter, userTypeFilter, testerFilter, userIds]);
+  const [counts, setCounts] = useState({
+    all: 0,
+    pending: 0,
+    approved: 0,
+    held: 0,
+    rejected: 0,
+    duplicate: 0,
+  })
+  const [filterOptions, setFilterOptions] = useState<{
+    crops: string[]
+    domains: string[]
+    languages: string[]
+  }>({ crops: [], domains: [], languages: [] })
+
+  const [detailQuestion, setDetailQuestion] = useState<Question | null>(null)
+
+  const limit = 7
+  const debouncedSearch = useDebouncedValue(search, 350)
 
   useEffect(() => {
-    setLoading(true);
-    const activeLimit = view === "card" ? cardLimit : limit;
+    questionApi
+      .getFilterOptions()
+      .then(setFilterOptions)
+      .catch(() => { /* ignore */ })
+  }, [])
+
+  const baseFilterParams = useCallback(
+    () => ({
+      search: debouncedSearch || undefined,
+      cropType: cropFilter || undefined,
+      domains: domainFilter || undefined,
+      language: languageFilter || undefined,
+      fromDate: computeDateFrom(dateRange),
+      userIds: userIdFilter || undefined,
+    }),
+    [debouncedSearch, cropFilter, domainFilter, languageFilter, dateRange, userIdFilter],
+  )
+
+  useEffect(() => {
+    setPage(1)
+  }, [debouncedSearch, statusTab, cropFilter, domainFilter, languageFilter, dateRange, userIdFilter])
+
+  useEffect(() => {
+    let cancelled = false
+    questionApi
+      .getStatusCounts(baseFilterParams())
+      .then((res) => { if (!cancelled) setCounts(res) })
+      .catch(() => { /* non-fatal */ })
+    return () => { cancelled = true }
+  }, [baseFilterParams])
+
+  useEffect(() => {
+    let cancelled = false
+    setLoading(true)
     questionApi
       .getQuestions({
         page,
-        limit: activeLimit,
-        search: debouncedSearch || undefined,
-        status: statusFilter || undefined,
-        answerStatus: answerFilter || undefined,
-        userType: userTypeFilter || undefined,
-        tester: testerFilter || undefined,
-        userIds: userIdsParam,
+        limit,
+        status: statusTab || undefined,
+        ...baseFilterParams(),
       })
       .then((res) => {
-        setQuestions(res.items as Question[]);
-        setApiTotal(res.total);
+        if (!cancelled) {
+          setQuestions(res.items as Question[])
+          setTotal(res.total)
+        }
       })
-      .catch((e) => toast.error(getErrorMessage(e, "Failed to load questions")))
-      .finally(() => setLoading(false));
-  }, [page, debouncedSearch, statusFilter, answerFilter, userTypeFilter, testerFilter, userIds, view]);
+      .catch((e) => {
+        if (!cancelled) toast.error(getErrorMessage(e, 'Failed to load questions'))
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false)
+      })
+    return () => { cancelled = true }
+  }, [page, statusTab, baseFilterParams])
 
-  const totalPages = Math.max(
-    1,
-    Math.ceil(apiTotal / (view === "card" ? cardLimit : limit)),
-  );
+  const totalPages = Math.max(1, Math.ceil(total / limit))
 
-  // ─── Table columns ─────────────────────────────────────────────────────────
-  const columns: ColumnDef<Question>[] = [
-    {
-      key: "status",
-      header: "Status",
-      width: "110px",
-      sortable: false,
-      render: (q) => <QuestionStatusBadge question={q} />,
-    },
-    {
-      key: "isAnswerSubmitted",
-      header: "Answer",
-      width: "110px",
-      sortable: false,
-      render: (q) =>
-        q.isAnswerSubmitted ? (
-          <Badge className="whitespace-nowrap bg-emerald-600 px-2 py-0.5 text-[11px] text-white sm:text-xs">
-            <MessageSquareReply className="mr-1 h-3 w-3" aria-hidden="true" /> {t('questionsPage.answered')}
-          </Badge>
-        ) : q.isAnveshan ? (
-          <Badge
-            variant="outline"
-            className="whitespace-nowrap border-amber-500/40 bg-amber-500/10 px-2 py-0.5 text-[11px] text-amber-600 sm:text-xs dark:text-amber-400"
-          >{t('questionsPage.awaiting')}</Badge>
-        ) : (
-          <span className="text-xs text-muted-foreground" aria-label={t('questionsPage.notApplicable')}>—</span>
-        ),
-    },
-    {
-      key: "questionText",
-      header: "Question",
-      width: "280px",
-      sortable: false,
-      render: (q) => (
-        <span className="line-clamp-2 text-[11px] sm:text-xs">
-          {q.questionText}
-        </span>
-      ),
-    },
-    {
-      key: "submittedBy",
-      header: "Submitted By",
-      width: "130px",
-      sortable: false,
-      render: (q) => (
-        <div className="min-w-0">
-          <span
-            className="text-[11px] sm:text-[11px] sm:text-xs truncate block"
-            title={q.user?.name ?? q.userName ?? q.userMobileNumber ?? ""}
-          >
-            {q.user?.name ?? q.userName ?? q.userMobileNumber ?? "—"}
-          </span>
-          {q.user?.isTester && <TesterTag />}
-        </div>
-      ),
-    },
-    {
-      key: "domains",
-      header: "Category",
-      width: "180px",
-      sortable: false,
-      render: (q) => (
-        <span className="text-[11px] sm:text-[11px] sm:text-xs text-muted-foreground bg-muted px-1.5 py-0.5 rounded capitalize">
-          {(q.domains ?? []).join(", ") || "—"}
-        </span>
-      ),
-    },
-    {
-      key: "cropType",
-      header: "Crop",
-      width: "100px",
-      sortable: false,
-      render: (q) => (
-        <span className="text-[11px] sm:text-[11px] sm:text-xs capitalize">
-          {q.cropType ?? "—"}
-        </span>
-      ),
-    },
-    {
-      key: "season",
-      header: "Season",
-      width: "90px",
-      sortable: false,
-      render: (q) => (
-        <span className="text-[11px] sm:text-[11px] sm:text-xs capitalize">
-          {SEASON_LABEL[q.season] ?? q.season ?? "—"}
-        </span>
-      ),
-    },
-    {
-      key: "location",
-      header: "Location",
-      width: "140px",
-      sortable: false,
-      render: (q) => (
-        <span
-          className="text-[11px] sm:text-[11px] sm:text-xs truncate block"
-          title={[q.district, q.state].filter(Boolean).join(", ")}
-        >
-          {[q.district, q.state].filter(Boolean).join(", ") || "—"}
-        </span>
-      ),
-    },
-    {
-      key: "submittedAt",
-      header: "Submitted",
-      width: "120px",
-      sortable: true,
-      render: (q) => (
-        <div className="text-[11px] leading-tight text-muted-foreground sm:text-xs">
-          <div>{formatDate(q.submittedAt)}</div>
-          <div>{formatTime(q.submittedAt)}</div>
-        </div>
-      ),
-    },
-    {
-      key: "reviewedByName",
-      header: "Reviewed By",
-      width: "120px",
-      sortable: false,
-      render: (q) => (
-        q.reviewedByName ? (
-          <span className="text-[11px] sm:text-xs truncate block" title={q.reviewedByName}>
-            {q.reviewedByName}
-          </span>
-        ) : (
-          <Badge
-            variant="outline"
-            className="whitespace-nowrap px-2 py-0.5 text-[11px] text-muted-foreground sm:text-xs"
-          >{t('questionsPage.notReviewed')}</Badge>
-        )
-      ),
-    },
-  ];
+  const tabs: { key: StatusTab; label: string; count: number }[] = [
+    { key: '', label: 'All', count: counts.all },
+    { key: 'pending', label: 'Pending', count: counts.pending },
+    { key: 'approved', label: 'Approved', count: counts.approved },
+    { key: 'held', label: 'On hold', count: counts.held },
+    { key: 'rejected', label: 'Rejected', count: counts.rejected },
+    { key: 'duplicate', label: 'Duplicate', count: counts.duplicate },
+  ]
 
-  // Serial number column is only shown in the table view.
-  const tableColumns: ColumnDef<Question>[] = [
-    {
-      key: "_slno",
-      header: "#",
-      width: "50px",
-      textAlign: "center",
-      render: (q) => (
-        <span className="text-[11px] text-muted-foreground sm:text-xs">
-          {(q as Question & { _slno: number })._slno}
-        </span>
-      ),
-    },
-    ...columns,
-  ];
-
-  const emptyMessage =
-    search || statusFilter || answerFilter || userTypeFilter || testerFilter || userIds.length
-      ? "No questions match your filters"
-      : "No questions yet";
-
-  // ─── Card view ─────────────────────────────────────────────────────────────
-  const tableComponent = (
-    <DataTable
-      data={sortedQuestions}
-      columns={tableColumns}
-      loading={loading}
-      page={page}
-      totalPages={totalPages}
-      totalCount={apiTotal}
-      hideSearch
-      onPageChange={setPage}
-      SkeletonRows={5}
-      emptyMessage={emptyMessage}
-      onRowClick={(row) => {
-        setDetailQuestion(row as Question);
-      }}
-    />
-  );
-
-  const cardComponent = (
-    <CardView
-      data={sortedQuestions}
-      columns={columns}
-      loading={loading}
-      page={page}
-      totalPages={totalPages}
-      totalCount={apiTotal}
-      onPageChange={setPage}
-      SkeletonRows={6}
-      emptyMessage={emptyMessage}
-      onRowClick={(row) => {
-        setDetailQuestion(row as Question);
-      }}
-    />
-  );
-
-  const hasActiveFilters = !!(search || statusFilter || answerFilter || userTypeFilter || testerFilter || userIds.length);
-
-  // Resets every filter and the search box.
-  const clearFilters = () => {
-    setSearch("");
-    setStatusFilter("");
-    setAnswerFilter("");
-    setUserTypeFilter("");
-    setTesterFilter("");
-    setUserIds([]);
-    setPage(1);
-  };
-
-  // ─── Status filter chips ───────────────────────────────────────────────────
-  const statusOptions: {
-    value: "held" | "approved" | "rejected" | "pending" | "";
-    label: string;
-  }[] = [
-    { value: "", label: "All" },
-    { value: "pending", label: "Pending" },
-    { value: "held", label: "On Hold" },
-    { value: "approved", label: "Approved" },
-    { value: "rejected", label: "Rejected" },
-  ];
+  const clearUserFilter = () => {
+    setUserIdFilter('')
+    const next = new URLSearchParams(searchParams)
+    next.delete('userId')
+    setSearchParams(next)
+  }
 
   return (
-    <div className="space-y-5">
-      {/* ─── Page header ─── */}
-      <div className="flex items-center justify-between flex-wrap gap-3">
-        <div>
-          <h2 className="text-lg sm:text-xl font-bold text-foreground">{t('pageTitle.questions')}</h2>
-          <p className="text-xs sm:text-xs sm:text-sm text-muted-foreground mt-0.5">{t('questionsPage.allSubmittedQuestions')}</p>
+    <div className="space-y-4">
+      {/* Segmented Status Tabs */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="inline-flex flex-wrap items-center rounded-[11px] bg-[#ECEBE3] p-1 gap-0.5">
+          {tabs.map((tab) => (
+            <button
+              key={tab.key || 'all'}
+              type="button"
+              onClick={() => setStatusTab(tab.key)}
+              className={cn(
+                'inline-flex items-center gap-1.5 rounded-[8px] px-3.5 py-1.5 text-[13px] transition-all',
+                statusTab === tab.key
+                  ? 'bg-white font-semibold text-[#14201A] shadow-[0_1px_2px_rgba(0,0,0,0.06)]'
+                  : 'font-medium text-[#55605A] hover:text-[#14201A]',
+              )}
+            >
+              <span>{tab.label}</span>
+              <span
+                className={cn(
+                  'tabular-nums text-[12px]',
+                  statusTab === tab.key ? 'font-bold text-[#14201A]' : 'font-normal text-[#6B746E]',
+                )}
+              >
+                {formatNumber(tab.count)}
+              </span>
+            </button>
+          ))}
         </div>
-        <div className="flex items-center gap-3">
-          {apiTotal > 0 && (
-            <span className="text-[11px] sm:text-[11px] sm:text-xs text-muted-foreground hidden sm:block">{t('questionsPage.total', { value1: apiTotal.toLocaleString() })}</span>
-          )}
-          <ExportMenu
-            name="questions"
-            columns={QUESTION_EXPORT_COLUMNS}
-            disabled={apiTotal === 0}
-            fetchPage={(exportPage, exportLimit) =>
-              questionApi.getQuestions({
-                page: exportPage,
-                limit: exportLimit,
-                search: debouncedSearch || undefined,
-                status: statusFilter || undefined,
-                answerStatus: answerFilter || undefined,
-                userType: userTypeFilter || undefined,
-                tester: testerFilter || undefined,
-                userIds: userIdsParam,
-              })
-            }
-          />
-          <ViewToggle view={view} onChange={setView} />
-        </div>
+
+        {userIdFilter && (
+          <button
+            type="button"
+            onClick={clearUserFilter}
+            className="inline-flex items-center gap-1.5 rounded-full bg-[#E6F4EC] px-3 py-1 text-[12px] font-semibold text-[#00552F]"
+          >
+            Filtered by user
+            <X className="h-3.5 w-3.5" />
+          </button>
+        )}
       </div>
 
-      {/* ─── Filter bar ─── */}
-      <Card>
-        <div className="space-y-4 p-4">
-          {/* Search and dropdown filters */}
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-[minmax(0,1fr)_180px_180px_200px]">
-            <div className="relative sm:col-span-2 lg:col-span-1">
-              <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-              <Input
-                aria-label={t('faq.searchPlaceholder')}
-                placeholder={t('questionsPage.searchCropKeywordLocation')}
-                value={search}
-                onChange={(e) => {
-                  setSearch(e.target.value);
-                  setPage(1);
-                }}
-                className="pl-9"
-              />
-            </div>
-            {anveshanScope === 'all' && <UserTypeFilter value={userTypeFilter} onChange={setUserTypeFilter} />}
-            <TesterFilter value={testerFilter} onChange={setTesterFilter} />
-            <Select
-              value={answerFilter || "all"}
-              onValueChange={(v) => setAnswerFilter(v === "all" ? "" : (v as AnswerFilter))}
-            >
-              <SelectTrigger className="w-full" aria-label={t('questionsPage.filterByAnswer')}>
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {ANSWER_FILTER_OPTIONS.map(({ value, label }) => (
-                  <SelectItem key={value || "all"} value={value || "all"}>
-                    {label}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-            {isSuperAdmin(user) && (
-              <div className="sm:col-span-2 lg:col-span-full">
-                <UserFilter value={userIds} onApply={setUserIds} tester={testerFilter || undefined} disabled={loading} />
-              </div>
-            )}
+      {/* Main Card */}
+      <div className="overflow-hidden rounded-[14px] border border-[#DCE4DD] bg-white">
+        {/* Toolbar */}
+        <div className="flex flex-wrap items-center gap-2.5 px-5 py-4">
+          <div className="relative w-full min-w-[200px] sm:w-[240px]">
+            <Search
+              className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#6B746E]"
+              aria-hidden="true"
+            />
+            <input
+              type="search"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search question text..."
+              className="h-9 w-full rounded-[10px] border border-[#DCE4DD] bg-white pl-9 pr-3 text-[13px] text-[#14201A] placeholder:text-[#8B958F] focus:border-[#00552F] focus:outline-none focus:ring-1 focus:ring-[#00552F]"
+            />
           </div>
 
-          {/* Status filter — chips on desktop, dropdown on mobile */}
-          <div className="flex flex-wrap items-center gap-2 border-t border-border-subtle pt-3">
-            <span className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
-              <ListFilter className="h-4 w-4 shrink-0" aria-hidden="true" />
-              {t('submissions.status')}
-            </span>
-            <div className="hidden flex-wrap items-center gap-1.5 sm:flex">
-              {statusOptions.map(({ value, label }) => (
-                <button
-                  key={value}
-                  onClick={() => {
-                    setStatusFilter(value);
-                    setPage(1);
-                  }}
-                  className={cn(
-                    "flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium transition-all duration-150",
-                    statusFilter === value
-                      ? "border-primary bg-primary/10 text-primary"
-                      : "border-border-subtle bg-surface text-muted-foreground hover:border-primary/30 hover:text-foreground",
-                  )}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
-            <div className="min-w-0 flex-1 sm:hidden">
-              <Select
-                value={statusFilter}
-                onValueChange={(v) => {
-                  setStatusFilter(v as typeof statusFilter);
-                  setPage(1);
-                }}
-              >
-                <SelectTrigger className="w-full" aria-label={t('questionsPage.filterByStatus')}>
-                  <SelectValue>
-                    {statusOptions.find((o) => o.value === statusFilter)?.label ?? "All"}
-                  </SelectValue>
-                </SelectTrigger>
-                <SelectContent>
-                  {statusOptions.map(({ value, label }) => (
-                    <SelectItem key={value} value={value}>
-                      {label}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-            {hasActiveFilters && (
-              <button
-                type="button"
-                onClick={clearFilters}
-                className="ml-auto text-xs font-medium text-primary hover:underline"
-              >{t('wallet.clearFilters')}</button>
-            )}
+          <InlineSelectPill
+            prefix="Crop"
+            value={cropFilter}
+            onChange={setCropFilter}
+            ariaLabel="Filter by crop"
+            options={[
+              { value: '', label: 'All' },
+              ...filterOptions.crops.map((c) => ({ value: c, label: formatDomain(c) })),
+            ]}
+          />
+
+          <InlineSelectPill
+            prefix="Domain"
+            value={domainFilter}
+            onChange={setDomainFilter}
+            ariaLabel="Filter by domain"
+            options={[
+              { value: '', label: 'All' },
+              ...filterOptions.domains.map((d) => ({ value: d, label: formatDomain(d) })),
+            ]}
+          />
+
+          <InlineSelectPill
+            prefix="Language"
+            value={languageFilter}
+            onChange={setLanguageFilter}
+            ariaLabel="Filter by language"
+            options={[
+              { value: '', label: 'All' },
+              ...filterOptions.languages.map((l) => ({ value: l, label: languageName(l) })),
+            ]}
+          />
+
+          <InlineSelectPill
+            prefix="Date"
+            value={dateRange}
+            onChange={setDateRange}
+            ariaLabel="Filter by date range"
+            options={DATE_RANGE_OPTIONS}
+          />
+
+          <div className="ml-auto">
+            <ExportMenu
+              name="questions"
+              columns={QUESTION_EXPORT_COLUMNS}
+              disabled={total === 0}
+              fetchPage={(p, l) =>
+                questionApi.getQuestions({
+                  page: p,
+                  limit: l,
+                  status: statusTab || undefined,
+                  ...baseFilterParams(),
+                })
+              }
+            />
           </div>
         </div>
-      </Card>
 
-      {/* ─── Dual view ─── */}
-      <DualView
-        view={view}
-        tableComponent={tableComponent}
-        cardComponent={cardComponent}
-      />
+        {/* Table */}
+        <div className="overflow-x-auto border-t border-[#EEF1EC]">
+          <table className="w-full border-collapse text-[13.5px]">
+            <thead>
+              <tr className="border-b border-[#E6EBE5] bg-white">
+                <th className="px-5 py-3 text-left text-[11px] font-semibold uppercase tracking-[0.06em] text-[#6B746E]">
+                  Question
+                </th>
+                <th className="whitespace-nowrap px-4 py-3 text-left text-[11px] font-semibold uppercase tracking-[0.06em] text-[#6B746E]">
+                  Crop
+                </th>
+                <th className="whitespace-nowrap px-4 py-3 text-left text-[11px] font-semibold uppercase tracking-[0.06em] text-[#6B746E]">
+                  Domain
+                </th>
+                <th className="whitespace-nowrap px-4 py-3 text-left text-[11px] font-semibold uppercase tracking-[0.06em] text-[#6B746E]">
+                  Submitted by
+                </th>
+                <th className="whitespace-nowrap px-4 py-3 text-left text-[11px] font-semibold uppercase tracking-[0.06em] text-[#6B746E]">
+                  Language
+                </th>
+                <th className="whitespace-nowrap px-4 py-3 text-left text-[11px] font-semibold uppercase tracking-[0.06em] text-[#6B746E]">
+                  Status
+                </th>
+                <th className="whitespace-nowrap px-4 py-3 text-left text-[11px] font-semibold uppercase tracking-[0.06em] text-[#6B746E]">
+                  Submitted
+                </th>
+                <th className="whitespace-nowrap px-5 py-3 text-right text-[11px] font-semibold uppercase tracking-[0.06em] text-[#6B746E]">
+                  Actions
+                </th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-[#EEF1EC]">
+              {loading ? (
+                Array.from({ length: limit }).map((_, idx) => (
+                  <tr key={idx}>
+                    {Array.from({ length: 8 }).map((__, col) => (
+                      <td key={col} className="px-4 py-4">
+                        <div className="h-4 w-20 animate-pulse rounded bg-[#EDF1EB]" />
+                      </td>
+                    ))}
+                  </tr>
+                ))
+              ) : questions.length === 0 ? (
+                <tr>
+                  <td colSpan={8} className="px-5 py-14 text-center text-[13.5px] text-[#6B746E]">
+                    No questions match your filters.
+                  </td>
+                </tr>
+              ) : (
+                questions.map((q) => {
+                  const isVoice = hasAudioMedia(q)
+                  const primaryDomain = q.domains?.[0]
+                  const submitterName = q.user?.name ?? q.userName ?? q.userMobileNumber ?? '—'
+                  return (
+                    <tr
+                      key={q.id}
+                      onClick={() => setDetailQuestion(q)}
+                      className="cursor-pointer transition-colors hover:bg-[#FAFBF9]"
+                    >
+                      <td className="max-w-[300px] px-5 py-4">
+                        <p className="line-clamp-2 leading-snug text-[#14201A]">
+                          {q.questionText}
+                        </p>
+                        {isVoice && (
+                          <span className="mt-1 inline-flex items-center gap-1 text-[11.5px] font-medium text-[#6B746E]">
+                            <AudioLines className="h-3 w-3" aria-hidden="true" />
+                            Voice
+                          </span>
+                        )}
+                      </td>
+                      <td className="px-4 py-4">
+                        <TagPill className="capitalize">{q.cropType || '—'}</TagPill>
+                      </td>
+                      <td className="px-4 py-4">
+                        <TagPill>{formatDomain(primaryDomain)}</TagPill>
+                      </td>
+                      <td className="px-4 py-4">
+                        <p className="truncate font-medium text-[#14201A]">{submitterName}</p>
+                        <p className="truncate text-[12px] text-[#6B746E]">
+                          {formatLocationShort(q.district, q.state)}
+                        </p>
+                      </td>
+                      <td className="whitespace-nowrap px-4 py-4 text-[#3F4943]">
+                        {languageName(q.language)}
+                      </td>
+                      <td className="px-4 py-4">{questionStatusPill(q)}</td>
+                      <td className="whitespace-nowrap px-4 py-4 text-[#3F4943]">
+                        {relativeTimeShort(q.submittedAt)}
+                      </td>
+                      <td
+                        className="px-5 py-4 text-right"
+                        onClick={(e) => e.stopPropagation()}
+                      >
+                        <div className="inline-flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => setDetailQuestion(q)}
+                            className="inline-flex h-8 items-center rounded-lg border border-[#DCE4DD] bg-white px-3 text-[12.5px] font-semibold text-[#14201A] transition-colors hover:bg-[#F1F5EE]"
+                          >
+                            View
+                          </button>
+                          <DropdownMenu>
+                            <DropdownMenuTrigger asChild>
+                              <button
+                                type="button"
+                                aria-label="More actions"
+                                className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-[#DCE4DD] bg-white text-[#55605A] transition-colors hover:bg-[#F1F5EE] hover:text-[#14201A]"
+                              >
+                                <MoreHorizontal className="h-4 w-4" />
+                              </button>
+                            </DropdownMenuTrigger>
+                            <DropdownMenuContent align="end" className="w-44">
+                              <DropdownMenuItem onClick={() => setDetailQuestion(q)}>
+                                View details
+                              </DropdownMenuItem>
+                              <DropdownMenuItem
+                                onClick={() => {
+                                  navigator.clipboard.writeText(q.questionText)
+                                  toast.success('Question copied')
+                                }}
+                              >
+                                Copy question text
+                              </DropdownMenuItem>
+                              {q.userId && (
+                                <DropdownMenuItem asChild>
+                                  <Link to={`/users/${q.userId}`}>View submitter</Link>
+                                </DropdownMenuItem>
+                              )}
+                            </DropdownMenuContent>
+                          </DropdownMenu>
+                        </div>
+                      </td>
+                    </tr>
+                  )
+                })
+              )}
+            </tbody>
+          </table>
+        </div>
 
-      {/* ─── Question detail dialog ─── */}
+        <AdminPagination
+          page={page}
+          totalPages={totalPages}
+          total={total}
+          limit={limit}
+          onPageChange={setPage}
+        />
+      </div>
+
       {detailQuestion && (
         <StaffQuestionDetailDialog
           key={detailQuestion.id}
@@ -495,5 +444,5 @@ export function QuestionsPage() {
         />
       )}
     </div>
-  );
+  )
 }

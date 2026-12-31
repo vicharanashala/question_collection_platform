@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import { useAuth } from '@/context/AuthContext'
 import { Button } from '@/components/ui/button'
-import markUrl from '@/assets/annadatha-mark.svg'
+import { BrandLogo } from '@/components/BrandLogo'
 import { Check, Clock, Hourglass, Loader2, Lock, LogOut, PencilLine, RefreshCw, XCircle } from 'lucide-react'
 import { authApi } from '@/api/client'
 import { EditPublicProfileDialog } from '@/components/profile/EditPublicProfileDialog'
@@ -154,7 +154,7 @@ export function PublicVerificationPendingPage() {
       <header className="sm:border-b sm:border-[#E4E2D8] sm:bg-white dark:sm:border-border-subtle dark:sm:bg-surface">
         <div className="flex h-16 items-center justify-between px-6 sm:px-7">
           <div className="flex items-center gap-2.5">
-            <img src={markUrl} alt="" draggable={false} className="h-9 w-9 sm:h-[34px] sm:w-[34px]" />
+            <BrandLogo className="h-9 w-9 shrink-0 sm:h-[34px] sm:w-[34px]" />
             <span className={cn(FONT_HEADING, 'text-lg font-bold text-[#14201A] dark:text-text sm:text-[19px]')}>
               {t('app.name')}
             </span>

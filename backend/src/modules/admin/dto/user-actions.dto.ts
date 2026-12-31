@@ -30,3 +30,52 @@ export class RejectUserDto {
   @MaxLength(500)
   reason: string;
 }
+
+export class UpdateUserDto {
+  @IsOptional()
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
+  @IsString()
+  @MinLength(2)
+  @MaxLength(120)
+  name?: string;
+
+  @IsOptional()
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim().toLowerCase() : value))
+  @IsString()
+  @MaxLength(200)
+  email?: string;
+
+  @IsOptional()
+  @IsIn(['farmer', 'fpo', 'student', 'volunteer', 'ngo'])
+  category?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(100)
+  state?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(100)
+  district?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(100)
+  block?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(100)
+  village?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(50)
+  languagePreference?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(50)
+  farmSize?: string;
+}
